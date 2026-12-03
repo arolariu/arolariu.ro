@@ -10,4 +10,4 @@ opentelemetry-instrumentation-fastapi==0.66b2
 opentelemetry-instrumentation-logging==0.66b2
 opentelemetry-sdk==1.45.2
 uvicorn==0.54.0
-httpx==0.28.1
+httpx==0.29.0
