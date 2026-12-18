@@ -9,7 +9,7 @@
   "createdInFactory": true,
   "origin": "composer",
   "createdAt": "2026-12-18T13:26:32.000Z",
-  "updatedAt": "2026-12-18T13:26:33.237Z",
+  "updatedAt": "2026-12-18T13:37:36.785Z",
   "createdBy": {
     "ownerAlias": "arolariu",
     "deviceId": "5500cb62-9ca4-4061-8369-1a7a9612b46d",
@@ -23,5 +23,12 @@
       "displayName": "image.png"
     }
   ],
-  "runs": []
+  "runs": [
+    {
+      "runId": "36670a02-bc7f-4d0a-9b11-1f5f840ab2b7",
+      "relation": "parent",
+      "state": "planning",
+      "startedAt": "2026-12-18T13:37:36.784Z"
+    }
+  ]
 }
