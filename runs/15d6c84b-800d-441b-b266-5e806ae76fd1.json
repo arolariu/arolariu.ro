@@ -14,10 +14,10 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T14:06:37.836Z"
+    "lastHeartbeatAt": "2026-12-18T14:06:41.849Z"
   },
-  "snapshotVersion": 188,
-  "updatedAt": "2026-12-18T13:53:56.935Z",
+  "snapshotVersion": 191,
+  "updatedAt": "2026-12-18T14:06:38.158Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
     "login": "arolariu",
@@ -64,7 +64,7 @@
     "pull": {
       "number": 1193,
       "url": "https://github.com/arolariu/arolariu.ro/pull/1193",
-      "headSha": "ad66c24905a27c15b5a0fbf694f67d9b2315d9fa",
+      "headSha": "95663e90b26d32be08bb59b8cb9bff8336e8b8bc",
       "draft": true
     }
   },
@@ -172,7 +172,7 @@
         "A valid invoice continues through to persistence"
       ],
       "dependsOn": [],
-      "state": "revising",
+      "state": "in_review",
       "blocker": null,
       "issueNumber": null,
       "issueId": null,
@@ -191,7 +191,7 @@
       "attempts": 1,
       "retryGuidance": null,
       "closedPrs": [],
-      "updatedAt": "2026-12-18T13:54:30.451Z"
+      "updatedAt": "2026-12-18T14:06:38.159Z"
     },
     {
       "pieceId": "live-contract-alignment",
@@ -316,19 +316,19 @@
       "sessionId": "beb7175a-51d9-4fc4-8ae9-95f38f4f62e8",
       "sessionUrl": null,
       "headSha": "ad66c24905a27c15b5a0fbf694f67d9b2315d9fa",
-      "pendingTurnId": "mention:fix:validation-classification:1",
+      "pendingTurnId": null,
       "providerState": "completed",
       "observedAt": "2026-12-18T14:06:37.605Z",
       "readMarker": 1797602114312,
       "turnEndedAt": "2026-12-18T14:06:37.605Z",
-      "active": true,
+      "active": false,
       "usageSource": "tasks_api",
       "usage": {
         "aiCredits": 121.780815,
         "premiumRequests": null
       },
       "createdAt": "2026-12-18T13:54:29.774Z",
-      "updatedAt": "2026-12-18T14:06:37.605Z"
+      "updatedAt": "2026-12-18T14:06:38.157Z"
     }
   ],
   "reviewRounds": [
