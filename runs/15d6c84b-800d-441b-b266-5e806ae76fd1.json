@@ -14,10 +14,10 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T13:29:59.256Z"
+    "lastHeartbeatAt": "2026-12-18T13:31:47.574Z"
   },
-  "snapshotVersion": 49,
-  "updatedAt": "2026-12-18T13:29:59.149Z",
+  "snapshotVersion": 53,
+  "updatedAt": "2026-12-18T13:31:43.818Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
     "login": "arolariu",
@@ -55,7 +55,7 @@
     }
   },
   "status": {
-    "state": "awaiting_approval",
+    "state": "working",
     "resumeState": null,
     "attentionCode": null,
     "attentionNote": null,
@@ -153,13 +153,83 @@
       },
       "headSha": "041f8fead9d1c802472cbe0f7386fd76716a2d4d",
       "outsideFiles": 0,
-      "decision": null,
+      "decision": "approve",
       "feedback": null,
-      "decidedAt": null,
+      "decidedAt": "2026-12-18T13:31:43.816Z",
       "createdAt": "2026-12-18T13:29:59.147Z"
     }
   ],
-  "pieces": [],
+  "pieces": [
+    {
+      "pieceId": "validation-classification",
+      "ordinal": 1,
+      "title": "Restore invoice validation classification",
+      "scope": "Fix Common Validator message-exception construction and add focused regression tests proving invalid invoice aggregate input becomes the expected validation exception without invoking persistence.",
+      "acceptanceChecks": [
+        "A protected exception message constructor is instantiated with the requested safe message",
+        "An empty invoice owner produces InvoiceFoundationValidationException, not MissingMethodException or a service exception",
+        "The database broker is not called for invalid invoice input",
+        "A valid invoice continues through to persistence"
+      ],
+      "dependsOn": [],
+      "state": "pending",
+      "blocker": null,
+      "issueNumber": null,
+      "issueId": null,
+      "issueUrl": null,
+      "prNumber": null,
+      "prUrl": null,
+      "headSha": null,
+      "headRef": null,
+      "roundsUsed": 0,
+      "openFindings": null,
+      "checks": null,
+      "checksPassed": null,
+      "checksTotal": null,
+      "checksWaitStartedAt": null,
+      "assignedAt": null,
+      "attempts": 0,
+      "retryGuidance": null,
+      "closedPrs": [],
+      "updatedAt": "2026-12-18T13:31:43.816Z"
+    },
+    {
+      "pieceId": "live-contract-alignment",
+      "ordinal": 2,
+      "title": "Align backend live contract fixtures",
+      "scope": "Update the backend Postman collection to use approved metadata namespaces and to create invoice-scoped merchant visibility before collection, detail, update, and relationship assertions. Preserve current production authorization policy.",
+      "acceptanceChecks": [
+        "Request 24 uses matching approved keys that request 25 reads and request 26 deletes",
+        "Standalone merchant list, detail, and update checks occur only after the caller invoice is associated",
+        "Merchant fixture variables cannot be overwritten across unrelated scenarios",
+        "The 202 association response is asserted before any delayed relationship read",
+        "Request 40 returns 400 Problem Details after the validation fix"
+      ],
+      "dependsOn": [
+        "validation-classification"
+      ],
+      "state": "pending",
+      "blocker": null,
+      "issueNumber": null,
+      "issueId": null,
+      "issueUrl": null,
+      "prNumber": null,
+      "prUrl": null,
+      "headSha": null,
+      "headRef": null,
+      "roundsUsed": 0,
+      "openFindings": null,
+      "checks": null,
+      "checksPassed": null,
+      "checksTotal": null,
+      "checksWaitStartedAt": null,
+      "assignedAt": null,
+      "attempts": 0,
+      "retryGuidance": null,
+      "closedPrs": [],
+      "updatedAt": "2026-12-18T13:31:43.816Z"
+    }
+  ],
   "sessions": [
     {
       "id": "3c59f92c-eb33-4bd0-8761-92316bf9cacb",
@@ -220,6 +290,18 @@
       "attempts": 1,
       "reservedAt": "2026-12-18T13:18:10.181Z",
       "updatedAt": "2026-12-18T13:18:11.568Z"
+    },
+    {
+      "id": "71dec86e-ed2f-4ec4-81ea-989636e895c5",
+      "pieceId": null,
+      "kind": "post_comment",
+      "subject": "comment:decision:1",
+      "state": "confirmed",
+      "providerRef": "7841861856",
+      "problemCode": null,
+      "attempts": 1,
+      "reservedAt": "2026-12-18T13:31:45.235Z",
+      "updatedAt": "2026-12-18T13:31:46.213Z"
     }
   ],
   "activity": [
@@ -234,6 +316,18 @@
       "kind": "state",
       "label": "Awaiting approval",
       "occurredAt": "2026-12-18T13:29:59.149Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "state",
+      "label": "Working",
+      "occurredAt": "2026-12-18T13:31:43.818Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "effect",
+      "label": "Posted a comment",
+      "occurredAt": "2026-12-18T13:31:46.213Z"
     }
   ]
 }
