@@ -14,9 +14,9 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T13:54:00.390Z"
+    "lastHeartbeatAt": "2026-12-18T13:54:30.518Z"
   },
-  "snapshotVersion": 141,
+  "snapshotVersion": 147,
   "updatedAt": "2026-12-18T13:53:56.935Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
@@ -172,7 +172,7 @@
         "A valid invoice continues through to persistence"
       ],
       "dependsOn": [],
-      "state": "in_review",
+      "state": "revising",
       "blocker": null,
       "issueNumber": null,
       "issueId": null,
@@ -181,17 +181,17 @@
       "prUrl": null,
       "headSha": null,
       "headRef": null,
-      "roundsUsed": 0,
+      "roundsUsed": 1,
       "openFindings": null,
-      "checks": null,
-      "checksPassed": null,
-      "checksTotal": null,
+      "checks": "awaiting_approval",
+      "checksPassed": 4,
+      "checksTotal": 6,
       "checksWaitStartedAt": null,
       "assignedAt": "2026-12-18T13:31:48.775Z",
       "attempts": 1,
       "retryGuidance": null,
       "closedPrs": [],
-      "updatedAt": "2026-12-18T13:47:21.176Z"
+      "updatedAt": "2026-12-18T13:54:30.451Z"
     },
     {
       "pieceId": "live-contract-alignment",
@@ -304,6 +304,27 @@
       },
       "createdAt": "2026-12-18T13:47:51.195Z",
       "updatedAt": "2026-12-18T13:53:56.934Z"
+    },
+    {
+      "id": "a9d52da3-4ddb-4c1a-a486-7cfcfbd393ef",
+      "pieceId": "validation-classification",
+      "role": "implementer",
+      "workMode": "github_managed",
+      "model": "auto",
+      "reasoningEffort": null,
+      "sessionId": null,
+      "sessionUrl": null,
+      "headSha": "ad66c24905a27c15b5a0fbf694f67d9b2315d9fa",
+      "pendingTurnId": "mention:fix:validation-classification:1",
+      "providerState": null,
+      "observedAt": null,
+      "readMarker": null,
+      "turnEndedAt": null,
+      "active": true,
+      "usageSource": null,
+      "usage": null,
+      "createdAt": "2026-12-18T13:54:29.774Z",
+      "updatedAt": "2026-12-18T13:54:29.774Z"
     }
   ],
   "reviewRounds": [
@@ -312,8 +333,8 @@
       "attempt": 1,
       "headSha": "7631204bb806059ca4234d8fc05a99fe11a23e01",
       "reviewerSession": "c55c7b9c-9db9-47ee-8e47-dd73b26c5b54",
-      "state": "posted",
-      "counted": false,
+      "state": "followed_up",
+      "counted": true,
       "verdict": {
         "schemaVersion": 2,
         "pieceId": "validation-classification",
@@ -362,7 +383,7 @@
       "apiReviewReason": null,
       "apiReviewFindingCount": null,
       "createdAt": "2026-12-18T13:47:52.110Z",
-      "updatedAt": "2026-12-18T13:53:56.935Z"
+      "updatedAt": "2026-12-18T13:54:30.451Z"
     }
   ],
   "costCheckpoints": [
@@ -468,6 +489,30 @@
       "attempts": 1,
       "reservedAt": "2026-12-18T13:47:51.196Z",
       "updatedAt": "2026-12-18T13:47:52.109Z"
+    },
+    {
+      "id": "a9fb5450-2c89-438f-a9d7-a0aca26641d6",
+      "pieceId": "validation-classification",
+      "kind": "approve_workflow_run",
+      "subject": "approve:50309240279:ad66c24905a27c15b5a0fbf694f67d9b2315d9fa",
+      "state": "failed",
+      "providerRef": null,
+      "problemCode": "ACCESS_DENIED",
+      "attempts": 1,
+      "reservedAt": "2026-12-18T13:54:26.286Z",
+      "updatedAt": "2026-12-18T13:54:26.549Z"
+    },
+    {
+      "id": "223b651f-e933-4bf9-8052-3abeb5f7530f",
+      "pieceId": "validation-classification",
+      "kind": "post_comment",
+      "subject": "mention:fix:validation-classification:1",
+      "state": "confirmed",
+      "providerRef": "7842434139",
+      "problemCode": null,
+      "attempts": 1,
+      "reservedAt": "2026-12-18T13:54:29.775Z",
+      "updatedAt": "2026-12-18T13:54:30.449Z"
     }
   ],
   "activity": [
@@ -506,6 +551,12 @@
       "kind": "effect",
       "label": "Posted a comment",
       "occurredAt": "2026-12-18T13:47:52.109Z"
+    },
+    {
+      "pieceId": "validation-classification",
+      "kind": "effect",
+      "label": "Posted a comment",
+      "occurredAt": "2026-12-18T13:54:30.450Z"
     }
   ]
 }
