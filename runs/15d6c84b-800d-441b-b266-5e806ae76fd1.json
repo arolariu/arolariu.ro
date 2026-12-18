@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "kind": "software-factory-run",
+  "runId": "15d6c84b-800d-441b-b266-5e806ae76fd1",
+  "provider": "github",
+  "repository": {
+    "repositoryId": "561051244",
+    "owner": "arolariu",
+    "name": "arolariu.ro",
+    "defaultBranch": "main"
+  },
+  "ownership": {
+    "deviceId": "5500cb62-9ca4-4061-8369-1a7a9612b46d",
+    "deviceName": "aolariu-devbox",
+    "epoch": 1,
+    "claimedAt": "2026-12-18T13:18:08.956Z",
+    "lastHeartbeatAt": "2026-12-18T13:18:10.452Z"
+  },
+  "snapshotVersion": 2,
+  "updatedAt": "2026-12-18T13:18:08.956Z",
+  "createdAt": "2026-12-18T13:18:08.956Z",
+  "requester": {
+    "login": "arolariu",
+    "githubId": "56928070"
+  },
+  "workItem": {
+    "key": "1192",
+    "parentIssueNumber": 1192,
+    "title": "[2026-12-18] Hourly Live Test Failed 🚨",
+    "issueUrl": "https://github.com/arolariu/arolariu.ro/issues/1192"
+  },
+  "config": {
+    "workMode": "github_managed",
+    "customInstructions": null,
+    "planner": {
+      "model": "mai-code-2",
+      "reasoningEffort": null
+    },
+    "implementer": {
+      "model": "auto",
+      "reasoningEffort": null
+    },
+    "reviewer": {
+      "model": "auto",
+      "reasoningEffort": null,
+      "sameFamily": false
+    },
+    "merger": {
+      "model": "mai-code-2",
+      "reasoningEffort": null
+    },
+    "conflictLimits": {
+      "maxAttempts": 3,
+      "timeoutMs": 1800000
+    }
+  },
+  "status": {
+    "state": "planning",
+    "resumeState": null,
+    "attentionCode": null,
+    "attentionNote": null,
+    "pendingFeedback": null,
+    "planCorrectionUsed": false,
+    "pull": null
+  },
+  "revisions": [],
+  "pieces": [],
+  "sessions": [
+    {
+      "id": "3c59f92c-eb33-4bd0-8761-92316bf9cacb",
+      "pieceId": null,
+      "role": "planner",
+      "workMode": "github_managed",
+      "model": "mai-code-2",
+      "reasoningEffort": null,
+      "sessionId": null,
+      "sessionUrl": null,
+      "headSha": null,
+      "pendingTurnId": "assign:plan:1",
+      "providerState": null,
+      "observedAt": null,
+      "readMarker": null,
+      "turnEndedAt": null,
+      "active": true,
+      "usageSource": null,
+      "usage": null,
+      "createdAt": "2026-12-18T13:18:09.849Z",
+      "updatedAt": "2026-12-18T13:18:09.849Z"
+    }
+  ],
+  "reviewRounds": [],
+  "costCheckpoints": [],
+  "conflictStage": null,
+  "conflictAttempts": [],
+  "effects": [
+    {
+      "id": "dbbae6a4-4beb-4dca-b71a-444dc965d6f3",
+      "pieceId": null,
+      "kind": "assign_copilot",
+      "subject": "assign:plan:1",
+      "state": "in_flight",
+      "providerRef": null,
+      "problemCode": null,
+      "attempts": 1,
+      "reservedAt": "2026-12-18T13:18:10.181Z",
+      "updatedAt": "2026-12-18T13:18:10.183Z"
+    }
+  ],
+  "activity": []
+}
