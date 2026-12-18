@@ -14,10 +14,10 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:37:36.784Z",
-    "lastHeartbeatAt": "2026-12-18T13:37:36.852Z"
+    "lastHeartbeatAt": "2026-12-18T13:38:39.043Z"
   },
-  "snapshotVersion": 1,
-  "updatedAt": "2026-12-18T13:37:36.784Z",
+  "snapshotVersion": 16,
+  "updatedAt": "2026-12-18T13:38:37.542Z",
   "createdAt": "2026-12-18T13:37:36.784Z",
   "requester": {
     "login": "arolariu",
@@ -55,21 +55,114 @@
     }
   },
   "status": {
-    "state": "planning",
-    "resumeState": null,
-    "attentionCode": null,
-    "attentionNote": null,
+    "state": "needs_attention",
+    "resumeState": "planning",
+    "attentionCode": "PLANNING_FAILED",
+    "attentionNote": "Issue #1194 only says “check text” and references a screenshot that is not available inside the workspace, and external URL access is disabled. What exact UI/text behavior should the implementation change? Please provide the screenshot's relevant text or paste the screenshot into the workspace/context.",
     "pendingFeedback": null,
     "planCorrectionUsed": false,
     "pull": null
   },
   "revisions": [],
   "pieces": [],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "6c0f4e80-a060-4ff9-a678-b2587f5e6c7f",
+      "pieceId": null,
+      "role": "planner",
+      "workMode": "factory_managed",
+      "model": "mai-code-2",
+      "modelSource": "configured",
+      "reasoningEffort": null,
+      "sessionId": "e395515e-6e86-4f57-a6ae-f4a5f6c7b56e",
+      "sessionUrl": null,
+      "headSha": "bb625188eddb5f3160e8d96602d2218abb0f4ed1",
+      "pendingTurnId": null,
+      "providerState": "failed",
+      "observedAt": "2026-12-18T13:38:34.801Z",
+      "readMarker": null,
+      "turnEndedAt": "2026-12-18T13:38:34.801Z",
+      "active": false,
+      "usageSource": "sdk",
+      "usage": {
+        "aiCredits": 2.69862,
+        "premiumRequests": 1
+      },
+      "createdAt": "2026-12-18T13:37:55.997Z",
+      "updatedAt": "2026-12-18T13:38:37.541Z"
+    }
+  ],
   "reviewRounds": [],
-  "costCheckpoints": [],
+  "costCheckpoints": [
+    {
+      "stage": "planning",
+      "runSessionId": "6c0f4e80-a060-4ff9-a678-b2587f5e6c7f",
+      "source": "sdk",
+      "sourceId": "e395515e-6e86-4f57-a6ae-f4a5f6c7b56e",
+      "usage": {
+        "aiCredits": 2.69862,
+        "premiumRequests": 1
+      },
+      "sourceCoverage": {
+        "aiCredits": 2.69862,
+        "premiumRequests": 1
+      },
+      "observationMarker": 1797601114801,
+      "createdAt": "2026-12-18T13:38:34.803Z",
+      "updatedAt": "2026-12-18T13:38:34.803Z"
+    }
+  ],
   "conflictStage": null,
   "conflictAttempts": [],
   "effects": [],
-  "activity": []
+  "activity": [
+    {
+      "pieceId": null,
+      "kind": "turn_started",
+      "label": "Turn started",
+      "occurredAt": "2026-12-18T13:37:59.197Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "tool",
+      "label": "Used a tool",
+      "occurredAt": "2026-12-18T13:38:02.452Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "tool",
+      "label": "Searched",
+      "occurredAt": "2026-12-18T13:38:11.874Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "tool",
+      "label": "Used a tool",
+      "occurredAt": "2026-12-18T13:38:21.052Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "tool",
+      "label": "Searched",
+      "occurredAt": "2026-12-18T13:38:29.865Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "tool",
+      "label": "Used a tool",
+      "occurredAt": "2026-12-18T13:38:34.786Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "note",
+      "label": "Waiting for requester input",
+      "occurredAt": "2026-12-18T13:38:34.788Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "state",
+      "label": "Needs attention",
+      "occurredAt": "2026-12-18T13:38:37.542Z"
+    }
+  ]
 }
