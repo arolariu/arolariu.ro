@@ -14,10 +14,10 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T14:11:43.350Z"
+    "lastHeartbeatAt": "2026-12-18T14:12:45.616Z"
   },
-  "snapshotVersion": 211,
-  "updatedAt": "2026-12-18T14:06:38.158Z",
+  "snapshotVersion": 218,
+  "updatedAt": "2026-12-18T14:12:44.209Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
     "login": "arolariu",
@@ -64,7 +64,7 @@
     "pull": {
       "number": 1193,
       "url": "https://github.com/arolariu/arolariu.ro/pull/1193",
-      "headSha": "95663e90b26d32be08bb59b8cb9bff8336e8b8bc",
+      "headSha": "c9bac53327ebe43b1147c89f8307f21487c17142",
       "draft": true
     }
   },
@@ -341,19 +341,19 @@
       "sessionId": "beb7175a-51d9-4fc4-8ae9-95f38f4f62e8",
       "sessionUrl": null,
       "headSha": "95663e90b26d32be08bb59b8cb9bff8336e8b8bc",
-      "pendingTurnId": "mention:review:validation-classification:2",
-      "providerState": "in_progress",
-      "observedAt": "2026-12-18T14:11:42.756Z",
+      "pendingTurnId": null,
+      "providerState": "completed",
+      "observedAt": "2026-12-18T14:12:43.411Z",
       "readMarker": 1797602869140,
-      "turnEndedAt": null,
-      "active": true,
+      "turnEndedAt": "2026-12-18T14:12:43.411Z",
+      "active": false,
       "usageSource": "tasks_api",
       "usage": {
-        "aiCredits": 134.209245,
+        "aiCredits": 138.663475,
         "premiumRequests": null
       },
       "createdAt": "2026-12-18T14:07:09.019Z",
-      "updatedAt": "2026-12-18T14:11:42.756Z"
+      "updatedAt": "2026-12-18T14:12:44.208Z"
     }
   ],
   "reviewRounds": [
@@ -419,9 +419,38 @@
       "attempt": 2,
       "headSha": "95663e90b26d32be08bb59b8cb9bff8336e8b8bc",
       "reviewerSession": "435927b8-fcdf-40d3-a815-6bb5c1174f13",
-      "state": "reviewing",
+      "state": "posted",
       "counted": false,
-      "verdict": null,
+      "verdict": {
+        "schemaVersion": 2,
+        "pieceId": "validation-classification",
+        "round": 2,
+        "headSha": "95663e90b26d32be08bb59b8cb9bff8336e8b8bc",
+        "verdict": "approve",
+        "criteriaChecks": [
+          {
+            "index": 1,
+            "status": "pass",
+            "evidence": "Validator.cs enables public and non-public binding; ValidatorTests verifies the protected constructor and exact safe message."
+          },
+          {
+            "index": 2,
+            "status": "pass",
+            "evidence": "InvoiceStorageFoundationServiceTests requires exactly InvoiceFoundationValidationException for empty-owner and null-scan inputs."
+          },
+          {
+            "index": 3,
+            "status": "pass",
+            "evidence": "Affected invoice and merchant validation tests assert the broker is never called; the full Domain suite passed 1333/1333."
+          },
+          {
+            "index": 4,
+            "status": "pass",
+            "evidence": "InvoiceStorageFoundationServiceTests verifies a valid invoice reaches CreateInvoiceAsync exactly once; the focused suite passed 31/31."
+          }
+        ],
+        "findings": []
+      },
       "commentId": null,
       "followUpRef": null,
       "apiReviewStatus": null,
@@ -432,7 +461,7 @@
       "apiReviewReason": null,
       "apiReviewFindingCount": null,
       "createdAt": "2026-12-18T14:07:09.908Z",
-      "updatedAt": "2026-12-18T14:07:09.908Z"
+      "updatedAt": "2026-12-18T14:12:44.210Z"
     }
   ],
   "costCheckpoints": [
@@ -510,16 +539,16 @@
       "source": "tasks_api",
       "sourceId": "beb7175a-51d9-4fc4-8ae9-95f38f4f62e8",
       "usage": {
-        "aiCredits": 12.428430000000006,
+        "aiCredits": 16.88266,
         "premiumRequests": null
       },
       "sourceCoverage": {
-        "aiCredits": 134.209245,
+        "aiCredits": 138.663475,
         "premiumRequests": null
       },
-      "observationMarker": 1797603100865,
+      "observationMarker": 1797603161666,
       "createdAt": "2026-12-18T14:07:43.126Z",
-      "updatedAt": "2026-12-18T14:11:42.757Z"
+      "updatedAt": "2026-12-18T14:12:43.412Z"
     }
   ],
   "conflictStage": null,
