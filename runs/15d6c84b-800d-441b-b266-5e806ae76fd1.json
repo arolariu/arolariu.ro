@@ -14,9 +14,9 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T14:12:45.616Z"
+    "lastHeartbeatAt": "2026-12-18T14:13:15.730Z"
   },
-  "snapshotVersion": 218,
+  "snapshotVersion": 222,
   "updatedAt": "2026-12-18T14:12:44.209Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
@@ -453,15 +453,15 @@
       },
       "commentId": null,
       "followUpRef": null,
-      "apiReviewStatus": null,
-      "apiReviewHeadSha": null,
-      "apiReviewProviderRef": null,
-      "apiReviewRequestedAt": null,
+      "apiReviewStatus": "pending",
+      "apiReviewHeadSha": "c9bac53327ebe43b1147c89f8307f21487c17142",
+      "apiReviewProviderRef": "RR_kwDOIXD2bM7_CH9F",
+      "apiReviewRequestedAt": "2026-12-18T14:13:12.470Z",
       "apiReviewCompletedAt": null,
       "apiReviewReason": null,
       "apiReviewFindingCount": null,
       "createdAt": "2026-12-18T14:07:09.908Z",
-      "updatedAt": "2026-12-18T14:12:44.210Z"
+      "updatedAt": "2026-12-18T14:13:13.277Z"
     }
   ],
   "costCheckpoints": [
@@ -637,6 +637,18 @@
       "attempts": 1,
       "reservedAt": "2026-12-18T14:07:09.020Z",
       "updatedAt": "2026-12-18T14:07:09.903Z"
+    },
+    {
+      "id": "408a91d3-dc82-4319-970c-909a577a1aa0",
+      "pieceId": "validation-classification",
+      "kind": "request_copilot_review",
+      "subject": "copilot-review:1193:c9bac53327ebe43b1147c89f8307f21487c17142",
+      "state": "confirmed",
+      "providerRef": "RR_kwDOIXD2bM7_CH9F",
+      "problemCode": null,
+      "attempts": 1,
+      "reservedAt": "2026-12-18T14:13:12.470Z",
+      "updatedAt": "2026-12-18T14:13:13.275Z"
     }
   ],
   "activity": [
@@ -687,6 +699,18 @@
       "kind": "effect",
       "label": "Posted a comment",
       "occurredAt": "2026-12-18T14:07:09.903Z"
+    },
+    {
+      "pieceId": "validation-classification",
+      "kind": "effect",
+      "label": "Scheduled a Copilot code review",
+      "occurredAt": "2026-12-18T14:13:13.276Z"
+    },
+    {
+      "pieceId": "validation-classification",
+      "kind": "note",
+      "label": "Copilot API review: scheduled",
+      "occurredAt": "2026-12-18T14:13:13.277Z"
     }
   ]
 }
