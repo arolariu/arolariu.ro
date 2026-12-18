@@ -14,9 +14,9 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T13:18:10.452Z"
+    "lastHeartbeatAt": "2026-12-18T13:18:14.465Z"
   },
-  "snapshotVersion": 2,
+  "snapshotVersion": 3,
   "updatedAt": "2026-12-18T13:18:08.956Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
@@ -98,13 +98,20 @@
       "pieceId": null,
       "kind": "assign_copilot",
       "subject": "assign:plan:1",
-      "state": "in_flight",
-      "providerRef": null,
+      "state": "confirmed",
+      "providerRef": "copilot",
       "problemCode": null,
       "attempts": 1,
       "reservedAt": "2026-12-18T13:18:10.181Z",
-      "updatedAt": "2026-12-18T13:18:10.183Z"
+      "updatedAt": "2026-12-18T13:18:11.568Z"
     }
   ],
-  "activity": []
+  "activity": [
+    {
+      "pieceId": null,
+      "kind": "effect",
+      "label": "Assigned Copilot",
+      "occurredAt": "2026-12-18T13:18:11.568Z"
+    }
+  ]
 }
