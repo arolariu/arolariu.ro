@@ -14,10 +14,10 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T13:53:56.375Z"
+    "lastHeartbeatAt": "2026-12-18T13:54:00.390Z"
   },
-  "snapshotVersion": 138,
-  "updatedAt": "2026-12-18T13:47:21.176Z",
+  "snapshotVersion": 141,
+  "updatedAt": "2026-12-18T13:53:56.935Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
     "login": "arolariu",
@@ -64,7 +64,7 @@
     "pull": {
       "number": 1193,
       "url": "https://github.com/arolariu/arolariu.ro/pull/1193",
-      "headSha": "7631204bb806059ca4234d8fc05a99fe11a23e01",
+      "headSha": "ad66c24905a27c15b5a0fbf694f67d9b2315d9fa",
       "draft": true
     }
   },
@@ -291,19 +291,19 @@
       "sessionId": "beb7175a-51d9-4fc4-8ae9-95f38f4f62e8",
       "sessionUrl": null,
       "headSha": "7631204bb806059ca4234d8fc05a99fe11a23e01",
-      "pendingTurnId": "mention:review:validation-classification:1",
+      "pendingTurnId": null,
       "providerState": "completed",
       "observedAt": "2026-12-18T13:53:56.254Z",
       "readMarker": 1797601712995,
       "turnEndedAt": "2026-12-18T13:53:56.254Z",
-      "active": true,
+      "active": false,
       "usageSource": "tasks_api",
       "usage": {
         "aiCredits": 98.836205,
         "premiumRequests": null
       },
       "createdAt": "2026-12-18T13:47:51.195Z",
-      "updatedAt": "2026-12-18T13:53:56.254Z"
+      "updatedAt": "2026-12-18T13:53:56.934Z"
     }
   ],
   "reviewRounds": [
@@ -312,9 +312,46 @@
       "attempt": 1,
       "headSha": "7631204bb806059ca4234d8fc05a99fe11a23e01",
       "reviewerSession": "c55c7b9c-9db9-47ee-8e47-dd73b26c5b54",
-      "state": "reviewing",
+      "state": "posted",
       "counted": false,
-      "verdict": null,
+      "verdict": {
+        "schemaVersion": 2,
+        "pieceId": "validation-classification",
+        "round": 1,
+        "headSha": "7631204bb806059ca4234d8fc05a99fe11a23e01",
+        "verdict": "changes_requested",
+        "criteriaChecks": [
+          {
+            "index": 1,
+            "status": "pass",
+            "evidence": "ValidatorTests lines 36-46 verify a protected message constructor receives and preserves the requested safe message."
+          },
+          {
+            "index": 2,
+            "status": "pass",
+            "evidence": "InvoiceStorageFoundationServiceTests lines 121-129 require exactly InvoiceFoundationValidationException for an empty owner."
+          },
+          {
+            "index": 3,
+            "status": "pass",
+            "evidence": "InvoiceStorageFoundationServiceTests lines 128-154 prove CreateInvoiceAsync is never called for empty-owner and null-scan inputs."
+          },
+          {
+            "index": 4,
+            "status": "pass",
+            "evidence": "InvoiceStorageFoundationServiceTests lines 80-95 prove a valid invoice reaches CreateInvoiceAsync exactly once."
+          }
+        ],
+        "findings": [
+          {
+            "severity": "medium",
+            "path": "sites/api.arolariu.ro/src/Common/Validators/Validator.cs",
+            "line": 65,
+            "summary": "The shared constructor fix correctly changes all protected-message validation paths, but direct-consumer Domain tests still require obsolete service-exception outcomes.",
+            "suggestion": "Update the affected invoice and merchant storage validation tests and comments to expect the intended *ValidationException outcome and verify broker non-invocation, then rerun the complete Domain suite."
+          }
+        ]
+      },
       "commentId": null,
       "followUpRef": null,
       "apiReviewStatus": null,
@@ -325,7 +362,7 @@
       "apiReviewReason": null,
       "apiReviewFindingCount": null,
       "createdAt": "2026-12-18T13:47:52.110Z",
-      "updatedAt": "2026-12-18T13:47:52.110Z"
+      "updatedAt": "2026-12-18T13:53:56.935Z"
     }
   ],
   "costCheckpoints": [
