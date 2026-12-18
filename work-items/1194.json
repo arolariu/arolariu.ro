@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "kind": "software-factory-work-item",
+  "provider": "github",
+  "repositoryId": "561051244",
+  "workItemKey": "1194",
+  "issueUrl": "https://github.com/arolariu/arolariu.ro/issues/1194",
+  "title": "test issue",
+  "createdInFactory": true,
+  "origin": "composer",
+  "createdAt": "2026-12-18T13:26:32.000Z",
+  "updatedAt": "2026-12-18T13:26:33.237Z",
+  "createdBy": {
+    "ownerAlias": "arolariu",
+    "deviceId": "5500cb62-9ca4-4061-8369-1a7a9612b46d",
+    "deviceName": "aolariu-devbox"
+  },
+  "attachments": [
+    {
+      "repositoryPath": "attachments/648e509d-98fa-5145-99d7-f1088a442c14.png",
+      "commitSha": "38e458477ff580e0abb30c538d08e3af2ff6ca7f",
+      "mimeType": "image/png",
+      "displayName": "image.png"
+    }
+  ],
+  "runs": []
+}
