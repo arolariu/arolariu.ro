@@ -14,10 +14,10 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T13:28:55.026Z"
+    "lastHeartbeatAt": "2026-12-18T13:29:59.256Z"
   },
-  "snapshotVersion": 41,
-  "updatedAt": "2026-12-18T13:18:44.791Z",
+  "snapshotVersion": 49,
+  "updatedAt": "2026-12-18T13:29:59.149Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
     "login": "arolariu",
@@ -55,7 +55,7 @@
     }
   },
   "status": {
-    "state": "planning",
+    "state": "awaiting_approval",
     "resumeState": null,
     "attentionCode": null,
     "attentionNote": null,
@@ -64,11 +64,101 @@
     "pull": {
       "number": 1193,
       "url": "https://github.com/arolariu/arolariu.ro/pull/1193",
-      "headSha": "71b5416134c85f694c62f2026acc8b69d5484f2d",
+      "headSha": "041f8fead9d1c802472cbe0f7386fd76716a2d4d",
       "draft": true
     }
   },
-  "revisions": [],
+  "revisions": [
+    {
+      "revision": 1,
+      "plan": {
+        "schemaVersion": 2,
+        "issueNumber": 1192,
+        "summary": "Fix the shared validation exception construction that turns semantic invoice 400s into 500s, then realign the backend Newman collection with current metadata namespaces and invoice-scoped merchant visibility.",
+        "goal": "Restore the hourly backend live test without weakening authorization or metadata validation contracts.",
+        "nonGoals": [
+          "Do not widen standalone merchant visibility.",
+          "Do not broaden metadata namespaces or migrate existing metadata semantics.",
+          "Do not change Cosmos consistency, frontend, CV, infrastructure, or deployment configuration."
+        ],
+        "constraints": [
+          "Keep successful invoice and merchant API contracts backward-compatible.",
+          "Keep all Invoice operations inside the existing Management-to-Broker dependency direction.",
+          "Preserve production CRUD guardrails and Newman cleanup requests.",
+          "Use the repository's smallest backend test project and focused filters."
+        ],
+        "risks": [
+          {
+            "risk": "The shared validator reflection change could alter unrelated exception construction failures.",
+            "mitigation": "Cover public and protected message constructors plus the real Invoice Foundation validation path, with broker non-invocation asserted."
+          },
+          {
+            "risk": "Merchant read-after-write assertions can observe a different Cosmos replica immediately after mutation.",
+            "mitigation": "Assert the successful mutation response, establish association before visibility checks, and perform delayed follow-up reads only after intervening requests."
+          },
+          {
+            "risk": "Live E2E cleanup can leave production test data when an earlier request fails.",
+            "mitigation": "Retain cleanup requests and verify their final statuses and environment identifiers in the Newman artifact."
+          }
+        ],
+        "pieces": [
+          {
+            "id": "validation-classification",
+            "title": "Restore invoice validation classification",
+            "scope": "Fix Common Validator message-exception construction and add focused regression tests proving invalid invoice aggregate input becomes the expected validation exception without invoking persistence.",
+            "targetPaths": [
+              "sites/api.arolariu.ro/src/Common/Validators/Validator.cs",
+              "sites/api.arolariu.ro/tests/arolariu.Backend.Core.Tests/Common/Validators",
+              "sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Foundation/InvoiceStorageFoundationServiceTests.cs"
+            ],
+            "acceptanceChecks": [
+              "A protected exception message constructor is instantiated with the requested safe message",
+              "An empty invoice owner produces InvoiceFoundationValidationException, not MissingMethodException or a service exception",
+              "The database broker is not called for invalid invoice input",
+              "A valid invoice continues through to persistence"
+            ],
+            "verification": [
+              "dotnet test sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/arolariu.Backend.Domain.Tests.csproj --filter FullyQualifiedName~InvoiceStorageFoundationServiceTests",
+              "dotnet test sites/api.arolariu.ro/tests/arolariu.Backend.Core.Tests/arolariu.Backend.Core.Tests.csproj --filter FullyQualifiedName~ValidatorTests",
+              "dotnet test sites/api.arolariu.ro/tests/arolariu.Backend.Core.Tests/arolariu.Backend.Core.Tests.csproj"
+            ],
+            "dependsOn": [],
+            "visualEvidenceRequired": false
+          },
+          {
+            "id": "live-contract-alignment",
+            "title": "Align backend live contract fixtures",
+            "scope": "Update the backend Postman collection to use approved metadata namespaces and to create invoice-scoped merchant visibility before collection, detail, update, and relationship assertions. Preserve current production authorization policy.",
+            "targetPaths": [
+              "sites/api.arolariu.ro/postman-collection.json"
+            ],
+            "acceptanceChecks": [
+              "Request 24 uses matching approved keys that request 25 reads and request 26 deletes",
+              "Standalone merchant list, detail, and update checks occur only after the caller invoice is associated",
+              "Merchant fixture variables cannot be overwritten across unrelated scenarios",
+              "The 202 association response is asserted before any delayed relationship read",
+              "Request 40 returns 400 Problem Details after the validation fix"
+            ],
+            "verification": [
+              "npm run test:e2e:backend",
+              "Compare the Newman summary with run 50299041054 and verify request 24, requests 29-35, and request 40 have zero failed assertions",
+              "Inspect Newman cleanup requests for successful deletion or documented idempotent outcomes"
+            ],
+            "dependsOn": [
+              "validation-classification"
+            ],
+            "visualEvidenceRequired": false
+          }
+        ]
+      },
+      "headSha": "041f8fead9d1c802472cbe0f7386fd76716a2d4d",
+      "outsideFiles": 0,
+      "decision": null,
+      "feedback": null,
+      "decidedAt": null,
+      "createdAt": "2026-12-18T13:29:59.147Z"
+    }
+  ],
   "pieces": [],
   "sessions": [
     {
@@ -81,19 +171,19 @@
       "sessionId": "beb7175a-51d9-4fc4-8ae9-95f38f4f62e8",
       "sessionUrl": null,
       "headSha": null,
-      "pendingTurnId": "assign:plan:1",
-      "providerState": "in_progress",
-      "observedAt": "2026-12-18T13:28:54.501Z",
+      "pendingTurnId": null,
+      "providerState": "completed",
+      "observedAt": "2026-12-18T13:29:58.580Z",
       "readMarker": 1797599928116,
-      "turnEndedAt": null,
-      "active": true,
+      "turnEndedAt": "2026-12-18T13:29:58.580Z",
+      "active": false,
       "usageSource": "tasks_api",
       "usage": {
-        "aiCredits": 38.235435,
+        "aiCredits": 47.621025,
         "premiumRequests": null
       },
       "createdAt": "2026-12-18T13:18:09.849Z",
-      "updatedAt": "2026-12-18T13:28:54.501Z"
+      "updatedAt": "2026-12-18T13:29:59.149Z"
     }
   ],
   "reviewRounds": [],
@@ -104,16 +194,16 @@
       "source": "tasks_api",
       "sourceId": "beb7175a-51d9-4fc4-8ae9-95f38f4f62e8",
       "usage": {
-        "aiCredits": 38.235435,
+        "aiCredits": 47.621025,
         "premiumRequests": null
       },
       "sourceCoverage": {
-        "aiCredits": 38.235435,
+        "aiCredits": 47.621025,
         "premiumRequests": null
       },
-      "observationMarker": 1797600532836,
+      "observationMarker": 1797600596921,
       "createdAt": "2026-12-18T13:20:14.348Z",
-      "updatedAt": "2026-12-18T13:28:54.502Z"
+      "updatedAt": "2026-12-18T13:29:58.581Z"
     }
   ],
   "conflictStage": null,
@@ -138,6 +228,12 @@
       "kind": "effect",
       "label": "Assigned Copilot",
       "occurredAt": "2026-12-18T13:18:11.568Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "state",
+      "label": "Awaiting approval",
+      "occurredAt": "2026-12-18T13:29:59.149Z"
     }
   ]
 }
