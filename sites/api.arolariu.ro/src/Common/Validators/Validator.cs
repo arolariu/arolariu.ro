@@ -2,6 +2,7 @@ namespace arolariu.Backend.Common.Validators;
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 /// <summary>
 /// Provides generic validation utilities for objects with custom predicate logic and exception handling.
@@ -61,7 +62,12 @@ public static class Validator
     var objectIsValid = @object is not null && predicate(@object);
     if (!objectIsValid)
     {
-      var exception = Activator.CreateInstance(typeof(TException), message);
+      var exception = Activator.CreateInstance(
+        typeof(TException),
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+        binder: null,
+        args: [message],
+        culture: null);
       throw (TException)exception!;
     }
   }
