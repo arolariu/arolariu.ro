@@ -14,9 +14,9 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T17:46:37.237Z"
+    "lastHeartbeatAt": "2026-12-18T17:48:09.683Z"
   },
-  "snapshotVersion": 238,
+  "snapshotVersion": 240,
   "updatedAt": "2026-12-18T17:45:00.847Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
@@ -361,20 +361,21 @@
       "role": "implementer",
       "workMode": "github_managed",
       "model": "auto",
+      "modelSource": "provider",
       "reasoningEffort": null,
-      "sessionId": null,
+      "sessionId": "ddfac9b0-4275-4169-8a28-2265e161f465",
       "sessionUrl": null,
       "headSha": "c9bac53327ebe43b1147c89f8307f21487c17142",
       "pendingTurnId": "mention:fix:validation-classification:2",
-      "providerState": null,
-      "observedAt": null,
-      "readMarker": null,
+      "providerState": "in_progress",
+      "observedAt": "2026-12-18T17:48:05.320Z",
+      "readMarker": 1797616038033,
       "turnEndedAt": null,
       "active": true,
       "usageSource": null,
       "usage": null,
       "createdAt": "2026-12-18T17:46:34.896Z",
-      "updatedAt": "2026-12-18T17:46:34.896Z"
+      "updatedAt": "2026-12-18T17:48:05.320Z"
     }
   ],
   "reviewRounds": [
