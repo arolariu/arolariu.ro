@@ -117,19 +117,20 @@ public sealed class MerchantStorageFoundationServiceTests
   }
 
   /// <summary>
-  /// Validates merchant with empty id throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates a merchant with an empty identifier is rejected before persistence.
   /// </summary>
   [TestMethod]
-  public async Task CreateMerchantObject_EmptyMerchantId_ThrowsFoundationServiceException()
+  public async Task CreateMerchantObject_EmptyMerchantId_ThrowsFoundationValidationException()
   {
     // Arrange
     var merchant = MerchantTestDataBuilder.CreateMerchantWithSpecificProperties(id: Guid.Empty);
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
         service.CreateMerchantObject(merchant, null, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.CreateMerchantAsync(It.IsAny<Merchant>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
@@ -509,53 +510,56 @@ public sealed class MerchantStorageFoundationServiceTests
   }
 
   /// <summary>
-  /// Validates empty merchant identifier for delete throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates an empty merchant identifier is rejected before deletion.
   /// </summary>
   [TestMethod]
-  public async Task DeleteMerchantObject_EmptyMerchantId_ThrowsFoundationServiceException()
+  public async Task DeleteMerchantObject_EmptyMerchantId_ThrowsFoundationValidationException()
   {
     // Arrange
     var emptyId = Guid.Empty;
     var parentCompanyId = Guid.NewGuid();
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
         service.DeleteMerchantObject(emptyId, parentCompanyId, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.DeleteMerchantAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
-  /// Validates empty parent company identifier for delete throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates an empty parent-company identifier is rejected before deletion.
   /// </summary>
   [TestMethod]
-  public async Task DeleteMerchantObject_EmptyParentCompanyId_ThrowsFoundationServiceException()
+  public async Task DeleteMerchantObject_EmptyParentCompanyId_ThrowsFoundationValidationException()
   {
     // Arrange
     var merchantId = Guid.NewGuid();
     var emptyParentId = Guid.Empty;
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
         service.DeleteMerchantObject(merchantId, emptyParentId, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.DeleteMerchantAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
-  /// Validates null parent company identifier for delete throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates a null parent-company identifier is rejected before deletion.
   /// </summary>
   [TestMethod]
-  public async Task DeleteMerchantObject_NullParentCompanyId_ThrowsFoundationServiceException()
+  public async Task DeleteMerchantObject_NullParentCompanyId_ThrowsFoundationValidationException()
   {
     // Arrange
     var merchantId = Guid.NewGuid();
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
         service.DeleteMerchantObject(merchantId, null, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.DeleteMerchantAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>

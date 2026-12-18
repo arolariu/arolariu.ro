@@ -22,13 +22,8 @@ using Moq;
 /// Covers storage foundation identifier validation and null canonicalization exits through public service methods.
 /// </summary>
 /// <remarks>
-/// Identifier-validation tests assert the outer <c>*ServiceException</c> rather than the intended
-/// <c>*ValidationException</c>. This is a pre-existing defect outside the analysis pipeline scope:
-/// <c>Validator.ValidateObjectAndThrow</c> builds the inner exception with
-/// <c>Activator.CreateInstance(type, message)</c>, but the inner exception types declare their
-/// <c>(string?)</c> constructor as <c>protected</c>, so construction fails with
-/// <see cref="MissingMethodException"/> and the failure is reclassified as a service exception.
-/// The validation branch itself is still executed, which is what these tests pin.
+/// Identifier-validation failures are classified with the owning Foundation's validation exception and are
+/// rejected before persistence.
 /// </remarks>
 [TestClass]
 public sealed class StorageValidationCoverageTests
@@ -39,10 +34,15 @@ public sealed class StorageValidationCoverageTests
   [TestMethod]
   public async Task ReadInvoiceObject_EmptyIdentifier_ThrowsInvoiceFoundationValidationException()
   {
-    InvoiceStorageFoundationService service = CreateInvoiceService(new Mock<IDatabaseBroker>());
+    var broker = new Mock<IDatabaseBroker>();
+    InvoiceStorageFoundationService service = CreateInvoiceService(broker);
 
-    await Assert.ThrowsExactlyAsync<InvoiceFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<InvoiceFoundationValidationException>(() =>
       service.ReadInvoiceObject(Guid.Empty, Guid.NewGuid(), CancellationToken.None)).ConfigureAwait(false);
+
+    broker.Verify(
+      item => item.ReadInvoiceAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
@@ -87,11 +87,16 @@ public sealed class StorageValidationCoverageTests
   [TestMethod]
   public async Task CreateMerchantObject_EmptyIdentifier_ThrowsMerchantFoundationValidationException()
   {
-    MerchantStorageFoundationService service = CreateMerchantService(new Mock<IDatabaseBroker>());
+    var broker = new Mock<IDatabaseBroker>();
+    MerchantStorageFoundationService service = CreateMerchantService(broker);
     var merchant = new Merchant { id = Guid.Empty, ParentCompanyId = Guid.NewGuid(), Name = "Merchant" };
 
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
       service.CreateMerchantObject(merchant, merchant.ParentCompanyId, CancellationToken.None)).ConfigureAwait(false);
+
+    broker.Verify(
+      item => item.CreateMerchantAsync(It.IsAny<Merchant>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
@@ -100,10 +105,15 @@ public sealed class StorageValidationCoverageTests
   [TestMethod]
   public async Task DeleteMerchantObject_NullParentCompanyIdentifier_ThrowsMerchantFoundationValidationException()
   {
-    MerchantStorageFoundationService service = CreateMerchantService(new Mock<IDatabaseBroker>());
+    var broker = new Mock<IDatabaseBroker>();
+    MerchantStorageFoundationService service = CreateMerchantService(broker);
 
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
       service.DeleteMerchantObject(Guid.NewGuid(), null, CancellationToken.None)).ConfigureAwait(false);
+
+    broker.Verify(
+      item => item.DeleteMerchantAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
@@ -112,10 +122,15 @@ public sealed class StorageValidationCoverageTests
   [TestMethod]
   public async Task DeleteMerchantObject_EmptyParentCompanyIdentifier_ThrowsMerchantFoundationValidationException()
   {
-    MerchantStorageFoundationService service = CreateMerchantService(new Mock<IDatabaseBroker>());
+    var broker = new Mock<IDatabaseBroker>();
+    MerchantStorageFoundationService service = CreateMerchantService(broker);
 
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
       service.DeleteMerchantObject(Guid.NewGuid(), Guid.Empty, CancellationToken.None)).ConfigureAwait(false);
+
+    broker.Verify(
+      item => item.DeleteMerchantAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>

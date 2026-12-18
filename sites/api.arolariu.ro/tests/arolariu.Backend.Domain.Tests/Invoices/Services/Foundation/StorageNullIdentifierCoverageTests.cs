@@ -18,10 +18,7 @@ using Moq;
 /// Covers the remaining public null-identifier storage validation path that is reachable through nullable parameters.
 /// </summary>
 /// <remarks>
-/// The service exception assertion intentionally matches the existing storage coverage tests. The validator attempts
-/// to construct protected inner exception constructors via <see cref="Activator"/>, causing a
-/// <see cref="MissingMethodException"/> that the foundation layer wraps as a service exception instead of the intended
-/// validation exception. This pins the current behavior without changing production code.
+/// Invalid identifiers are classified as validation failures before the broker is invoked.
 /// </remarks>
 [TestClass]
 public sealed class StorageNullIdentifierCoverageTests
@@ -30,13 +27,18 @@ public sealed class StorageNullIdentifierCoverageTests
   /// Verifies parent-company identifier validation rejects null values on merchant delete.
   /// </summary>
   [TestMethod]
-  public async Task DeleteMerchantObject_NullParentCompanyIdentifier_ThrowsMerchantFoundationServiceException()
+  public async Task DeleteMerchantObject_NullParentCompanyIdentifier_ThrowsMerchantFoundationValidationException()
   {
+    var broker = new Mock<IDatabaseBroker>();
     MerchantStorageFoundationService service = new(
-      Mock.Of<IDatabaseBroker>(),
+      broker.Object,
       NullLoggerFactory.Instance);
 
-    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<MerchantFoundationServiceValidationException>(() =>
       service.DeleteMerchantObject(Guid.NewGuid(), null, CancellationToken.None)).ConfigureAwait(false);
+
+    broker.Verify(
+      item => item.DeleteMerchantAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 }
