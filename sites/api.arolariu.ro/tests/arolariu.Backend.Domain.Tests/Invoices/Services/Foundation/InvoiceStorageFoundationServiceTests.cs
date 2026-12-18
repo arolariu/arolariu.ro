@@ -115,6 +115,46 @@ public sealed class InvoiceStorageFoundationServiceTests
   }
 
   /// <summary>
+  /// Ensures an empty invoice owner is classified as validation before persistence.
+  /// </summary>
+  [TestMethod]
+  public async Task CreateInvoiceObject_EmptyOwner_ThrowsValidationExceptionBeforePersistence()
+  {
+    // Arrange
+    var invoice = InvoiceBuilder.CreateRandomInvoice();
+    invoice.UserIdentifier = Guid.Empty;
+
+    // Act & Assert
+    await Assert.ThrowsExactlyAsync<InvoiceFoundationValidationException>(() =>
+      service.CreateInvoiceObject(invoice, invoice.UserIdentifier, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.CreateInvoiceAsync(It.IsAny<Invoice>(), It.IsAny<CancellationToken>()),
+      Times.Never);
+  }
+
+  /// <summary>
+  /// Ensures an invoice without scan state is classified as validation before persistence.
+  /// </summary>
+  [TestMethod]
+  public async Task CreateInvoiceObject_NullScans_ThrowsValidationExceptionBeforePersistence()
+  {
+    // Arrange
+    var invoice = new Invoice
+    {
+      id = Guid.NewGuid(),
+      UserIdentifier = Guid.NewGuid(),
+      Scans = null!
+    };
+
+    // Act & Assert
+    await Assert.ThrowsExactlyAsync<InvoiceFoundationValidationException>(() =>
+      service.CreateInvoiceObject(invoice, invoice.UserIdentifier, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.CreateInvoiceAsync(It.IsAny<Invoice>(), It.IsAny<CancellationToken>()),
+      Times.Never);
+  }
+
+  /// <summary>
   /// Validates OperationCanceledException during creation is wrapped into foundation dependency exception.
   /// </summary>
   [TestMethod]
@@ -220,35 +260,37 @@ public sealed class InvoiceStorageFoundationServiceTests
   }
 
   /// <summary>
-  /// Validates empty Guid identifier throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates empty Guid identifier throws foundation validation exception.
   /// </summary>
   [TestMethod]
-  public async Task ReadInvoiceObject_EmptyGuidIdentifier_ThrowsFoundationServiceException()
+  public async Task ReadInvoiceObject_EmptyGuidIdentifier_ThrowsFoundationValidationException()
   {
     // Arrange
     var emptyId = Guid.Empty;
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<InvoiceFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<InvoiceFoundationValidationException>(() =>
         service.ReadInvoiceObject(emptyId, null, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.ReadInvoiceAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
-  /// Validates default Guid identifier throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates default Guid identifier throws foundation validation exception.
   /// </summary>
   [TestMethod]
-  public async Task ReadInvoiceObject_DefaultGuidIdentifier_ThrowsFoundationServiceException()
+  public async Task ReadInvoiceObject_DefaultGuidIdentifier_ThrowsFoundationValidationException()
   {
     // Arrange
     var defaultId = default(Guid);
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<InvoiceFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<InvoiceFoundationValidationException>(() =>
         service.ReadInvoiceObject(defaultId, null, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.ReadInvoiceAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
@@ -423,20 +465,21 @@ public sealed class InvoiceStorageFoundationServiceTests
   }
 
   /// <summary>
-  /// Validates empty Guid identifier for update throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates empty Guid identifier for update throws foundation validation exception.
   /// </summary>
   [TestMethod]
-  public async Task UpdateInvoiceObject_EmptyGuidIdentifier_ThrowsFoundationServiceException()
+  public async Task UpdateInvoiceObject_EmptyGuidIdentifier_ThrowsFoundationValidationException()
   {
     // Arrange
     var emptyId = Guid.Empty;
     var updatedInvoice = InvoiceBuilder.CreateRandomInvoice();
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<InvoiceFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<InvoiceFoundationValidationException>(() =>
         service.UpdateInvoiceObject(updatedInvoice, emptyId, null, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.UpdateInvoiceAsync(It.IsAny<Guid>(), It.IsAny<Invoice>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
@@ -504,19 +547,20 @@ public sealed class InvoiceStorageFoundationServiceTests
   }
 
   /// <summary>
-  /// Validates empty Guid identifier for delete throws foundation service exception.
-  /// Note: The validation exception class lacks the required constructor for Validator.ValidateAndThrow,
-  /// causing a MissingMethodException that falls through to the generic exception handler.
+  /// Validates empty Guid identifier for delete throws foundation validation exception.
   /// </summary>
   [TestMethod]
-  public async Task DeleteInvoiceObject_EmptyGuidIdentifier_ThrowsFoundationServiceException()
+  public async Task DeleteInvoiceObject_EmptyGuidIdentifier_ThrowsFoundationValidationException()
   {
     // Arrange
     var emptyId = Guid.Empty;
 
     // Act & Assert
-    await Assert.ThrowsExactlyAsync<InvoiceFoundationServiceException>(() =>
+    await Assert.ThrowsExactlyAsync<InvoiceFoundationValidationException>(() =>
         service.DeleteInvoiceObject(emptyId, null, CancellationToken.None));
+    mockBroker.Verify(
+      b => b.DeleteInvoiceAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   /// <summary>
