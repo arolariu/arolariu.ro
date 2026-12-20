@@ -14,9 +14,9 @@
     "deviceName": "aolariu-devbox",
     "epoch": 1,
     "claimedAt": "2026-12-18T13:18:08.956Z",
-    "lastHeartbeatAt": "2026-12-18T17:49:40.038Z"
+    "lastHeartbeatAt": "2026-12-20T00:10:11.803Z"
   },
-  "snapshotVersion": 250,
+  "snapshotVersion": 251,
   "updatedAt": "2026-12-18T17:49:37.266Z",
   "createdAt": "2026-12-18T13:18:08.956Z",
   "requester": {
@@ -819,6 +819,12 @@
       "kind": "state",
       "label": "Needs attention",
       "occurredAt": "2026-12-18T17:49:37.267Z"
+    },
+    {
+      "pieceId": null,
+      "kind": "note",
+      "label": "GitHub status check failed (PROVIDER_ERROR); retrying automatically",
+      "occurredAt": "2026-12-18T19:08:41.184Z"
     }
   ]
 }
