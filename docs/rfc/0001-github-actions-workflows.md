@@ -18,7 +18,7 @@ workflow files own the details.
 
 ## Context
 
-The repository holds a Next.js website, a .NET API, a Python experimental service (EXP), two SvelteKit sites, a documentation site, and a
+The repository holds a Next.js website, a .NET API, a Python configuration service (EXP), two SvelteKit sites, a documentation site, and a
 published npm package. They share a toolchain but not a risk level. A website release needs a separate release step, and the smaller sites
 do not.
 

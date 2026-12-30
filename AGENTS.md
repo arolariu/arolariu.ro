@@ -11,7 +11,7 @@ Guidance for AI coding agents working in the **arolariu.ro** monorepo.
 - `packages/components/` - shared `@arolariu/components` UI library.
 - `sites/cv.arolariu.ro/` - standalone SvelteKit CV site.
 - `sites/status.arolariu.ro/` - SvelteKit service-status site.
-- `sites/exp.arolariu.ro/` - Python/FastAPI experimental service.
+- `sites/exp.arolariu.ro/` - Python/FastAPI configuration service.
 - `sites/docs.arolariu.ro/` - documentation site.
 - `infra/Azure/Bicep/` - Azure infrastructure as code.
 - `tooling/src/AppHost/` - .NET Aspire local orchestration.

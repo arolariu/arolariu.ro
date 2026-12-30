@@ -103,8 +103,8 @@ Aspire pins each database image by digest and pairs it with a volume named after
 
 ## Selfhost
 
-Selfhost builds the production images and starts four Compose projects: `Management` (Traefik and Healthchecks), `Storage` (the databases
-and exp), `Backend` (the API) and `Frontend` (the website). It creates the databases but adds no test data.
+Selfhost builds images of the website, the API and exp, and starts four Compose projects: `Management` (Traefik and Healthchecks), `Storage`
+(the databases and exp), `Backend` (the API) and `Frontend` (the website). It creates the databases but adds no test data.
 
 ### Before the first start
 

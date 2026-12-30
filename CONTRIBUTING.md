@@ -14,7 +14,8 @@ workflow.
 
 ## Set up
 
-Fork and clone the repository, then follow the [development guide](DEVELOPMENT.md). The short version is:
+Fork and clone the repository, then follow the [development guide](DEVELOPMENT.md#first-run). It says which values to fill in before the
+last step. The commands are:
 
 ```bash
 npm ci
@@ -55,7 +56,7 @@ A few rules apply everywhere:
 - Changed behavior comes with tests.
 - Documentation changes in the same pull request as the code it describes.
 - TypeScript never uses an explicit `any`. Public C# APIs carry XML documentation.
-- Text that users see goes through translations, in English, Romanian and French.
+- Text on the website goes through translations, in English, Romanian and French. The other sites are in English.
 - Secrets, tokens and connection strings never go into the repository.
 
 Architecture decisions are recorded in the [RFC index](docs/rfc/README.md). If your change needs a new one, start from the RFC template

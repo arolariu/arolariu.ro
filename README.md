@@ -27,7 +27,7 @@ and the API, component library and Azure infrastructure they run on.
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------- |
 | [`sites/arolariu.ro`](sites/arolariu.ro)               | The website and its invoice app: upload a receipt, review the result, organize, analyze and share it | Next.js, React, CSS Modules | [arolariu.ro](https://arolariu.ro)                        |
 | [`sites/api.arolariu.ro`](sites/api.arolariu.ro)       | The API for invoices, merchants and identity. It analyzes receipts with Azure AI                     | .NET Minimal APIs           | [api.arolariu.ro](https://api.arolariu.ro)                |
-| [`packages/components`](packages/components)           | An accessible, domain-agnostic component library for any React app                                   | React, Base UI, Storybook   | [npm](https://www.npmjs.com/package/@arolariu/components) |
+| [`packages/components`](packages/components)           | An accessible, domain-agnostic component library for React 19 apps                                   | React, Base UI, Storybook   | [npm](https://www.npmjs.com/package/@arolariu/components) |
 | [`sites/exp.arolariu.ro`](sites/exp.arolariu.ro)       | The configuration service that gives the website and the API their settings                          | Python, FastAPI             | Internal                                                  |
 | [`sites/docs.arolariu.ro`](sites/docs.arolariu.ro)     | The documentation site: architecture decisions and generated code reference                          | Docusaurus                  | [docs.arolariu.ro](https://docs.arolariu.ro)              |
 | [`sites/status.arolariu.ro`](sites/status.arolariu.ro) | The status page: uptime, response times and incidents                                                | SvelteKit                   | [status.arolariu.ro](https://status.arolariu.ro)          |
@@ -72,7 +72,8 @@ npm run setup
 cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
 ```
 
-Replace the Clerk and JWT placeholders in `config.docker.json`, then start everything:
+In `config.docker.json`, replace the Clerk and JWT placeholders and empty the value of `Endpoints:Observability:Telemetry`. Then start
+everything:
 
 ```bash
 npm run dev
@@ -101,7 +102,7 @@ and troubleshooting.
 | Website, production                            | [arolariu.ro](https://arolariu.ro)           | A manual release                             |
 | Website, staging                               | [dev.arolariu.ro](https://dev.arolariu.ro)   | A push to `preview` that changes the website |
 | API, configuration service, CV and status page | Their own subdomains                         | A push to `main` that changes them           |
-| Documentation                                  | [docs.arolariu.ro](https://docs.arolariu.ro) | A push to `main`                             |
+| Documentation                                  | [docs.arolariu.ro](https://docs.arolariu.ro) | Almost every push to `main`                  |
 
 The [workflow guide](.github/docs/WORKFLOW_GUIDE.md) explains every pipeline.
 

@@ -27,7 +27,13 @@ npm run setup
 cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
 ```
 
-Replace the Clerk and JWT placeholders in `config.docker.json`. The file is gitignored. Then check the result and start everything:
+Edit `config.docker.json`, which Git ignores:
+
+- Replace the Clerk and JWT placeholders.
+- Set `Endpoints:Observability:Telemetry` to an empty string. The API reads any other value as an Azure Monitor connection string, and it
+  stops at startup when the value is not one.
+
+Then check the result and start everything:
 
 ```bash
 npm run doctor
@@ -77,8 +83,8 @@ so read [what it deletes](infra/Local/readme.md#persistent-data-and-explicit-res
 
 ### Selfhost
 
-Selfhost builds the production images and runs the whole stack with Compose. Before the first start, point the endpoints in
-`config.docker.json` at the Compose network and set `MSSQL_SA_PASSWORD` in your shell. The
+Selfhost builds images of the website, the API and exp, and runs them with the databases in Compose. Before the first start, point the
+endpoints in `config.docker.json` at the Compose network and set `MSSQL_SA_PASSWORD` in your shell. The
 [runbook](infra/Local/readme.md#before-the-first-start) explains both.
 
 ```bash
@@ -142,7 +148,8 @@ Open the checkout in VS Code, run **Dev Containers: Reopen in Container**, and c
 
 ```bash
 npm run build                        # every project; build:website, build:api and so on for one
-npm run test:unit                    # every unit suite; test:website, test:api, test:exp and so on for one project
+npm run test:unit                    # every unit suite; test:api, test:exp and so on for one project
+npm run test:website                 # the website's unit, Playwright and Storybook checks
 npm run test:e2e:backend             # Newman; needs E2E_TEST_AUTH_TOKEN and targets production unless E2E_TEST_ENVIRONMENT is local or aspire
 npm run lint                         # ESLint, svelte-check, dotnet format and build, Ruff
 npm run format                       # rewrites files
@@ -173,7 +180,8 @@ Git ignores all of them:
 | `MSSQL_SA_PASSWORD`                                     | SQL Server password for selfhost. Set it in the shell that starts selfhost, not in a `.env` file            |
 | `AROLARIU_CONTAINER_ENGINE`                             | `rancher` or `podman`                                                                                       |
 
-- With exp running, the website takes its Clerk secret key from `config.docker.json`, and the value must not be blank.
+- With exp running, the website takes its Clerk secret key from the file that exp reads, and the value must not be blank. Aspire and
+  selfhost use `config.docker.json`; `npm run dev:exp` uses `config.json`, or the template when that file does not exist.
 - Setup asks for a Clerk key only when `sites/arolariu.ro/.env` has no line for it. An empty line counts as present.
 - `npm run generate:env` overwrites the root `.env` and `sites/arolariu.ro/.env`. You do not need it after setup.
 
@@ -189,14 +197,14 @@ In VS Code, choose a configuration in **Run and Debug**; [.vscode/README.md](.vs
 configurations start the AppHost with debuggers for .NET, Node.js and Python. In Visual Studio, open `arolariu.slnx`, make
 `tooling/src/AppHost/AppHost.csproj` the startup project and press F5.
 
-| To debug                          | Do this                                                                                                               |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Website server code               | Attach with **Attach to Next.js (Aspire)**. The website's inspector listens on port 9229, under Aspire and standalone |
-| The website in a browser          | **Next.js: Debug Client-Side (Edge)**                                                                                 |
-| The API on its own                | **API only (standalone)**, with exp running                                                                           |
-| exp on its own                    | **Python: exp FastAPI Debug**                                                                                         |
-| A .NET process that is running    | **Attach to running .NET process**                                                                                    |
-| AppHost startup, seeding or reset | Use the breakpoint symbols in the [tooling guide](tooling/README.md#development-and-debugging)                        |
+| To debug                       | Do this                                                                                                               |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Website server code            | Attach with **Attach to Next.js (Aspire)**. The website's inspector listens on port 9229, under Aspire and standalone |
+| The website in a browser       | **Next.js: Debug Client-Side (Edge)**                                                                                 |
+| The API on its own             | **API only (standalone)**, with exp running                                                                           |
+| exp on its own                 | **Python: exp FastAPI Debug**                                                                                         |
+| A .NET process that is running | **Attach to running .NET process**                                                                                    |
+| AppHost startup or seeding     | Use the breakpoint symbols in the [tooling guide](tooling/README.md#development-and-debugging)                        |
 
 Under Aspire, C# changes need a resource restart or the debugger's Hot Reload.
 
@@ -204,7 +212,7 @@ Under Aspire, C# changes need a resource restart or the debugger's Hot Reload.
 
 | Problem                                              | What to do                                                                                                                          |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run setup` fails                                | Run `npm run setup -- --verbose` to see the evidence for each phase                                                                 |
+| `npm run setup` fails                                | Read the evidence below the failed phase. `npm run setup -- --verbose` also shows the commands                                      |
 | "exp source config not found"                        | Create `config.docker.json`; see [First run](#first-run)                                                                            |
 | Generated files or translations are missing          | Run `npm run generate -- artifacts i18n`                                                                                            |
 | A port is in use                                     | Run `npm run doctor`, then stop the other process. A standalone website can move: `PORT=3001 npm run dev:website`                   |
@@ -221,7 +229,7 @@ Start with the first unhealthy resource in the dashboard, because later ones wai
 | `mssql`                | `SELECT 1`                           | SQL Server accepts connections                                           |
 | `storage`              | Creates the containers and queues    | Azurite accepts requests                                                 |
 | `local-bootstrap`      | Must exit with code 0                | The databases are seeded                                                 |
-| `exp`                  | `http://localhost:5002/api/ready`    | The configuration file is readable                                       |
+| `exp`                  | `http://localhost:5002/api/ready`    | The service runs. `keysLoaded` is 0 when it could not read its file      |
 | `local-identities`     | `http://localhost:5011/health`       | The identity service runs                                                |
 | `api`                  | `https://localhost:5000/health`      | SQL Server, Cosmos, Blob storage and exp                                 |
 | `website`              | `https://localhost:3000/api/health/` | The website, exp and the API. Without the final slash you get a redirect |

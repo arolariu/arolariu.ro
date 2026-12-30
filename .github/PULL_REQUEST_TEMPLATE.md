@@ -25,5 +25,5 @@
 - [ ] Changed behavior is covered by tests
 - [ ] Documentation and code comments match the code
 - [ ] `npm run format` and `npm run lint` pass for the projects I touched
-- [ ] New user-facing text is translated in English, Romanian and French
+- [ ] New website text is translated in English, Romanian and French
 - [ ] The diff contains no secrets or personal data
