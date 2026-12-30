@@ -19,21 +19,21 @@ no screenshot.
 Access is decided on the server: by the page for a route, and by the server action or the API for data. The Clerk middleware in
 `src/proxy.ts` also protects paths under `/admin`, but the app has no such page today.
 
-| Route                                                            | Guest                                                      | Signed in                                                          |
-| ---------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
-| `/`, `/domains`                                                  | Open                                                       | Open                                                               |
-| `/about`, `/about/the-author`, `/about/the-platform`             | Open                                                       | Open                                                               |
-| `/acknowledgements`, `/privacy-policy`, `/terms-of-service`      | Open                                                       | Open                                                               |
-| `/auth`                                                          | Chooser for sign-up and sign-in                            | Redirect to `/`                                                    |
-| `/auth/sign-in`, `/auth/sign-up`                                 | Clerk forms                                                | Handled by Clerk                                                   |
-| `/my-profile`                                                    | Redirect to sign-in                                        | Open                                                               |
-| `/domains/invoices` (hub)                                        | Open; the calls to action adapt to the sign-in state       | Open                                                               |
-| `/domains/invoices/upload-scans`, `/domains/invoices/view-scans` | Redirect to sign-in                                        | Open                                                               |
-| `/domains/invoices/create-invoice`                               | Redirect to sign-in                                        | Open; redirects to upload when no scan is ready                    |
-| `/domains/invoices/view-invoices`                                | Open; a guest greeting and an empty state                  | Own invoices, statistics and live analysis                         |
-| `/domains/invoices/view-invoice/[id]`                            | Publicly shared invoices; otherwise forbidden or not found | Owned, shared or public invoices; otherwise forbidden or not found |
-| `/domains/invoices/edit-invoice/[id]`                            | The forbidden screen, without a redirect                   | Invoices the visitor may read; only the owner's changes are saved  |
-| `/playground/workers`                                            | 404 on every deployed build                                | Same                                                               |
+| Route                                                            | Guest                                                      | Signed in                                                                     |
+| ---------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `/`, `/domains`                                                  | Open                                                       | Open                                                                          |
+| `/about`, `/about/the-author`, `/about/the-platform`             | Open                                                       | Open                                                                          |
+| `/acknowledgements`, `/privacy-policy`, `/terms-of-service`      | Open                                                       | Open                                                                          |
+| `/auth`                                                          | Chooser for sign-up and sign-in                            | Redirect to `/`                                                               |
+| `/auth/sign-in`, `/auth/sign-up`                                 | Clerk forms                                                | Handled by Clerk                                                              |
+| `/my-profile`                                                    | Redirect to sign-in                                        | Open                                                                          |
+| `/domains/invoices` (hub)                                        | Open; the calls to action adapt to the sign-in state       | Open                                                                          |
+| `/domains/invoices/upload-scans`, `/domains/invoices/view-scans` | Redirect to sign-in                                        | Open                                                                          |
+| `/domains/invoices/create-invoice`                               | Redirect to sign-in                                        | Open; redirects to upload when no scan is ready                               |
+| `/domains/invoices/view-invoices`                                | Open; a guest greeting and an empty state                  | Own invoices, statistics and live analysis                                    |
+| `/domains/invoices/view-invoice/[id]`                            | Publicly shared invoices; otherwise forbidden or not found | Own invoices; every other one shows not found (see [Known gaps](#known-gaps)) |
+| `/domains/invoices/edit-invoice/[id]`                            | The forbidden screen, without a redirect                   | Invoices the visitor may read; only the owner's changes are saved             |
+| `/playground/workers`                                            | 404 on every deployed build                                | Same                                                                          |
 
 - **Redirects** go to `/auth/sign-in?redirect_url=<the page>`. Clerk performs the return after sign-in; no test in this repository asserts
   it.
@@ -334,6 +334,7 @@ Behavior that is missing or incomplete today. [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM
 | Navigation        | The mobile panel does not close on Esc and does not trap or restore focus. The desktop dropdowns open on hover only, so the keyboard cannot reach their links.                                                                                             |
 | Return path       | The forbidden screen links to `/auth` without a way back to the invoice.                                                                                                                                                                                   |
 | Import and export | On View invoices, **Import** accepts files but only simulates success. **Export** works for JSON; CSV and PDF end in an error.                                                                                                                             |
+| Shared invoices   | A signed-in visitor gets the not-found page for an invoice that is public or shared with them, because the API returns `404` after the owner lookup and never tries the shared one. Signed-out visitors can open public invoices.                          |
 | Invoice detail    | **Print** has no click handler, though the browser's own print command uses the print header. The share-analytics, receipt-image and feedback dialogs are registered, but nothing opens them.                                                              |
 | Invoice edit      | Item names, quantities and prices, added, deleted or restored items, and metadata changes are lost, although the item actions report success. `patchInvoice` drops `items`, and the items and metadata dialogs have no save call.                          |
 | Preferences       | `animationsEnabled` and `compactMode` are stored, but nothing reads them. Only the Appearance section persists. In the other sections the storage meter is a placeholder, the export and delete buttons do nothing, and **Delete Account** links to Clerk. |
