@@ -128,13 +128,6 @@
       }
     },
     {
-      "name": "📚 Launch DocFX site",
-      "type": "node-terminal",
-      "request": "launch",
-      "command": "docfx build sites/docs.arolariu.ro/docfx.json --serve",
-      "cwd": "${workspaceFolder}"
-    },
-    {
       "name": "🐍 Python: exp FastAPI Debug",
       "type": "debugpy",
       "request": "launch",

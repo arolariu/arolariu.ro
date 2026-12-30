@@ -373,12 +373,6 @@ def get_config_definition(name: str) -> ConfigValueDefinition | None:
     return _CONFIG_REGISTRY.get(name)
 
 
-def get_config_registry() -> dict[str, ConfigValueDefinition]:
-    """Return a shallow copy of the complete single-config registry."""
-
-    return dict(_CONFIG_REGISTRY)
-
-
 def get_refresh_interval_for_targets(targets: Sequence[str]) -> int:
     """Return the maximum refresh interval declared by the supplied targets."""
 

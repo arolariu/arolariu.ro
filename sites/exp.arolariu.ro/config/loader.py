@@ -297,12 +297,6 @@ def get_config_section(prefix: str) -> ConfigSnapshot:
     return {key: value for key, value in config_snapshot.items() if key.startswith(section_prefix)}
 
 
-def refresh_config() -> ConfigSnapshot:
-    """Force-refresh configuration and return the latest snapshot."""
-
-    return load_config()
-
-
 def get_config_stats() -> ConfigLoaderStats:
     """Return a detached snapshot of in-memory configuration loader state."""
 

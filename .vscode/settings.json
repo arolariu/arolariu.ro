@@ -1,7 +1,4 @@
 {
-  // TypeScript (Native Preview) > Use Tsgo
-  "js/ts.experimental.useTsgo": true,
-
   "[csharp]": {
     "editor.defaultFoldingRangeProvider": "ms-dotnettools.csharp",
     "editor.foldingImportsByDefault": true,
