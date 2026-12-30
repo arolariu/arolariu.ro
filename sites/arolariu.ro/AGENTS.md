@@ -26,13 +26,14 @@ website-specific architecture.
 | `src/stores/`             | Persisted global client state                                                              |
 | `src/lib/`                | Shared helpers, including `server-only` modules such as `utils.server.ts` (HTTP transport) |
 | `src/lib/actions/`        | Cross-route Server Actions (cookies, email, user) and the `server-only` config reader      |
+| `src/data/categories/`    | Bundled category catalogs, read through `src/lib/categories/categoryCatalog.ts`            |
 | `src/types/`              | Website domain types                                                                       |
 | `src/workers/`            | Web Worker foundation; see `src/workers/README.md`                                         |
 | `src/styles/`             | Global SCSS architecture                                                                   |
 | `src/i18n/`               | next-intl request configuration                                                            |
 | `messages/`               | Localized messages                                                                         |
 | `emails/`                 | React Email templates; see `emails/readme.md`                                              |
-| `tests/`                  | Vitest stubs and helpers plus Playwright infrastructure; see `tests/README.md`             |
+| `tests/`                  | Vitest setup, stubs, and helpers plus Playwright infrastructure; see `tests/README.md`     |
 | `tests/helpers/builders/` | Shared test builders                                                                       |
 
 ## Local Verification

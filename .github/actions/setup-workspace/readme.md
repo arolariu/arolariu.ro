@@ -35,6 +35,12 @@ the action provisions nothing and does not restore or save caches. Caching is en
     dotnet-install: "true"
     install-dotnet-deps: "true"
 
+# .NET SDK only, with no later restore: there is no NuGet package folder to cache, so disable caching
+- uses: ./.github/actions/setup-workspace
+  with:
+    dotnet-install: "true"
+    cache: "false"
+
 # Website test job (official-website-build): Playwright and generation without secret-dependent env
 - uses: ./.github/actions/setup-workspace
   with:

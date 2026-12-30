@@ -6,19 +6,21 @@ These pointers are dynamic. Inspect the current consumer and test before using o
 
 ### Live source
 
-- `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.tsx`
-- `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.module.scss`
-- `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.test.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.module.scss`
+- `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.test.tsx`
 
 ### Why representative
 
-It is a route-owned Client Component with readonly controlled props, typed server-action results, localized copy, keyboard and pointer
-interaction, debouncing, stale-response invalidation, and timer cleanup.
+It is a route-owned Client Component with readonly controlled props typed per category domain, localized options from the bundled category
+catalog, and keyboard, pointer, clear, and no-result behavior delegated to the shared `Combobox`.
 
 ### Inspect
 
-Trace the combobox/listbox relationship, active option, clear/disabled states, and overlapping request tests. Choose a simpler native/shared
-control when the requested behavior is not a combobox.
+Trace the label association, option source, and clear/disabled states; the shared `Combobox` owns the listbox relationship and active
+option. For timer cleanup and stale-result invalidation, inspect
+`sites/arolariu.ro/src/app/domains/invoices/_hooks/analysis/useAnalysisSubmission.tsx` instead. Choose a simpler native/shared control when
+the requested behavior is not a combobox.
 
 ## Scoped feature Context
 

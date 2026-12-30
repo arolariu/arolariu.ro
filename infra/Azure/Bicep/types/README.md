@@ -309,7 +309,7 @@ az bicep build --file identity/deploymentFile.bicep
 az bicep build --file compute/deploymentFile.bicep
 
 # Check for type usage across modules
-grep -r "import.*types" ../
+grep -rn --include="*.bicep" "import.*types/" .
 ```
 
 ### **Debugging Type Issues**
@@ -329,30 +329,14 @@ param debugIdentity identity = {
 output debugOutput identity = debugIdentity // Type validation
 ```
 
-## 🔮 **Future Enhancements**
-
-### **Planned Type Additions**
-
-- **Storage Account Configuration**: Standardize storage account settings
-- **Network Security Group Rules**: Type-safe security rule definitions
-- **Application Insights Configuration**: Monitoring and alerting types
-
-### **Advanced Features**
-
-- **Union Types**: Support for multiple valid configurations
-- **Conditional Properties**: Properties based on other property values
-- **Generic Types**: Reusable types with parameters
-- **Validation Functions**: Custom validation logic
-
 ## 📚 **References**
 
 - [Bicep User-Defined Types](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/user-defined-data-types)
 - [Bicep Type System](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/data-types)
 - [Bicep Best Practices](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/best-practices)
-- [Type Safety in Bicep](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/type-safety)
 
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

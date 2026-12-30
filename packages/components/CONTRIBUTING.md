@@ -149,12 +149,12 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { cn } from "@/lib/utilities";
 import styles from "./component.module.css";
 
-// 2. Define state and props interfaces with JSDoc
-export interface ComponentState { ... }
+// 2. Define state and props types with JSDoc (useRender needs a type alias, or an interface that extends Record<string, unknown>)
+export type ComponentState = Readonly<{ ... }>;
 export interface ComponentProps extends useRender.ComponentProps<"div", ComponentState> { ... }
 
 // 3. Implement with useRender
-function Component(props: Component.Props) {
+function Component(props: Readonly<Component.Props>) {
   const { ref, render, className, ...otherProps } = props;
   const state: ComponentState = { ... };
   return useRender<ComponentState, HTMLDivElement>({
@@ -167,11 +167,12 @@ function Component(props: Component.Props) {
 }
 Component.displayName = "Component";
 
-// 4. Add namespace types
-export namespace Component {
+// 4. Add namespace types, then export the merged function and namespace together
+namespace Component {
   export type State = ComponentState;
   export type Props = ComponentProps;
 }
+export { Component };
 ```
 
 ### Implementation Notes
@@ -321,7 +322,7 @@ Hover styles should be wrapped in:
 }
 ```
 
-This matches the current package styling approach and avoids misleading hover behavior on touch-first devices.
+Most package styles follow this pattern; it avoids misleading hover behavior on touch-first devices.
 
 ### Use `color-mix(in oklch, ...)` for Dynamic Color Treatments
 

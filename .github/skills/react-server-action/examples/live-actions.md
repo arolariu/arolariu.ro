@@ -13,12 +13,12 @@ together.
 - `sites/arolariu.ro/src/lib/utils.server.ts`
 
 Useful live patterns include identifier checks, session-derived backend credentials, `fetchWithTimeout`, `withSpan`, transport parsing from
-`unknown`, and discriminated results. Their non-OK HTTP mapping is not a pattern to copy: passing `new Error(internalMessage)` to
-`createErrorResult` returns that internal text (in `fetchInvoice`, including the backend body) instead of the prepared user message, drops
-the HTTP status, and reports `NETWORK_ERROR`. No live action currently preserves the status. A new or changed mapping must keep the HTTP
-status in the result (`ServerActionResult<T>` has an optional `status` field, and `mapHttpStatusToErrorCode` in `utils.server.ts` maps a
-status to an error code) and return a prepared user message without raw backend text, as
-[Transport and result](../references/rpc-boundary-decisions.md#transport-and-result) requires.
+`unknown`, and discriminated results. The API actions under `_actions/` map a non-OK response with
+`createHttpErrorResult(response.status, userMessage)`: it keeps the HTTP status, derives the error code, and returns only the prepared user
+message, as [Transport and result](../references/rpc-boundary-decisions.md#transport-and-result) requires. Do not map a response with
+`createErrorResult(new Error(...))`: for an ordinary `Error` it returns that error's own text, ignores the `defaultMessage` argument, and
+reports `NETWORK_ERROR` or `TIMEOUT_ERROR`. The actions' outer `catch` still does this for thrown failures, and
+`view-scans/_actions/createInvoiceFromScans.ts` still returns raw backend text in its per-scan errors; copy neither.
 
 Inspect authorization separately. `fetchInvoice` documents owner/shared access and relies on the downstream boundary for that decision.
 `createInvoice` currently accepts a caller-provided `userIdentifier` when present; that is security-sensitive live behavior, not a pattern
@@ -44,8 +44,9 @@ arbitrary RPC relay. Use this boundary for server-owned reads.
 
 ## Test interpretation
 
-Current action tests identify important branches, but they run against global Vitest stub aliases (`sites/arolariu.ro/vitest.config.ts` →
-`tests/stubs/**`) for `server-only`, `@/instrumentation.server`, config/storage modules, `fetchUser`, and `@/lib/utils.server` (where
-`fetchWithTimeout` is `vi.fn()` and `createErrorResult` is a copy). To execute real repository mapping, import it relatively, as
-`src/lib/utils.server.test.ts` does, or keep the stub copy in sync. New tests should execute repository-owned validation/mapping when that
-is the behavior under test and substitute only the true external boundary (for example Clerk, network, or email provider).
+Most invoice and scan action suites, including both listed above, run in the `server-http` Vitest project
+(`sites/arolariu.ro/vitest.config.ts`). It executes the real action, auth, configuration, and transport modules;
+`tests/setup/server-http.ts` substitutes only Clerk and `fetch`, and `tests/setup/blob-sdk.ts` the Azure SDK. Add new action suites to that
+project's `realHttpTests` list. The remaining suites (for example `fetchMerchant`, `analyzeMerchant`, and `addInvoiceProduct`) still run in
+the `website` project against `tests/stubs/**` aliases, where `fetchWithTimeout` is `vi.fn()` and `createErrorResult` is a copy, so they
+cannot prove repository transport or thrown-error mapping.

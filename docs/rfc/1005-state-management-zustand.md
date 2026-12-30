@@ -30,12 +30,12 @@ Creating a new store or persisted field changes architecture/data ownership and 
 
 ## Current store inventory
 
-| Store                 | Implementation                | Persisted state                          | In-memory state                                  |
-| --------------------- | ----------------------------- | ---------------------------------------- | ------------------------------------------------ |
-| `useInvoicesStore`    | `createEntityStore<Invoice>`  | `entities` in the `invoices` table       | `selectedEntities`, `hasHydrated`                |
-| `useMerchantsStore`   | `createEntityStore<Merchant>` | `entities` in the `merchants` table      | `selectedEntities`, `hasHydrated`                |
-| `useScansStore`       | Specialized store             | `scans` in the `scans` table             | `selectedScans`, sync/cache state, `hasHydrated` |
-| `usePreferencesStore` | Specialized key/value store   | preference fields under the shared table | `hasHydrated` and derived actions                |
+| Store                 | Implementation                | Persisted state                                                   | In-memory state                                                  |
+| --------------------- | ----------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `useInvoicesStore`    | `createEntityStore<Invoice>`  | `entities` in the `invoices` table                                | `selectedEntities`, `hasHydrated`                                |
+| `useMerchantsStore`   | `createEntityStore<Merchant>` | `entities` in the `merchants` table                               | `selectedEntities`, `hasHydrated`                                |
+| `useScansStore`       | Specialized store             | `scans` in the `scans` table                                      | `selectedScans`, `isSyncing`, `lastSyncTimestamp`, `hasHydrated` |
+| `usePreferencesStore` | Specialized key/value store   | preference fields under the `account-preferences` key in `shared` | `hasHydrated` and derived actions                                |
 
 Do not assume one field naming convention for every store. Invoice/merchant consumers use `entities`; scan consumers use `scans`.
 
@@ -44,11 +44,14 @@ Do not assume one field naming convention for every store. Invoice/merchant cons
 `createEntityStore<E>` requires an entity with a stable `id` and creates:
 
 ```typescript
-type EntityState<E> = Readonly<{
-  entities: ReadonlyArray<E>;
+interface EntityPersistedState<E extends BaseEntity> {
+  readonly entities: ReadonlyArray<E>;
+}
+
+interface EntityState<E extends BaseEntity> extends EntityPersistedState<E> {
   selectedEntities: E[];
   hasHydrated: boolean;
-}>;
+}
 ```
 
 Its actions include set/upsert/update/remove, selection, lookup, clearing, and hydration state. The exact public types and implementation
@@ -83,8 +86,9 @@ zustand-store
 Entity tables store each domain object as one row. The adapter reconstructs the persisted array on hydration and uses a transaction to
 synchronize additions, updates, and removals.
 
-The `persist` middleware name is not the IndexedDB table name; both values belong to the store configuration and must remain stable unless a
-data migration is approved.
+The `persist` middleware name is not the IndexedDB table name. Entity adapters ignore it and key rows by table; the preferences adapter uses
+its name, `account-preferences`, as the row key in `shared`. Table names and that key must remain stable unless a data migration is
+approved.
 
 ## Hydration contract
 
@@ -116,17 +120,22 @@ Persist only fields intended to survive reload:
 
 - invoice/merchant `entities`;
 - scan records, excluding selection/sync state;
-- the documented preference subset.
+- the ten `PreferencesPersistedState` fields: `primaryColor`, `secondaryColor`, `tertiaryColor`, `theme`, `fontType`, `locale`,
+  `compactMode`, `animationsEnabled`, `themePreset`, and `customThemeColors`.
 
 Selection, hydration flags, in-flight status, and ephemeral UI state remain in-memory unless an approved contract says otherwise.
 
-On removal, clear any selected entity that no longer exists. During hydration, discard stale fields through the owning merge/partialization
-behavior rather than preserving unknown state accidentally.
+On removal, clear any selected entity that no longer exists. No current store configures a custom `merge`, so Zustand shallow-merges the
+stored object during hydration, and a retired top-level field leaves storage only when `partialize` omits it on the next write. Cached
+entity rows are written back as they are, so an outdated property stays until a fresh API result replaces that entity. Readers must tolerate
+it; `labelUtilities.ts`, for example, labels an unknown cached category ID as unclassified.
 
 ## Preferences
 
-`usePreferencesStore` remains separate from the entity factory. It owns locale, theme/font/gradient state and persistence under the shared
-table. Browser cookie, BroadcastChannel, visibility, and DOM synchronization are owned by `PreferencesSubscriptions`.
+`usePreferencesStore` remains separate from the entity factory. It owns locale, theme-preset, and gradient state and persistence under the
+shared table. Its `theme` and `fontType` are copies that only My Profile writes and reads: `next-themes` applies the color mode and
+`FontContext` applies the font, each from its own `localStorage` key. Browser cookie, BroadcastChannel, visibility, and DOM synchronization
+are owned by `PreferencesSubscriptions`.
 
 Do not move route-local visual state into preferences or treat the preference shape as a generic entity collection.
 

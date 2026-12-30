@@ -97,9 +97,9 @@ private static readonly string[] ConfigKeys = [
   // ...
 ];
 
-// sites/api.arolariu.ro/src/Invoices/DDD/Entities/Merchants/Merchant.cs
-[JsonPropertyOrder(6)]
-public ICollection<Guid> ReferencedInvoices { get; init; } = [];
+// sites/api.arolariu.ro/src/Invoices/DDD/AggregatorRoots/Invoices/Invoice.cs
+[JsonPropertyOrder(4)]
+public ICollection<Guid> SharedWith { get; init; } = [];
 ```
 
 Collection expressions replace `new List<T> { ... }` / `new[] { ... }` / `Array.Empty<T>()` call sites; they do not replace `IEnumerable<T>`
@@ -186,12 +186,14 @@ catch (Exception exception)
 An established exception exists in `InvoiceProcessingService.ExecuteWithVisibilityRenewalAsync`: when visibility renewal fails, the service
 cancels the in-flight operation, consumes that induced cancellation, awaits cleanup, and throws the recorded dependency exception because
 exclusive queue ownership was lost. Preserve that coordination rule; do not replace internally induced ownership-loss cancellation with a
-raw cancellation rethrow.
+raw cancellation rethrow. `AnalysisFoundationService` has a second one: a cancellation its caller did not request is reported as a
+dependency failure wrapping a `TimeoutException`.
 
 Anti-pattern correction: awaiting a Task without `.ConfigureAwait(false)` in a service/library method is not merely a style choice here —
 the repository convention assumes no captured `SyncContext` is required off the ASP.NET Core request pipeline, and mixing conventions inside
 one file makes deadlock-prone code harder to spot in review. Never introduce `.Result` or `.Wait()` to "simplify" a signature; both defeat
-cancellation and can deadlock synchronous callers of asynchronous code.
+cancellation and can deadlock synchronous callers of asynchronous code. The only live sync-over-async call is `GetAwaiter().GetResult()` in
+`AddProxyConfiguration` (Core `WebApplicationBuilderExtensions`), which blocks on the startup config fetch before the host exists.
 
 ## Exception classification mechanics
 
@@ -272,7 +274,7 @@ unavoidable, escalate per the instruction's escalation rule instead of copying t
 - `sites/api.arolariu.ro/src/Common/Azure/BearerTokenHandler.cs` — primary constructor with class-level `<param>` docs
 - `sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs` — primary constructor, collection expression, scoped
   `#pragma`
-- `sites/api.arolariu.ro/src/Invoices/DDD/Entities/Merchants/Merchant.cs` — collection-expression default for a persisted collection
+- `sites/api.arolariu.ro/src/Invoices/DDD/AggregatorRoots/Invoices/Invoice.cs` — collection-expression default for a persisted collection
 - `sites/api.arolariu.ro/src/Common/Http/RequestCancellation.cs` — rationale-heavy `<remarks>` and cancellation-source ownership
 - `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.Exceptions.cs` — `TryCatchAsync`/classification mechanics
 - `docs/rfc/2004-comprehensive-xml-documentation-standard.md` — full anti-pattern and checklist reference

@@ -19,7 +19,8 @@ language, testing, safety, and Git rules; the CV-only Svelte instruction does no
 - `src/lib/hooks/` — runes-based hooks: `useCountTween.svelte.ts` (RAF-based number tween used by summary cards), `useMinuteTick.svelte.ts`
   (60 s reactive tick for relative-time labels), `usePopoverPosition.svelte.ts` (viewport-flip math for `SegmentTooltip`)
 - `src/lib/stores/themeStore.svelte.ts` — light/dark/auto theme persistence used by `LightModeToggle`; `applyTheme` sets `<html data-theme>`
-- `src/lib/api/fetchStatusData.ts` — 3-layer cache + hard-reload detection
+- `src/lib/api/fetchStatusData.ts` — two-tier 30-min cache (memory, then `localStorage`) in front of the network + hard-reload detection;
+  incidents use the memory tier only
 - `src/lib/api/mockData.ts` — declarative per-service `ServiceStoryline` config + shared generator (dev/preview only)
 - `src/lib/aggregation/` — client-side slice/compute helpers (sliceWindow, computeUptime, computeAvgLatency, summaryStats, weekdayUptime,
   worstUptime, weightedUptime, formatDuration, formatRelativeTime, deriveParentStatus, latencyTier)
@@ -41,6 +42,7 @@ language, testing, safety, and Git rules; the CV-only Svelte instruction does no
 - `scripts/detectIncidents*.ts` — 2-consecutive-failure state machine, split the same way (`detectIncidents.ts` orchestrator,
   `detectIncidentsCommon.ts` state machine, `detectIncidentsServices.ts` + `detectIncidentsSubChecks.ts` signal extraction)
 - `tests/e2e/` — Playwright specs with fixture-mocked network
+- `tests/unit-coverage/` — `npm run test:unit` runner that adds the authored-branch gate to Vitest's coverage thresholds
 
 ## Dashboard anatomy
 
@@ -77,14 +79,14 @@ or Ctrl/Meta/Alt is held (Shift is allowed so `?` and `R` work).
 ## Data flow
 
 `.github/workflows/official-status-probe.yml` owns the live twice-hourly schedule. Each run invokes `npm run probe:all`, appends raw JSONL,
-rebuilds aggregates, updates incidents, and commits to the `status-data` orphan branch. SWA fetches JSON via `raw.githubusercontent.com` at
-runtime.
+rebuilds aggregates, updates incidents, and commits to the `status-data` orphan branch. The browser fetches JSON via
+`raw.githubusercontent.com` at runtime.
 
 ## Local dev
 
 - `npm run dev` — Vite dev server on :5174
-- `npm run test` — Vitest
-- `npm run test:e2e` — Playwright
+- `npm run test` — Vitest with the coverage gates described in `README.md`
+- `npm run test:e2e` — Playwright against `npm run preview` on :4175 (build first)
 - `npm run probe:all` — run probe pipeline locally (set `DATA_DIR` env; defaults to `./data`)
 
 ## Code conventions

@@ -136,7 +136,7 @@ by deleting all invoices for that persona. The `local` profile still targets the
 - Cosmos DB stores invoice and merchant documents.
 - Azure Blob Storage/Azurite stores invoice scans.
 - Azure Queue Storage/Azurite carries durable analysis messages.
-- Document Intelligence, generative AI, and taxonomy providers are isolated behind Brokers.
+- Document Intelligence and generative AI providers are isolated behind Brokers. Category catalogs are embedded resources, not a provider.
 
 Partition selection and provider calls remain in Brokers. Ownership discriminators flow unchanged through Management, Processing,
 Orchestration, and Foundation.
@@ -144,7 +144,8 @@ Orchestration, and Foundation.
 ## Observability
 
 The API uses OpenTelemetry Activities, metrics, and source-generated logging. ASP.NET Core and HTTP/database dependencies provide automatic
-instrumentation; the Invoices layers add bounded operation, entity identifier, outcome, and service-layer context.
+instrumentation; Invoices endpoint handlers and the Cosmos DB Broker add bounded operation, entity identifier, outcome, and service-layer
+context. Service-layer Activities are named after their methods and carry only a few extra tags.
 
 Never add OCR text, product or merchant names, prompts, scan URLs, credentials, authorization headers, raw provider responses, or customer
 payloads to telemetry. The current shared exception recorder still emits exception type/message/stack; treat that as existing privacy debt

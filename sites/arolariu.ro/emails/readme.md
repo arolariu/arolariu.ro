@@ -20,9 +20,10 @@ Emails render the remote `BRAND.logoUrl` at 140px (`emails/_components/brand.ts`
 ## Defining new templates
 
 Use `defineEmailTemplate({namespace, render})` from `emails/_lib/defineEmailTemplate.ts`. The HOF resolves the locale, loads the message
-bundle, constructs a namespace-scoped translator, and calls your `render` callback with `{locale, t, props}`. Attach `PreviewProps` on the
-returned function for the `npm run email` preview (run from `sites/arolariu.ro`). The HOF also attaches `.namespace` and
-`.getSubject(locale, vars)` as static helpers: the `sendEmail` action resolves the subject with
+bundle, constructs a translator, and calls your `render` callback with `{locale, t, props}`. The translator is not scoped to `namespace`:
+pass full message paths, for example `t(selectorFromPath("emails.welcome.greeting"), {name})`. `namespace` only locates the template's
+`subject` message. Attach `PreviewProps` on the returned function for the `npm run email` preview (run from `sites/arolariu.ro`). The HOF
+also attaches `.namespace` and `.getSubject(locale, vars)` as static helpers: the `sendEmail` action resolves the subject with
 `entry.template.getSubject(locale, subjectVars)`, and `_registry.test.ts` asserts that every registry template has a `.namespace`. The
 `_registry.ts` map only stores template references (plus `variantProps` for variant entries), so you do not need to maintain a separate
 namespace mapping.

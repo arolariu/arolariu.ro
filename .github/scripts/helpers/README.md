@@ -30,16 +30,16 @@ try {
 }
 ```
 
-Use narrow imports for isolation. The `helpers/index.ts` barrel eagerly exports all decorators. Its Promise-based `Helpers` factories are
-compatible async construction methods, not a lazy-loading boundary.
+Use narrow imports for isolation. The `helpers/index.ts` barrel eagerly exports its decorators; `exec`, `workspace`, and `reports` are
+narrow imports only. Its Promise-based `Helpers` factories are compatible async construction methods, not a lazy-loading boundary.
 
 ## Decorator contracts
 
 ### Environment and execution context
 
 `createEnvironmentHelper(variables?)` can read an explicit immutable source or the current ambient environment. Supplied-invalid
-booleans/integers are errors; missing values alone use defaults. Required/validated reads throw without calling `core.setFailed`. Snapshots
-may contain secrets and must not be logged or serialized. Native action inputs/state/masking remain in `sdk/core.ts`.
+booleans/integers are errors; only missing or blank values use defaults. Required/validated reads throw without calling `core.setFailed`.
+Snapshots may contain secrets and must not be logged or serialized. Native action inputs/state/masking remain in `sdk/core.ts`.
 
 Workflow metadata belongs to `lib/context.ts`: the pure builder takes explicit Actions/local mode, actual checkout SHA, workspace, and
 clock. Its capture adapter acquires cwd/SHA through brokers. Returned context excludes credentials and environment records; local mode has

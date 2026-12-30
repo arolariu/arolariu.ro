@@ -51,8 +51,8 @@ with `TranslationSyncFailed` ("extra keys"), so delete renamed or removed keys m
 2. run the canonical command from root guidance;
 3. inspect all locale mutations;
 4. replace every empty placeholder with a real translation;
-5. rerun until no missing keys remain, then verify that no `""` leaf remains in `ro.json`/`fr.json` (neither the generator nor
-   `npm run doctor` flags empty values);
+5. rerun until no missing keys remain, then verify that the change adds no `""` leaf to `ro.json`/`fr.json`, which already contain some
+   (neither the generator nor `npm run doctor` flags empty values);
 6. refresh/compile the generated declaration through the configured next-intl mechanism.
 
 Do not copy command spellings from an RFC; root guidance owns current commands.

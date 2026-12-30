@@ -13,9 +13,9 @@ Code scanning runs through GitHub's CodeQL **default setup**, which is configure
 a tracked file. The settings own the enabled languages; recent default-setup analyses (analysis key
 `dynamic/github-code-scanning/codeql:analyze`) cover C#, JavaScript/TypeScript, Python, and GitHub Actions.
 
-No workflow under [`.github/workflows/`](../workflows/) runs CodeQL or references `codeql-config.yml`. Default setup does not read
-repository configuration files, so this file currently has no effect. It applies only if an advanced-setup workflow passes it to
-`github/codeql-action/init` through the `config-file` input.
+No workflow under [`.github/workflows/`](../workflows/) runs CodeQL or references `codeql-config.yml`. Default setup does not read this
+file, so it currently has no effect. It applies only if an advanced-setup workflow passes it to `github/codeql-action/init` through the
+`config-file` input.
 
 ## Configuration File
 
@@ -77,9 +77,10 @@ Under default setup, enable the language in the repository's code scanning setti
 
 To exclude false positives:
 
-1. Use inline comments: `// lgtm[rule-id]` or `// codeql[rule-id]`
+1. Dismiss alerts in the Security tab with justification
 2. With advanced setup, add query filters to `codeql-config.yml`
-3. Dismiss alerts in the Security tab with justification
+
+Default setup does not run CodeQL's alert-suppression queries, so inline `// codeql[rule-id]` comments do not hide alerts.
 
 ### Custom Queries
 
@@ -109,7 +110,8 @@ Custom query packs require advanced setup, because default setup does not read `
 
 ### Build Failures (C#)
 
-If the C# analysis fails:
+Default setup analyzes C# with build mode `none`, so it does not compile the solution. If C# results are incomplete, or an advanced-setup
+build fails:
 
 1. Ensure the analysis uses the .NET SDK version listed in the root [`AGENTS.md`](../../AGENTS.md#versions)
 2. Check that all NuGet packages restore correctly

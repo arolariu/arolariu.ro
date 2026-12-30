@@ -15,7 +15,7 @@ This workspace's VS Code config is tuned for **Aspire-mode** development. F5 lau
 | 🔧 API only (standalone)                    | Launches `sites/api.arolariu.ro/src/Core/arolariu.Backend.Core.csproj` with the C# Dev Kit debugger. Standalone.                        |
 | 🔗 Attach to running .NET process           | Picker dialog for hot-attach.                                                                                                           |
 
-Plus retained custom configs for Edge browser debug, DocFX, and Python exp FastAPI debug.
+Plus custom configurations for client-side debugging in Edge and for the Python `exp` FastAPI service.
 
 ## Tasks (Ctrl+Shift+P → "Run Task")
 

@@ -38,7 +38,7 @@ ensures correct sequencing and secure configuration for domain and certificate p
 | `dev-arolariu-ro-certificate-bindings.bicep` | Re-binds the Dev hostname with SNI SSL using the managed certificate thumbprint (nested module) |
 | `cv-arolariu-ro-bindings.bicep`              | CV Static Web App domain binding                                                                |
 | `docs-arolariu-ro-bindings.bicep`            | Docs Static Web App domain binding                                                              |
-| `status-arolariu-ro-bindings.bicep`          | Status Static Web App domain binding; present but not wired (not deployed)                      |
+| `status-arolariu-ro-bindings.bicep`          | Status Static Web App domain binding; present but not wired (not deployed by Bicep)             |
 
 ---
 
@@ -50,13 +50,15 @@ ensures correct sequencing and secure configuration for domain and certificate p
 | resourceLocation            | string | ✅       | Azure region for resources                                       | francecentral, northeurope, westeurope, swedencentral |
 | resourceConventionPrefix    | string | ✅       | Prefix for resource names (currently unused)                     | -                                                     |
 | dnsZoneName                 | string | ✅       | The name of the Azure DNS Zone resource                          | -                                                     |
-| devWebsiteAppServicePlanId  | string | ✅       | Dev App Service Plan resource ID                                 | -                                                     |
+| devWebsiteAppServicePlanId  | string | ✅       | Dev App Service Plan resource ID (dev and api certificates)      | -                                                     |
 | prodWebsiteAppServicePlanId | string | ✅       | Prod App Service Plan resource ID (currently unused)             | -                                                     |
 | apiWebsiteHostname          | string | ✅       | Resource name of the API site (used as an `existing` reference)  | -                                                     |
 | devWebsiteHostname          | string | ✅       | Resource name of the Dev site (used as an `existing` reference)  | -                                                     |
 | docsWebsiteHostname         | string | ✅       | Resource name of the Docs site (used as an `existing` reference) | -                                                     |
 | cvWebsiteHostname           | string | ✅       | Resource name of the CV site (used as an `existing` reference)   | -                                                     |
 | prodWebsiteHostname         | string | ✅       | Resource name of the production website (currently unused)       | -                                                     |
+
+`deploymentFile.bicep` passes the development plan to the api certificate, although the api app runs on the production plan.
 
 ---
 
@@ -136,7 +138,7 @@ flowchart TD
 
 ## 🔗 Dependencies
 
-- **Requires:** App Services and DNS zones to exist before binding.
+- **Requires:** App Services, Static Web Apps and the DNS zone to exist before binding.
 - **Used by:** `facade.bicep` (deployed after the Sites, Compute and Network modules)
 
 ---
@@ -169,5 +171,5 @@ flowchart TD
 ---
 
 **Module Version**: 2.0.0\
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

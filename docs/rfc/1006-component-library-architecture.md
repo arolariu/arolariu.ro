@@ -164,7 +164,8 @@ must not import `server-only` code or application configuration.
 Do not copy those values into this RFC. Dependency/version changes use the approved dependency-update workflow and must preserve React/Base
 UI peer compatibility.
 
-The publishing workflow builds, tests, and publishes with provenance through the repository's approved GitHub Actions/OIDC path.
+The publishing workflow builds, packs and tests one npm tarball, then publishes that same digest-verified file with provenance through the
+repository's approved GitHub Actions/OIDC path.
 
 ### Website consumption boundary
 

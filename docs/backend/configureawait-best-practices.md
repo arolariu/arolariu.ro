@@ -9,7 +9,7 @@ the rationale behind these decisions.
 
 | Context                           | Rule                                      | Rationale                                                   |
 | --------------------------------- | ----------------------------------------- | ----------------------------------------------------------- |
-| **Production Code**               | ✅ **Always use** `ConfigureAwait(false)` | Prevents deadlocks, improves performance                    |
+| **Production Code**               | ✅ **Always use** `ConfigureAwait(false)` | CA2007 is a build error in `src`; keeps library style       |
 | **Test Methods**                  | **Optional**                              | CA2007 is suppressed in test projects; tests use both forms |
 | **Minimal API endpoint handlers** | ✅ **Use** `ConfigureAwait(false)`        | CA2007 is a build error in `src`; keeps code context-free   |
 | **Library Code**                  | ✅ **Use** `ConfigureAwait(false)`        | Should not assume execution context                         |
@@ -162,7 +162,7 @@ public async Task<Invoice> AnalyzeInvoiceAsync(Invoice invoice)
 }
 ```
 
-### Scenario 2: Repository/Data Access
+### Scenario 2: Broker/Data Access
 
 ```csharp
 // ✅ CORRECT
@@ -182,11 +182,11 @@ public async Task<Invoice> GetByIdAsync(Guid id, Guid? userId)
 
 ```csharp
 // ✅ CORRECT - ConfigureAwait inside the TryCatch wrapper (InvoiceOrchestrationService.Exceptions.cs)
-private async Task<Invoice> TryCatchAsync(ReturningInvoiceFunction returningInvoiceFunction)
+private async Task<TResult> TryCatchAsync<TResult>(Func<Task<TResult>> operation)
 {
     try
     {
-        return await returningInvoiceFunction().ConfigureAwait(false);
+        return await operation().ConfigureAwait(false);
     }
     catch (OperationCanceledException)
     {
@@ -202,9 +202,9 @@ private async Task<Invoice> TryCatchAsync(ReturningInvoiceFunction returningInvo
 
 ### Scenario 4: Integration-Style Endpoint Tests
 
-Integration-style tests invoke Minimal API handler delegates directly instead of using `WebApplicationFactory<Program>`, because the
-production `Program.cs` boots Azure Key Vault, Cosmos DB, SQL Server, and Application Insights at startup. As in other tests,
-`ConfigureAwait` is optional.
+Integration-style tests invoke Minimal API handlers directly, or host them in a test-built `WebApplication` with `TestServer`, instead of
+using `WebApplicationFactory<Program>`. The production `Program.cs` needs the exp service at startup and wires Cosmos DB, SQL Server, and
+Azure Monitor. As in other tests, `ConfigureAwait` is optional.
 
 ```csharp
 // ✅ CORRECT - Direct handler invocation (from InvoiceEndpointsStatusCodeTests)
@@ -227,6 +227,9 @@ public async Task RetrieveSpecificInvoiceAsync_WhenServiceThrowsNotFound_Returns
 ---
 
 ## Performance Implications
+
+These effects apply where a `SynchronizationContext` or custom `TaskScheduler` exists. ASP.NET Core has none, so in the API the rule is
+about analyzer compliance and library style.
 
 ### With ConfigureAwait(false)
 
@@ -302,7 +305,7 @@ await SomeMethodAsync().ConfigureAwait(false);
 | Context               | ConfigureAwait              | Reason                           |
 | --------------------- | --------------------------- | -------------------------------- |
 | **Service layer**     | ✅ `.ConfigureAwait(false)` | Library code                     |
-| **Repository layer**  | ✅ `.ConfigureAwait(false)` | Data access code                 |
+| **Brokers**           | ✅ `.ConfigureAwait(false)` | Data access code                 |
 | **Endpoint handlers** | ✅ `.ConfigureAwait(false)` | CA2007 is a build error in `src` |
 | **Domain logic**      | ✅ `.ConfigureAwait(false)` | Pure business logic              |
 | **Unit tests**        | Optional                    | CA2007 suppressed in tests       |

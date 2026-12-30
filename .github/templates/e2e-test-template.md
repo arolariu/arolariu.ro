@@ -4,7 +4,7 @@
 **Run ID:** [$RUN_ID]($SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID)  
 **Run Number:** `$RUN_NUMBER`  
 **Triggered By:** `$EVENT_NAME`  
-**Execution Time (UTC):** `$RUN_DATE`  
+**Execution Date (UTC):** `$RUN_DATE`  
 **Targets:** `$TARGETS`
 
 ---
@@ -104,7 +104,7 @@ $CV_LOG_TAIL
 - [View Workflow Logs and Artifacts]($SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID)
 - Newman JSON reports: `newman-*.json`
 - JUnit reports: `newman-*.xml`
-- Status summaries: `newman-*-summary.md`
+- Failed-assertion summaries: `newman-*-summary.md`
 
 ---
 

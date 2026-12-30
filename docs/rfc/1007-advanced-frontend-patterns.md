@@ -37,9 +37,9 @@ Action.
 | `useScansStore`       | Deliberately specialized               |
 | `usePreferencesStore` | Separate preference/key-value contract |
 
-Scans own status, naming, blob URL, metadata, archive, invoice-use, selection, cache, and transient sync-state transitions that the generic
-factory does not express. Extending the factory for that lifecycle is an architecture change requiring characterization, not an automatic
-DRY refactor.
+Scans own status, naming, blob URL, metadata, archive, invoice-use, selection, and transient sync-state transitions that the generic factory
+does not express. Extending the factory for that lifecycle is an architecture change requiring characterization, not an automatic DRY
+refactor.
 
 ### Factory usage
 
@@ -51,7 +51,8 @@ export const useInvoicesStore = createEntityStore<Invoice>({
 });
 ```
 
-Consumers use exact selectors and `useShallow` for object results. UI must distinguish pre-hydration from a settled empty collection.
+Consumers should use exact selectors, and `useShallow` for object results; a few still subscribe to a whole store. UI must distinguish
+pre-hydration from a settled empty collection.
 
 RFC 1005 owns persistence, IndexedDB, and state-placement detail.
 
@@ -60,29 +61,27 @@ RFC 1005 owns persistence, IndexedDB, and state-placement detail.
 `src/lib/utils.server.ts` owns a promise-based discriminated result:
 
 ```typescript
-export type ServerActionResult<T> = Promise<
-  | Readonly<{success: true; data: T; error?: never}>
-  | Readonly<{
-      success: false;
-      data?: never;
-      error: {
-        code: ServerActionErrorCode;
-        message: string;
-        status?: number;
-      };
-    }>
->;
+type ServerActionFailure = Readonly<{
+  success: false;
+  data?: never;
+  error: {code: ServerActionErrorCode; message: string; status?: number};
+}>;
+
+export type ServerActionResult<T> = Promise<Readonly<{success: true; data: T; error?: never}> | ServerActionFailure>;
 ```
 
 Consumers narrow on `success`; they do not inspect ad hoc response shapes.
 
 ### Error ownership
 
-- HTTP status mapping uses the shared `ServerActionErrorCode` policy.
+- a failed HTTP response becomes `createHttpErrorResult(status, publicMessage)`: the code from `mapHttpStatusToErrorCode`, the original
+  `status`, and a message the action chooses. Backend diagnostics are logged, not returned. `createInvoiceFromScans` is the exception: it
+  has its own result shape and still returns the backend status and body text per scan.
 - `TransportValidationError` maps to `SERVER_ERROR` because a malformed successful API payload is server/client contract drift, not user
   validation.
-- timeout, network, auth, not-found, validation, server, and unknown failures remain distinguishable.
-- backend error parsing uses safe `ProblemDetails`/detail content and special handling for established status contracts.
+- `createErrorResult` handles thrown values: timeouts map to `TIMEOUT_ERROR`, every other `Error` maps to `NETWORK_ERROR` with its original
+  message, and anything else maps to `UNKNOWN_ERROR`. `NETWORK_ERROR` therefore also covers errors raised inside an action, such as a failed
+  GUID check.
 
 ### Transport ownership
 
@@ -110,8 +109,9 @@ public boundary:
 
 Do not accept a caller-supplied JWT merely because the function executes on the server.
 
-Private server reads used only by Server Components or Route Handlers import `"server-only"` and do not carry `"use server"`. Directory
-names such as `lib/actions` do not decide RPC exposure.
+Private server reads used only by Server Components or Route Handlers should import `"server-only"` and not carry `"use server"`. The user
+reads in `lib/actions/user/fetchUser.ts` are a current exception: only server code calls them, but the module exports Server Actions.
+Directory names such as `lib/actions` do not decide RPC exposure.
 
 ## 4. Dialog context
 

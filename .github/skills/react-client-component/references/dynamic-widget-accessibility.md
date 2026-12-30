@@ -6,8 +6,8 @@ Open only for composite keyboard behavior, live regions/errors, or dynamic list/
 
 - Every pointer action must have the native or explicit keyboard equivalent.
 - Composite widgets need a coherent active item, bounds behavior, Escape behavior, and selection contract.
-- `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.tsx` and its test demonstrate combobox roles,
-  `aria-activedescendant`, Arrow keys, Enter, Escape, click selection, and stale-response protection.
+- `packages/components/src/components/ui/combobox.tsx` and its test demonstrate combobox and option roles, Arrow-key highlighting, Enter,
+  Escape, and click selection; `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.tsx` is a localized consumer.
 - Do not add `tabIndex=0` to every list item. Use the chosen composite-widget pattern or native controls.
 
 ## Live regions and errors

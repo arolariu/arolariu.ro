@@ -5,8 +5,8 @@ assignments are **scoped to individual Azure resources** (not the resource group
 
 ## Architecture
 
-RBAC assignments are co-located with the resources they protect. Each file assigns roles scoped to a single Azure resource type using the
-`existing` keyword and `scope:` property. Role definition GUIDs are imported from `constants/roles.bicep` (single source of truth).
+All role assignments live in this module. Each file assigns roles scoped to a single Azure resource type using the `existing` keyword and
+`scope:` property. Role definition GUIDs are imported from `constants/roles.bicep` (single source of truth).
 
 ```
 facade.bicep
@@ -36,49 +36,49 @@ facade.bicep
 
 ### Frontend Identity (read-heavy, minimal write)
 
-| Resource             | Role                                          | Purpose                             |
-| -------------------- | --------------------------------------------- | ----------------------------------- |
-| Storage Account      | Blob Data Contributor                         | Read + write user-uploaded invoices |
-| Storage Account      | Queue Data Reader                             | Status polling                      |
-| Storage Account      | Table Data Reader                             | Feature flags, metadata             |
-| App Configuration    | Data Reader                                   | Read settings                       |
-| Container Registry   | ACR Pull                                      | Pull container images               |
-| Container Registry   | ACR repository reader (`acrRepositoryReader`) | List repositories/tags              |
-| Application Insights | Monitoring Metrics Publisher                  | Publish telemetry metrics           |
+| Resource             | Role                                 | Purpose                              |
+| -------------------- | ------------------------------------ | ------------------------------------ |
+| Storage Account      | Blob Data Contributor                | Read + write user-uploaded invoices  |
+| Storage Account      | Queue Data Reader                    | Status polling                       |
+| Storage Account      | Table Data Reader                    | Feature flags, metadata              |
+| App Configuration    | Data Reader                          | Read settings                        |
+| Container Registry   | ACR Pull                             | Pull container images                |
+| Container Registry   | Container Registry Repository Reader | Read repository content and metadata |
+| Application Insights | Monitoring Metrics Publisher         | Publish telemetry metrics            |
 
 ### Backend Identity (data plane and management access)
 
-| Resource             | Role                                                        | Purpose                                            |
-| -------------------- | ----------------------------------------------------------- | -------------------------------------------------- |
-| Storage Account      | Blob Data Owner                                             | Full blob access + ACL                             |
-| Storage Account      | Queue Data Contributor                                      | Async processing                                   |
-| Storage Account      | Table Data Contributor                                      | Entity CRUD                                        |
-| SQL Server           | SQL DB Contributor                                          | Manage databases (no data access)                  |
-| Cosmos DB            | Cosmos DB Operator (`cosmosDbDataOperator`)                 | Manage the account (no data access)                |
-| App Configuration    | Data Reader                                                 | Read settings                                      |
-| App Configuration    | App Configuration Contributor (`appConfigurationDataOwner`) | Manage the store (no key-value access)             |
-| Key Vault            | Secrets User                                                | Read secrets at runtime                            |
-| Azure AI Foundry     | Cognitive Services User                                     | Document Intelligence analysis                     |
-| Azure AI Foundry     | `azureAiUser` (matches no built-in role)                    | Intended for inference (incl. OpenAI model-router) |
-| Container Registry   | ACR Pull                                                    | Pull container images                              |
-| Container Registry   | ACR repository reader (`acrRepositoryReader`)               | List repositories/tags                             |
-| Application Insights | Monitoring Metrics Publisher                                | Publish telemetry metrics                          |
+| Resource             | Role                                                        | Purpose                                                             |
+| -------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| Storage Account      | Blob Data Owner                                             | Full blob access + ACL                                              |
+| Storage Account      | Queue Data Contributor                                      | Async processing                                                    |
+| Storage Account      | Table Data Contributor                                      | Entity CRUD                                                         |
+| SQL Server           | SQL DB Contributor                                          | Manage databases (grants no SQL query permission)                   |
+| Cosmos DB            | Cosmos DB Operator (`cosmosDbDataOperator`)                 | Manage the account (no data access)                                 |
+| App Configuration    | Data Reader                                                 | Read settings                                                       |
+| App Configuration    | App Configuration Contributor (`appConfigurationDataOwner`) | Manage the store (no key-value access)                              |
+| Key Vault            | Secrets User                                                | Read secrets at runtime                                             |
+| Azure AI Foundry     | Cognitive Services User                                     | All data actions (Document Intelligence, OpenAI); list account keys |
+| Azure AI Foundry     | `azureAiUser` (matches no built-in role)                    | Intended for inference (incl. OpenAI model-router)                  |
+| Container Registry   | ACR Pull                                                    | Pull container images                                               |
+| Container Registry   | Container Registry Repository Reader                        | Read repository content and metadata                                |
+| Application Insights | Monitoring Metrics Publisher                                | Publish telemetry metrics                                           |
 
 ### Infrastructure Identity (CI/CD)
 
-| Resource             | Role                                          | Purpose                     |
-| -------------------- | --------------------------------------------- | --------------------------- |
-| Storage Account      | Blob Data Reader                              | Deployment verification     |
-| Storage Account      | Queue Data Reader                             | Deployment verification     |
-| Storage Account      | Table Data Reader                             | Deployment verification     |
-| App Configuration    | Data Reader                                   | Deployment settings         |
-| Key Vault            | Reader                                        | Discover metadata           |
-| Key Vault            | Secrets User                                  | Read secrets for deployment |
-| Container Registry   | ACR Push                                      | Push built images           |
-| Container Registry   | ACR Pull                                      | Pull base images            |
-| Container Registry   | ACR repository reader (`acrRepositoryReader`) | List repositories/tags      |
-| App Services         | Website Contributor                           | Deploy web apps (per app)   |
-| Application Insights | Monitoring Metrics Publisher                  | Publish telemetry metrics   |
+| Resource             | Role                                 | Purpose                              |
+| -------------------- | ------------------------------------ | ------------------------------------ |
+| Storage Account      | Blob Data Reader                     | Deployment verification              |
+| Storage Account      | Queue Data Reader                    | Deployment verification              |
+| Storage Account      | Table Data Reader                    | Deployment verification              |
+| App Configuration    | Data Reader                          | Deployment settings                  |
+| Key Vault            | Reader                               | Discover metadata                    |
+| Key Vault            | Secrets User                         | Read secrets for deployment          |
+| Container Registry   | ACR Push                             | Push built images                    |
+| Container Registry   | ACR Pull                             | Pull base images                     |
+| Container Registry   | Container Registry Repository Reader | Read repository content and metadata |
+| App Services         | Website Contributor                  | Deploy web apps (per app)            |
+| Application Insights | Monitoring Metrics Publisher         | Publish telemetry metrics            |
 
 ### Role IDs That Differ From Their Constant Names
 
@@ -92,9 +92,15 @@ identifies, and the tables above follow the ID:
 | `azureAiUser`               | `a2c28859-6249-4e0c-8e86-a0b5ad18e86f` | None (Azure AI User, now Foundry User, is `53ca6127-db72-4b80-b1b0-d745d6d5456d`) |
 
 The comments in `cosmos-db-rbac.bicep`, `app-configuration-rbac.bicep` and `ai-rbac.bicep` describe data-plane access that these IDs do not
-grant. The Cosmos DB account sets `disableLocalAuth: true`, and no Bicep module creates the Cosmos DB SQL role assignment that data-plane
-access then requires. The backend identity, which the exp configuration proxy also runs as, reads App Configuration key-values through App
-Configuration Data Reader and has no write role.
+grant, and `container-registry-rbac.bicep` describes `acrRepositoryReader` as listing repositories, which that role excludes. The Cosmos DB
+account sets `disableLocalAuth: true`, and no Bicep module creates the Cosmos DB SQL role assignment that data-plane access then requires.
+The backend identity, which the exp configuration proxy also runs as, reads App Configuration key-values through App Configuration Data
+Reader and has no write role.
+
+### SQL Database Users
+
+`sql-rbac-uami.sql` creates the users `[backend]` and `[infra]` with `FROM EXTERNAL PROVIDER`, which looks the name up in Microsoft Entra
+ID. The identities are named `<prefix>-uami-backend` and `<prefix>-uami-infrastructure`, so replace both names before running the script.
 
 ## How to Add a New Role Assignment
 
@@ -130,8 +136,8 @@ az role assignment list --resource-group arolariu-rg --query "[?principalType=='
 az role assignment delete --ids <assignment-id>
 ```
 
-The old assignments use `guid(resourceGroup().id, ...)` as their name seed; the new ones use `guid(resource.id, ...)`. Both may coexist
-temporarily — the old ones are redundant but not harmful.
+The old assignments use `guid(resourceGroup().id, ...)` as their name seed; the new ones use `guid(resource.id, ...)`. Both can coexist, but
+the old ones keep their broader resource-group scope until they are removed.
 
 ## References
 
@@ -142,4 +148,4 @@ temporarily — the old ones are redundant but not harmful.
 ---
 
 **Module Version**: 1.0.0 (`ai-rbac.bicep`: 2.0.0)\
-**Last Updated**: November 2026
+**Last Updated**: December 2026

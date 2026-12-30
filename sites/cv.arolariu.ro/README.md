@@ -68,20 +68,21 @@ Note: Structure follows common Svelte/SvelteKit conventions.
 
 Automated via GitHub Actions: .github/workflows/official-cv-trigger.yml
 
-- Triggers on changes under `sites/cv.arolariu.ro/` on main, or via manual dispatch
-- Restores the independent API owner, checks frontend/API types and unit tests, then builds static pages and packages the Function
-- Uploads `build/static` and the complete `build/server` directly, with `skip_app_build` and `skip_api_build`; Oryx does not rebuild either
-- Uses the existing Free SWA and token, with serialized deployment jobs; no staging, slots, additional resource, or Azure login
+- Triggers on changes under `sites/cv.arolariu.ro/` on main, or via manual dispatch from main
+- Restores the independent API owner, checks frontend/API types and unit tests, then builds static pages and packages the Function in a
+  separate job that uploads `build/static` and the complete `build/server` as one checksummed archive
+- Verifies that archive in the deploy job and uploads both folders with `skip_app_build` and `skip_api_build`; Oryx does not rebuild either
+- Uses the existing Free SWA and token, with serialized Azure runs; no staging, slots, additional resource, or Azure login
 
 The API's `package.json` and adjacent lock own its production SDK closure separately from the root workspace lock. CI restores that lock and
 runs its `build` script. The small `api/build.mjs` configuration bundles the CV Function for Node 22 and copies host/runtime files and
 production dependencies into `build/server`. Register ordinary Functions here; adding SvelteKit `+server.ts` routes does not deploy an API.
 The static adapter remains strict.
 
-`static/staticwebapp.config.json` owns `/rest/json` compatibility rewrites and selects the supported `node:22` managed runtime. Runtime
-selection follows [SWA's managed-runtime matrix](https://learn.microsoft.com/en-us/azure/static-web-apps/languages-runtimes#api); newer
-standalone Azure Functions runtimes do not imply SWA managed-runtime support. CI/build versions and the Node 22-compatible bundle remain
-unchanged.
+`static/staticwebapp.config.json` rewrites `/rest/json` to the Function, sets `trailingSlash` to `never`, and selects the supported
+`node:22` managed runtime. The Function answers `/rest/json/` with a 308 to `/rest/json`. Runtime selection follows
+[SWA's managed-runtime matrix](https://learn.microsoft.com/en-us/azure/static-web-apps/languages-runtimes#api); newer standalone Azure
+Functions runtimes do not imply SWA managed-runtime support. CI/build versions and the Node 22-compatible bundle remain unchanged.
 
 Static deep links are prerendered; unknown URLs retain HTTP 404 with a small static error page. The API handler retains its JSON errors,
 queries, CORS/cache headers and ETags. Raw resume ETags can change between cold instances because existing data includes a module-load
@@ -91,7 +92,8 @@ Required secret:
 
 - AZURE_STATIC_WEB_APPS_CV_TOKEN — API token for the target SWA
 
-Manual trigger: available via workflow_dispatch in GitHub Actions.
+Manual dispatch accepts an optional full `commit_sha` from main history. `infrastructure=local` stops after uploading the archive; `azure`,
+the default, also deploys it.
 
 ## Scripts (common)
 
@@ -104,7 +106,8 @@ From the repository root:
 
 Inside sites/cv.arolariu.ro:
 
-- npm run test:unit — complete Vitest run; PDF state, experience data, and service worker tests run in Node, while UI tests use Happy DOM
+- npm run test:unit — complete Vitest run; JSON API, PDF state, experience data, and service worker tests run in Node, while all others use
+  Happy DOM
 - npm run preview — preview production build locally
 - npm run test:e2e:a11y — Playwright accessibility suite against npm run preview on http://localhost:4173 (build first)
 

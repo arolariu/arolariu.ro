@@ -6,7 +6,7 @@ title: Introduction
 
 # Introduction
 
-Welcome to the unified reference for `arolariu.ro`. The sidebar and navbar cover the three service-level surfaces:
+Welcome to the unified reference for `arolariu.ro`. The navbar links to the three service-level surfaces:
 
 - **.NET internals** (`api.arolariu.ro`) — internal types, services, brokers, and domain model. The HTTP API contract is served live at
   [api.arolariu.ro](https://api.arolariu.ro/index.html) (Swagger UI hosted at the site root) — the navbar links out to it instead of

@@ -139,7 +139,8 @@ in a skill.
 
 ## Copilot CLI Extensions
 
-Project extensions are optional interactive CLI accelerators:
+Project extensions are optional CLI accelerators. They are experimental: they load only when the CLI's experimental features are on, the
+folder is trusted, and each launch is approved.
 
 | Extension          | Responsibility                                            |
 | ------------------ | --------------------------------------------------------- |
@@ -152,8 +153,9 @@ pointers, not instructions or permissions.
 
 Static instructions remain complete when extensions fail. Native Copilot permissions remain authoritative.
 
-Extension source is not runtime health evidence. Inspect the loaded extension and its log. Non-interactive `--prompt` mode can load zero
-project extensions, so use an interactive CLI session for runtime checks.
+Extension source is not runtime health evidence. Inspect the loaded extension and its log. Non-interactive `--prompt` mode skips project
+extensions unless `GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` is set and their launch is already approved, so use an interactive CLI
+session for runtime checks.
 
 ## Native CLI Safety
 
@@ -164,10 +166,12 @@ Use the native layers instead:
 
 1. Keep the default permission flow for normal work. Do not use `--allow-all`/`--yolo` for routine repository sessions, and do not approve
    destructive commands or general-purpose runtimes for the rest of a session.
-2. When experimental features are available, prefer `--experimental --assisted-approval` (or the assisted `/permissions` mode) so the
-   built-in safety judge reviews permission requests rather than silently approving them.
+2. To have permission requests reviewed instead of answered one by one, use assisted mode, never allow-all: `/permissions assisted` in an
+   interactive session, or `--assisted-approval` for a non-interactive run. Its built-in safety judge is probabilistic, not a security
+   boundary.
 3. Enable local command sandboxing with `/sandbox enable`, turn **Allow sandbox bypass** off, keep local MCP/LSP processes sandboxed, and
-   inspect the effective result with `/sandbox policy`. Windows support requires a compatible Windows Insiders build.
+   inspect the effective result with `/sandbox policy`. Windows needs a version from the
+   [supported list](https://aka.ms/ghcp-sandbox-os-support); a build number alone does not establish sandbox capability.
 4. Expose Git/`gh` credentials to the sandbox only for a task that genuinely needs authenticated GitHub operations.
 5. Query live branch/ruleset settings before relying on review, lock, force-push, or deletion protection. Those controls are not stored in
    this repository.
@@ -241,7 +245,7 @@ Do not add calendar review metadata or copy corrections across unrelated assets.
 | Extension source exists but no tool/hook appears              | Inspect extension runtime status and its process log                                                                              |
 | Extension reports `Hook processor is not configured`          | Confirm the active CLI binary is current, fully exit stale host sessions, and retry in an interactive session                     |
 | `copilot update` succeeds but `/restart` keeps the old binary | Check `copilot --version`; fully exit and relaunch the installed binary because supervised hosts can retain their bundled process |
-| Checker tool unavailable in `--prompt` mode                   | Use interactive CLI; prompt mode does not expose project extensions                                                               |
+| Checker tool unavailable in `--prompt` mode                   | Use interactive CLI; prompt mode skips project extensions by default                                                              |
 | Skill does not load                                           | Ensure directory name matches frontmatter `name` and the description states when to use it                                        |
 | Prompt does not run in cloud/Agent Host                       | Move workflow behavior to a skill; prompts are local VS Code shortcuts                                                            |
 | Guidance conflicts with source                                | Follow source for current behavior and report RFC/guidance drift                                                                  |

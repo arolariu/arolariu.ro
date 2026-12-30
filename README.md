@@ -73,7 +73,7 @@
 </p>
 
 <p align="center">
-  <a href="https://sass-lang.com"><img src="https://img.shields.io/badge/Sass-1.106-CC6699?style=for-the-badge&logo=sass&logoColor=white" alt="Sass"/></a>
+  <a href="https://sass-lang.com"><img src="https://img.shields.io/badge/Sass-1.108-CC6699?style=for-the-badge&logo=sass&logoColor=white" alt="Sass"/></a>
   <a href="https://azure.microsoft.com"><img src="https://img.shields.io/badge/Azure-Cloud-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white" alt="Azure"/></a>
   <a href="https://nx.dev"><img src="https://img.shields.io/badge/Nx-Monorepo-143055?style=for-the-badge&logo=nx&logoColor=white" alt="Nx"/></a>
   <a href="https://storybook.js.org"><img src="https://img.shields.io/badge/Storybook-10-FF4785?style=for-the-badge&logo=storybook&logoColor=white" alt="Storybook"/></a>

@@ -15,8 +15,8 @@
 | [Root `AGENTS.md`](../../AGENTS.md)     | Versions, commands, repository-wide coding, testing and risk rules (not repeated here).       |
 | [`docs/screenshots/`](docs/screenshots) | Reference captures of the live dev site used throughout these documents.                      |
 
-Token values live in `DESIGN.md` and in the stylesheet. This guide explains the system around them and links to the value tables rather than
-copying them, so there is one place to update.
+Token values live in `DESIGN.md` and in the stylesheet. This guide explains the system around them; where it repeats a scale for
+convenience, the stylesheet wins.
 
 ---
 
@@ -35,22 +35,23 @@ domain, where people do real work, stays calmer than the marketing pages (see [`
 
 ### 1.1 Aesthetic pillars
 
-| Pillar                   | Expression                                                                                                                                                                       |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **One bold serif**       | Caudex ships in a single 700 face and sets the whole UI. Hierarchy comes from size, color and spacing, not from weight changes.                                                  |
-| **The jewel triad**      | Blue, then magenta, then violet (`--primary`, `--tertiary`, `--secondary`) as headline text or a thin call-to-action rim, once per view.                                         |
-| **Ethereal orbs**        | Large blurred circles tinted with `color-alpha('primary' / 'tertiary', 0.2)` float behind heroes and call-to-action blocks as atmosphere.                                        |
-| **Crystalline ornament** | The wireframe `TechSphere`, `BackgroundBeams` and faint 50px grid overlays give a geometric counterpoint to the soft orbs.                                                       |
-| **A closing slab**       | The footer is a solid `--footer-bg` slab. `--footer-bg` is `var(--primary)`, so the slab follows the active **theme preset** (blue by default, not always blue).                 |
-| **Crafted detail**       | Fluid headings, visible focus rings, dark-mode parity, an opt-in dyslexia-friendly font, a stylesheet-level reduced-motion clamp, and forced-colors and high-contrast overrides. |
+| Pillar                   | Expression                                                                                                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **One bold serif**       | The site loads Caudex in its 700 face only and sets the whole UI in it. Hierarchy comes from size, color and spacing, not from weight changes.                                               |
+| **The jewel triad**      | Blue, then magenta, then violet (`--primary`, `--tertiary`, `--secondary`) as headline text or a thin call-to-action rim, once per view.                                                     |
+| **Ethereal orbs**        | Large blurred circles tinted with `color-alpha('primary' / 'tertiary', 0.2)` float behind heroes and call-to-action blocks as atmosphere.                                                    |
+| **Crystalline ornament** | The wireframe `TechSphere`, `BackgroundBeams` and faint 48 to 50px grid overlays give a geometric counterpoint to the soft orbs.                                                             |
+| **A closing slab**       | The footer is a solid `--footer-bg` slab. `--footer-bg` is `var(--primary)`, so the slab follows the active **theme preset** (blue by default, not always blue).                             |
+| **Crafted detail**       | Fluid headings, visible focus rings, paired light and dark tokens, an opt-in dyslexia-friendly font, a stylesheet-level reduced-motion clamp, and forced-colors and high-contrast overrides. |
 
 ### 1.2 Voice in the visual (inferred from the shipped UI)
 
-- **Confident, never loud.** The largest type on the scale appears once, on the hero, with generous empty space around it.
+- **Confident, never loud.** Display-size type appears only on the heroes (up to `8xl` on the home page and `9xl` on The Platform), with
+  generous empty space around it.
 - **Asymmetric balance.** The hero is one column below `lg` and two columns above: words left, ornament right.
 - **Atmosphere under content.** Page-wide beams sit at `z('behind')` (the home header-overflow instance is at `z('modal-backdrop')` with
   `pointer-events: none`); orbs are `pointer-events: none` and positioned by their section.
-- **Color is the emphasis.** Hero wordmarks use gradient text instead of heavier weight, because only one weight exists.
+- **Color is the emphasis.** Hero wordmarks use gradient text instead of heavier weight, because only one weight is loaded.
 
 ### 1.3 What this site is not
 
@@ -61,7 +62,8 @@ domain, where people do real work, stays calmer than the marketing pages (see [`
   [`DESIGN.md`](DESIGN.md#elevation--depth).
 - ❌ **Shadow trees.** Rest state is usually `md` or none; elevation steps up with intent.
 - ❌ **A flat purple-on-white gradient.** The triad is blue, magenta, violet, in that order.
-- ❌ **Inline style objects** in application code (see the repository rules in [`AGENTS.md`](../../AGENTS.md)).
+- ❌ **Inline style objects** in application code (see the repository rules in [`AGENTS.md`](../../AGENTS.md)). 84 `style={{…}}` uses
+  remain, some of them for runtime values.
 - ❌ **Reskinning `@arolariu/components`.** The shared library ships pre-themed; consume it and compose around it.
 
 ---
@@ -90,7 +92,8 @@ flowchart LR
   single `@use "../styles/main"`.
 - **Layer order.** `main.scss` declares `@layer base, themes, animations, utilities, components;` and loads each partial inside its layer
   through the `load-system-layer` mixin, so a later layer deterministically beats an earlier one without `!important`. The library
-  stylesheet is not layered.
+  stylesheet and the CSS Modules are not layered, so they beat every layer. That is why `_elements.scss` needs `!important` to lift library
+  dialogs, backdrops and positioners onto the site's z-index scale.
 - **Config switches** live in `src/styles/abstracts/_config.scss`: `$enable-fluid-type`, `$enable-logical-properties`,
   `$enable-reduced-motion`, `$enable-high-contrast`, `$enable-print-styles` and `$enable-css-layers` are all `true`, and `$css-prefix` is
   `aro`.
@@ -124,7 +127,7 @@ actual values, contrast measurements and rules are in [`DESIGN.md`](DESIGN.md); 
 | `_colors.scss`     | `color('name')`, `color-alpha('name', $alpha)`, `static-color('white')`.                                                                   |
 | `_typography.scss` | `font-size()`, `font-weight()`, `line-height()`, `letter-spacing()`, `$font-family-default`, `$font-family-dyslexic`, `$font-family-mono`. |
 | `_variables.scss`  | `space()`, `breakpoint()`, `z()`, `radius()`, `shadow()`, `duration()`, `easing()`, `blur-size()`, `opacity()`.                            |
-| `_functions.scss`  | Utility functions: `rem()`, `em()`, `strip-unit()`, `map-deep-get()`, `list-contains()`, `str-replace()`.                                  |
+| `_functions.scss`  | Utility functions: `rem()`, `em()`, `strip-unit()`, `map-deep-get()`, `list-contains()`, `str-replace()`. None has a consumer today.       |
 | `_mixins.scss`     | Layout, responsive, visual, accessibility and utility mixins (see [section 5.5](#55-mixins-that-exist)).                                   |
 | `_index.scss`      | Forwards the files above, so one `@use "…/styles/abstracts" as *;` pulls in everything.                                                    |
 
@@ -162,27 +165,32 @@ semantic tokens, so it re-skins with every named preset. The `custom` preset onl
 custom colors; tertiary and secondary keep their default values (see [section 4.1](#41-how-a-preset-reaches-the-page)). It takes a direction
 only; there is no alpha argument.
 
-| Use                       | Pattern                                                                                                                                                              |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Gradient text**         | `@include gradient-bg(); -webkit-background-clip: text; background-clip: text; color: transparent;` (hero wordmark, one key phrase)                                  |
-| **Gradient rim**          | A pseudo-element with `padding: 1px` and the `mask-composite: exclude` trick (see the footnote on global BEM in [section 5.4](#54-modules-versus-global-bem)).       |
-| **Call-to-action glow**   | A `position: relative` wrapper and an absolute gradient sibling inset by -1px behind the pill, forming a 1px rim with no blur (see `ctaGlow` in `Hero.module.scss`). |
-| **Background atmosphere** | Only on a large blurred orb, never as a flat fill on a section.                                                                                                      |
+| Use                       | Pattern                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Gradient text**         | `@include gradient-bg(); -webkit-background-clip: text; background-clip: text; color: transparent;` (hero wordmark, one key phrase)                                                                     |
+| **Gradient rim**          | A pseudo-element with `padding: 2px` and the `mask-composite: exclude` trick. Only the unused `.btn-outline-gradient` and `.card--featured` do this (see [section 5.4](#54-modules-versus-global-bem)). |
+| **Call-to-action glow**   | A `position: relative` wrapper and an absolute gradient sibling inset by -1px behind the pill, forming a 1px rim with no blur (see `ctaGlow` in `Hero.module.scss`).                                    |
+| **Background atmosphere** | Only on a large blurred orb, never as a flat fill on a section.                                                                                                                                         |
 
-Do not use the gradient as a body, page or section background; it dilutes the signature (the One Gradient Rule).
+Do not use the gradient as a body, page or section background; it dilutes the signature. The One Gradient Rule in [`DESIGN.md`](DESIGN.md)
+also bans button fills, which several live buttons still use.
 
 ### 3.2 Typography
 
 | Variable                | Resolves to                                                    | Loaded by                                                      | Use                                     |
 | ----------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------- |
 | `$font-family-default`  | `var(--font-default)`, Caudex, Georgia, Times New Roman, serif | `next/font/google` in `FontContext.tsx`, weight 700, preloaded | The whole UI: body, headings, controls. |
-| `$font-family-dyslexic` | `var(--font-dyslexic)`, Atkinson Hyperlegible, system-ui       | `next/font/google`, weight 400, **not** preloaded              | Opt-in accessibility swap.              |
+| `$font-family-dyslexic` | `var(--font-dyslexic)`, Atkinson Hyperlegible, system-ui       | `next/font/google`, weight 400, **not** preloaded              | None: no stylesheet reads it.           |
 | `$font-family-mono`     | ui-monospace, SF Mono, Menlo, Consolas                         | System stack                                                   | `code`, `pre`, build SHA, tech content. |
 
+The swap works through inheritance. `FontContext` adds the chosen font's `className` to `<html>`, not its `variable`, so nothing sets
+`--font-default` or `--font-dyslexic`. The `body` rule that reads `var(--font-default)` is therefore invalid at computed-value time and
+inherits the `<html>` font; its Georgia and Times New Roman fallbacks never apply.
+
 `FontContext` (`src/contexts/FontContext.tsx`) persists the choice in `localStorage["selectedFont"]` and syncs other tabs through the
-`storage` event. It is switched from My Profile → Appearance and from the Commander palette (Accessibility group). Because Caudex ships in a
-single bold face, **every `font-weight` renders as that face**: do not try to build hierarchy with weight, and test layouts after swapping
-to Atkinson Hyperlegible, whose metrics differ.
+`storage` event. It is switched from My Profile → Appearance and from the Commander palette (Accessibility group). Because only the bold
+Caudex face is loaded, **every `font-weight` renders as that face**: do not try to build hierarchy with weight, and test layouts after
+swapping to Atkinson Hyperlegible, whose metrics differ.
 
 **Type scale** (`$font-sizes`, in px): `xs` 12 · `sm` 14 · `base` 16 · `lg` 18 · `xl` 20 · `2xl` 24 · `3xl` 30 · `4xl` 36 · `5xl` 48 · `6xl`
 60 · `7xl` 72 · `8xl` 96 · `9xl` 128.
@@ -230,8 +238,9 @@ Marketing sections use 5rem (`space(20)`) or more of vertical padding; the invoi
 
 ### 3.5 Radius
 
-`none` 0 · `sm` 2px · `md` 6px · `lg` 8px (the base) · `xl` 12px · `2xl` 16px · `3xl` 24px · `full` 9999px. Cards default to `xl`; pills,
-the logo and social icons use `full`. This is the **site** scale; library components derive their radius from `--ac-radius` (see section 2).
+`none` 0 · `sm` 2px · `md` 6px · `lg` 8px (the base) · `xl` 12px · `2xl` 16px · `3xl` 24px · `full` 9999px. Module cards use `lg` or `xl`;
+pills and the header and footer logos use `full`. This is the **site** scale; library components derive their radius from `--ac-radius` (see
+section 2).
 
 ### 3.6 Elevation
 
@@ -245,8 +254,12 @@ partials: in a CSS Module the `.dark` class is hashed and never matches `<html c
 box-shadow: shadow("md"); // light mode only
 
 // In a *.module.scss (with @use "sass:map")
-:global(.dark) & {
-  box-shadow: map.get($shadows-dark, "md");
+.card {
+  @include shadow("md");
+
+  :global(.dark) & {
+    box-shadow: map.get($shadows-dark, "md");
+  }
 }
 ```
 
@@ -278,6 +291,8 @@ Never write a raw z number. `behind` -1 · `base` 0 · `raised` 1 · `content` 1
 
 Examples in use: the home page-wide beams, The Platform section backdrops and The Author glow effects at `behind`; the desktop header at
 `sticky`; the mobile header at `fixed`; the mobile navigation overlay at `modal`; the desktop nav dropdown at `dropdown`.
+`base/_elements.scss` lifts library dialogs and popups to `modal`, backdrops to `modal-backdrop` and positioners to `popover`. Toasts sit
+outside the scale: the library viewport uses 9999.
 
 ### 3.9 Opacity and blur
 
@@ -368,13 +383,13 @@ Layer order, lowest to highest: `base`, `themes`, `animations`, `utilities`, `co
 
 ### 5.1 Naming and selector conventions
 
-| Context                                      | Convention                             | Example                                    |
-| -------------------------------------------- | -------------------------------------- | ------------------------------------------ |
-| **CSS Modules** (next to the `.tsx`)         | camelCase keys                         | `styles.cardWrapper`, `styles["section"]`  |
-| **Global components** (`styles/components/`) | kebab-case BEM                         | `.footer__wave`, `.mobile-nav__panel`      |
-| **Utility classes** (`styles/utilities/`)    | kebab-case                             | `.flex`, `.items-center`                   |
-| **CSS custom properties**                    | `--` prefix, no SCSS prefix in `var()` | `var(--primary)`, `hsl(var(--ring) / 0.3)` |
-| **SCSS map keys, functions and mixins**      | kebab-case                             | `'tertiary'`, `space()`, `flex-center`     |
+| Context                                      | Convention                             | Example                                         |
+| -------------------------------------------- | -------------------------------------- | ----------------------------------------------- |
+| **CSS Modules** (next to the `.tsx`)         | camelCase keys, bracket access         | `styles["cardWrapper"]`                         |
+| **Global components** (`styles/components/`) | kebab-case BEM                         | `.footer__wave`, `.mobile-nav__panel`           |
+| **Utility classes** (`styles/utilities/`)    | kebab-case                             | `.flex`, `.items-center`                        |
+| **CSS custom properties**                    | `--` prefix, no SCSS prefix in `var()` | `hsl(var(--primary))`, `hsl(var(--ring) / 0.3)` |
+| **SCSS map keys, functions and mixins**      | kebab-case                             | `'tertiary'`, `space()`, `flex-center`          |
 
 ### 5.2 Module template
 
@@ -397,7 +412,7 @@ Layer order, lowest to highest: `base`, `themes`, `animations`, `utilities`, `co
   font-size: font-size("5xl");
   font-weight: font-weight("semibold");
   letter-spacing: letter-spacing("tight");
-  @include text-balance; // avoids orphan words in headings
+  text-wrap: balance; // avoids orphan words in headings
 }
 
 .titleGradient {
@@ -410,8 +425,9 @@ Layer order, lowest to highest: `base`, `themes`, `animations`, `utilities`, `co
 
 ### 5.3 Reach for the library first
 
-Compose pages from `@arolariu/components` (imported by subpath, for example `@arolariu/components/accordion`) and style the glue with a CSS
-Module. Only write a custom primitive when the library has no equivalent.
+Compose pages from `@arolariu/components` and style the glue with a CSS Module. Most files import from the package root, which
+`optimizePackageImports` in `next.config.ts` covers; about twenty use a subpath such as `@arolariu/components/accordion`. Only write a
+custom primitive when the library has no equivalent.
 
 ### 5.4 Modules versus global BEM
 
@@ -422,7 +438,8 @@ Module. Only write a custom primitive when the library has no equivalent.
 - **Defined but currently unused.** `_buttons.scss` (`.btn-gradient`, `.btn-outline-gradient`, `.btn-icon`, `.btn-link`), `_cards.scss`
   (`.card--featured`, `.card-grid`) and `_badges.scss` (`.badge--*`) have **no consumers** in any TSX, message file or other SCSS. Do not
   assume they are the sanctioned path. Prefer a library `Button` or `Card` plus a module. If you revive one, start by checking that it still
-  matches this guide, or delete it. The gradient-rim technique they contain (a pseudo-element with a mask) remains a valid reference.
+  matches this guide, or delete it. The gradient-rim technique they contain (a pseudo-element with a mask) remains a valid reference. Most
+  of `utilities/` is unused too (69 of its 84 classes appear in no TSX string), as is every class in `_transitions.scss`.
 
 ### 5.5 Mixins that exist
 
@@ -438,8 +455,12 @@ invoices CTA secondary button; the 8px default on the About cards, The Platform 
 feature-modal overlay, and on invoice overlays and toolbars. The sign-in and sign-up cards instead write a raw
 `backdrop-filter: blur(12px)`.
 
-Accessor functions in use: `color`, `color-alpha`, `static-color`, `font-size`, `font-weight`, `line-height`, `letter-spacing`, `space`,
-`breakpoint`, `z`, `radius`, `shadow`, `duration`, `easing`, `blur-size`, `opacity`, plus the utilities in `_functions.scss`.
+Two mixins emit invalid CSS today. `text-balance` outputs a quoted keyword, so write `text-wrap: balance` instead. `text-muted` sets the
+color but leaves an unresolved `font-size("xs")` call, so set the size yourself.
+
+Accessor functions: `color`, `color-alpha`, `static-color`, `font-size`, `font-weight`, `line-height`, `letter-spacing`, `space`,
+`breakpoint`, `z`, `radius`, `shadow`, `duration`, `easing`, `blur-size` and `opacity`. No stylesheet calls `opacity` or the utilities in
+`_functions.scss` yet.
 
 ---
 
@@ -450,8 +471,8 @@ Accessor functions in use: `color`, `color-alpha`, `static-color`, `font-size`, 
 ```text
 page.tsx            ← Server Component: data, metadata, SEO
   └─ island.tsx     ← Client Component ("use client"): the interactive boundary
-       └─ _components/   ← route-local sub-components
-            └─ _effects/ ← decorative client visuals (TechSphere, and so on)
+       ├─ _components/   ← route-local sub-components
+       └─ _effects/      ← decorative client visuals (TechSphere; only at the app root today)
 ```
 
 The page renders on the server; the island is the only interactive boundary. CSS Modules live next to the component that owns them. The
@@ -462,50 +483,50 @@ rules for what may be a Server versus a Client Component are in [`AGENTS.md`](..
 Reference: `src/app/_components/Hero.tsx` and `Hero.module.scss`.
 
 ```tsx
-<section className={styles.section}>
+<section className={styles["section"]}>
   {/* section: tall, generous vertical padding */}
-  <article className={styles.article}>
+  <article className={styles["article"]}>
     {/* article: 1 column, 2 columns from lg */}
-    <motion.div className={styles.content}>
+    <motion.div className={styles["content"]}>
       {/* content (left): scale 0.8 → 1, duration 0.8, delay 0.3 */}
-      <h1 className={styles.title}>
-        <span className={styles.titleGradient}>{title}</span>
+      <h1 className={styles["title"]}>
+        <span className={styles["titleGradient"]}>{title}</span>
       </h1>
-      <p className={styles.subtitle}>
+      <p className={styles["subtitle"]}>
         <RichText
           sectionKey='pages.home'
           textKey='subtitle'
         />
       </p>
-      <div className={styles.ctaWrapper}>
+      <div className={styles["ctaWrapper"]}>
         {/* relative wrapper: the gradient rim sibling, then the pill call to action */}
-        <div className={styles.ctaGlow} />
+        <div className={styles["ctaGlow"]} />
         <Link
           href='/domains'
-          className={styles.ctaButton}>
+          className={styles["ctaButton"]}>
           {/* ctaButton: relative, opaque pill that sits above the absolute glow */}
           {cta}
         </Link>
       </div>
-      <div className={styles.appreciation}>
-        <Separator className={styles.appreciationSeparator} />
-        <span className={styles.appreciationText}>{appreciation}</span>
+      <div className={styles["appreciation"]}>
+        <Separator className={styles["appreciationSeparator"]} />
+        <span className={styles["appreciationText"]}>{appreciation}</span>
       </div>
     </motion.div>
-    <motion.div className={styles.visual}>
+    <motion.div className={styles["visual"]}>
       {/* visual (right): opacity 0 → 1 and scale 0.8 → 1 */}
-      <div className={styles.visualContainer}>
+      <div className={styles["visualContainer"]}>
         {/* orbs pulse: primary 8s, purple 6s */}
-        <motion.div className={styles.orbPrimary} />
-        <motion.div className={styles.orbPurple} />
+        <motion.div className={styles["orbPrimary"]} />
+        <motion.div className={styles["orbPurple"]} />
         {/* desktop only (lg and up) */}
-        <div className={styles.techSphereWrapper}>
+        <div className={styles["techSphereWrapper"]}>
           <TechSphere />
         </div>
         {/* below sm only: a small pulsing orb, 4s */}
-        <div className={styles.mobileAnimation}>
-          <div className={styles.mobileAnimationInner}>
-            <motion.div className={styles.mobileOrb} />
+        <div className={styles["mobileAnimation"]}>
+          <div className={styles["mobileAnimationInner"]}>
+            <motion.div className={styles["mobileOrb"]} />
           </div>
         </div>
       </div>
@@ -526,7 +547,8 @@ Reference: `src/app/_components/Hero.tsx` and `Hero.module.scss`.
 - `BackgroundBeams` from `@arolariu/components` come from the home `island.tsx`: a page-wide instance at `z('behind')` plus a
   header-overflow instance at `z('modal-backdrop')` with `pointer-events: none`, faded with a bottom `mask-image`.
 - The container scales while the text is already visible at first paint. Never hide primary content behind an opacity-0 entrance.
-- The about hero and call to action add a 50px grid overlay; The Platform page reuses beams in its hero and call to action.
+- The about hero and call to action add a 50px grid overlay; The Platform page reuses beams in its hero and call to action, plus a 48px grid
+  in its hero.
 
 ### 6.3 Section rhythm
 
@@ -567,7 +589,9 @@ card header or action; no decorative emoji or icon noise.
 - **Header** (`.header*`): `header__start` (brand), `header__center` (desktop navigation), `header__end` (authentication controls and the
   theme toggle). Below `lg` the header bar itself is fixed at `z('fixed')`; from `lg` it is relative at `z('sticky')`. The mobile navigation
   overlay sits above it at `z('modal')`.
-- **Desktop navigation:** hover-reveal dropdowns (`z('dropdown')`, min width 200px, radius `xl`, shadow `lg`, opacity transition).
+- **Desktop navigation:** hover-reveal dropdowns (`z('dropdown')`, min width 200px, radius `xl`, shadow `lg`, opacity transition). There is
+  no `:focus-within` rule, so the keyboard cannot reach the links inside them. `useWindowSize` swaps the desktop and mobile navigation at
+  768px, below the `lg` step where the bar stops being fixed.
 - **Mobile navigation:** a 20rem panel anchored left, with right-side radius `lg` and the `xl` shadow, a backdrop at
   `color-alpha('foreground', 0.4)` and `z('modal')`. The CSS has **no slide animation** despite older comments; only the expand icon
   rotates. There is no Escape handler or focus trap yet (a gap listed in [`UX-FLOWS.md`](UX-FLOWS.md#known-gaps)).
@@ -581,7 +605,8 @@ card header or action; no decorative emoji or icon noise.
 
 `GlobalToaster` (mounted by the provider stack) shows toasts through `@/lib/notify` and has a localized close label. Success, info and
 neutral toasts auto-dismiss after `DEFAULT_CONFIRMATION_TIMEOUT_MS` (5000 ms); errors, warnings and loading toasts stay until closed unless
-the caller passes a `timeout`. The library `Dialog` takes a `closeLabel`. Overlays take their layer from the z-index scale above.
+the caller passes a `timeout`. The library `Dialog` takes a `closeLabel`. Overlays take their layer from the z-index scale above; toasts are
+the exception.
 
 ---
 
@@ -589,17 +614,17 @@ the caller passes a `timeout`. The library `Dialog` takes a `closeLabel`. Overla
 
 Reach for these before inventing something new:
 
-| Motif                   | Source                                                                                                    | Usage                                                                                                                                                                                               |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Orb**                 | `@include orb($size, $blur, $color)`                                                                      | Behind heroes and calls to action. `position: absolute`, `pointer-events: none`, color `color-alpha(…, 0.2–0.3)`.                                                                                   |
-| **Pulsing orb**         | `motion.div` animating `{scale: [1, 1.2, 1], opacity: [0.3, 0.5, 0.3]}`, looping 4 to 8 seconds           | Hero accent.                                                                                                                                                                                        |
-| **Background beams**    | `<BackgroundBeams />` from `@arolariu/components`                                                         | Page-wide ambient lines at `z('behind')`, or a header-overflow instance at `z('modal-backdrop')` (`pointer-events: none`) bottom masked for a fade; The Platform hero instance sits at `z('base')`. |
-| **Grid pattern**        | Two 1px `linear-gradient`s tinted with `secondary` and `tertiary` alpha over `background-size: 50px 50px` | About hero and call to action, structural sections.                                                                                                                                                 |
-| **Gradient text**       | `gradient-bg` plus `background-clip: text`                                                                | Wordmark, hero title, one key phrase.                                                                                                                                                               |
-| **Call-to-action glow** | Absolute gradient sibling at `inset: -1px`, `radius('full')`, behind a contrasting pill                   | Hero call to action.                                                                                                                                                                                |
-| **Frosted surface**     | `@include backdrop-blur(2px–8px)` on a translucent card (sign-in and sign-up: raw `blur(12px)`)           | Code block, auth cards, About and The Platform cards, invoice overlays and toolbars. Check text over the busiest thing behind it.                                                                   |
-| **TechSphere**          | `<TechSphere />` (`app/_effects/`, Three.js WebGL)                                                        | Home hero ornament, `lg` and up. Honors reduced motion.                                                                                                                                             |
-| **Footer wave**         | `.footer__wave` SVG                                                                                       | Top edge of the footer slab.                                                                                                                                                                        |
+| Motif                   | Source                                                                                                                           | Usage                                                                                                                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Orb**                 | `@include orb($size, $blur, $color)`                                                                                             | Behind heroes and calls to action. `position: absolute`, `pointer-events: none`, color `color-alpha(…, 0.2–0.3)`.                                                                                   |
+| **Pulsing orb**         | `motion.div` animating `{scale: [1, 1.2, 1], opacity: [0.3, 0.5, 0.3]}`, looping 4 to 8 seconds                                  | Hero accent.                                                                                                                                                                                        |
+| **Background beams**    | `<BackgroundBeams />` from `@arolariu/components`                                                                                | Page-wide ambient lines at `z('behind')`, or a header-overflow instance at `z('modal-backdrop')` (`pointer-events: none`) bottom masked for a fade; The Platform hero instance sits at `z('base')`. |
+| **Grid pattern**        | Two 1px `linear-gradient`s tinted with `secondary` and `tertiary` alpha over `background-size: 50px 50px` (48px on The Platform) | About hero and call to action, structural sections.                                                                                                                                                 |
+| **Gradient text**       | `gradient-bg` plus `background-clip: text`                                                                                       | Wordmark, hero title, one key phrase.                                                                                                                                                               |
+| **Call-to-action glow** | Absolute gradient sibling at `inset: -1px`, `radius('full')`, behind a contrasting pill                                          | Hero call to action.                                                                                                                                                                                |
+| **Frosted surface**     | `@include backdrop-blur(2px–8px)` on a translucent card (sign-in and sign-up: raw `blur(12px)`)                                  | Code block, auth cards, About and The Platform cards, invoice overlays and toolbars. Check text over the busiest thing behind it.                                                                   |
+| **TechSphere**          | `<TechSphere />` (`app/_effects/`, Three.js WebGL)                                                                               | Home hero ornament, `lg` and up. Honors reduced motion.                                                                                                                                             |
+| **Footer wave**         | `.footer__wave` SVG                                                                                                              | Top edge of the footer slab.                                                                                                                                                                        |
 
 **Anti-motifs:** drop shadows on text (use gradient text); several gradient runs in one visual block; white panels on a white page without a
 border or elevation; decorative emoji.
@@ -643,11 +668,11 @@ border or elevation; decorative emoji.
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Reduced motion**         | CSS clamp in `_transitions.scss`; see section 8.3 for what it misses.                                                                                                                                                                                                                                                                                                                                                                                 |
 | **High contrast**          | `@media (prefers-contrast: more), (forced-colors: active)` overrides in `_globals.scss`; `color-scheme: light dark` is declared.                                                                                                                                                                                                                                                                                                                      |
-| **Reduced transparency**   | `@include reduced-transparency` exists for frosted surfaces; apply it wherever a translucent surface carries text.                                                                                                                                                                                                                                                                                                                                    |
+| **Reduced transparency**   | `@include reduced-transparency` exists for frosted surfaces but no stylesheet calls it yet; apply it wherever a translucent surface carries text.                                                                                                                                                                                                                                                                                                     |
 | **Dyslexia-friendly type** | `FontContext` swaps to Atkinson Hyperlegible, stored in `localStorage["selectedFont"]` and synced across tabs.                                                                                                                                                                                                                                                                                                                                        |
 | **Focus**                  | Library components ship their own `:focus-visible` rings; site modules that restyle focus hand-write an outline (usually `2px solid color("ring")` with a 2px offset), and the reset does not remove the browser default. `@include focus-ring` emits the same ring but is called only by the unused `.btn-*` classes.                                                                                                                                |
 | **Icon-only controls**     | A localized `aria-label` (including the toaster and dialog close buttons).                                                                                                                                                                                                                                                                                                                                                                            |
-| **Landmarks**              | `<header>`, `<main>`, `<nav>`, `<section>`, `<article>`, `<footer>`; sequential headings, one `<h1>` per page.                                                                                                                                                                                                                                                                                                                                        |
+| **Landmarks**              | `<header>`, `<main>`, `<nav>`, `<section>`, `<article>`, `<footer>`; sequential headings, one `<h1>` per page (View invoices still renders two or three).                                                                                                                                                                                                                                                                                             |
 | **Contrast floor**         | 4.5:1 for text against what is really behind it. Measured: Royal Blue on white 5.17:1; Violet on white about 7.0:1; footer text on the slab 4.94:1; magenta link on white 4.67:1; `--muted-foreground` on white 4.76:1. **Fails:** `--muted-foreground` on `--muted` is about 4.34:1; light-mode intent pairs measure 3.70:1 (success), 3.29:1 (warning), 4.36:1 (info) and 3.59:1 (destructive), so keep them to large text and non-text indicators. |
 | **Print**                  | Chrome hidden under `$enable-print-styles`.                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Automated checks**       | `src/accessibility/full-site.spec.tsx` and `src/app/aria-snapshots.spec.tsx`; the component library's own guide is `packages/components/ACCESSIBILITY.md`.                                                                                                                                                                                                                                                                                            |
@@ -659,7 +684,7 @@ border or elevation; decorative emoji.
 The repository-wide workflow, commands, testing targets and risk boundaries are in [`AGENTS.md`](../../AGENTS.md); do not copy them here.
 The design-specific checklist:
 
-1. **Scope.** Route-local component plus a CSS Module by default; promote to a shared component only on a third consumer.
+1. **Scope.** Route-local component plus a CSS Module by default; promote to a shared component when two or more unrelated routes use it.
 2. **Server or client.** Interactivity goes in `island.tsx`; `page.tsx` stays a thin Server Component.
 3. **Tokens, not values.** `@use` the abstracts with a relative path (for example `@use '../../../styles/abstracts' as *;` from
    `src/app/about/_components/`) and only accessors. No literal colors, spacing, radii or z numbers.
@@ -707,7 +732,7 @@ opacity("semi")
 @include shadow("md")                 @include transition((border-color, box-shadow))
 @include hover-lift(-2px)             @include card-hover("lg", 0.3, "primary")
 @include gradient-bg()                @include backdrop-blur(8px)
-@include text-balance                 @include truncate                @include line-clamp(3)
+text-wrap: balance;                   @include truncate                @include line-clamp(3)
 @include focus-ring                   @include orb(10rem, 48px, color-alpha("primary", 0.2))
 @include reduced-motion { … }         @include reduced-transparency { … }
 
@@ -718,7 +743,7 @@ opacity("semi")
 ```tsx
 // The signature pulsing orb
 <motion.div
-  className={styles.orb}
+  className={styles["orb"]}
   animate={{scale: [1, 1.2, 1], opacity: [0.3, 0.5, 0.3]}}
   transition={{duration: 8, repeat: Infinity, repeatType: "reverse"}}
 />
@@ -730,18 +755,23 @@ opacity("semi")
 
 These are documented facts about the current build, not source changes. Each is a candidate follow-up.
 
-| Gap                                                                                                  | Where                                                                  |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `THEME_PRESETS.default.preview` shows cyan, purple, pink; the real default is blue, violet, magenta. | `src/lib/theme-presets.ts`                                             |
-| Preset names and descriptions are hard-coded English (not localized).                                | `src/lib/theme-presets.ts`, `SettingsAppearance.tsx`                   |
-| Stale `useThemePreset` comments and a "no runtime JS for named presets" note.                        | `main.scss`, `_presets.scss`, `themes/_index.scss`, `theme-presets.ts` |
-| `.btn-*`, `.card--featured`, `.card-grid` and `.badge--*` have no consumers.                         | `styles/components/_buttons.scss`, `_cards.scss`, `_badges.scss`       |
-| The `glass` mixin has no consumers (surfaces call `backdrop-blur` directly).                         | `styles/abstracts/_mixins.scss`                                        |
-| `--muted-foreground` on `--muted` is about 4.3:1, below AA for body text.                            | `styles/base/_globals.scss`                                            |
-| `motion/react` animations ignore `prefers-reduced-motion`; `animationsEnabled` is unwired.           | `Hero.tsx`, scroll reveals, `SettingsAppearance.tsx`                   |
-| Body text can cross orbs on `/about/the-platform` and beams on the home hero.                        | Orb Contrast Rule in `DESIGN.md`                                       |
-| The mobile navigation has no Escape handling and no focus management.                                | `src/components/Navigation.tsx`                                        |
-| Homepage technology cards and the architecture card disagree on framework and runtime versions.      | `messages/en.json`, `Technologies.tsx` (see `UX-FLOWS.md`)             |
+| Gap                                                                                                                                   | Where                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `THEME_PRESETS.default.preview` shows cyan, purple, pink; the real default is blue, violet, magenta.                                  | `src/lib/theme-presets.ts`                                             |
+| Preset names and descriptions are hard-coded English (not localized).                                                                 | `src/lib/theme-presets.ts`, `SettingsAppearance.tsx`                   |
+| Stale `useThemePreset` comments and a "no runtime JS for named presets" note.                                                         | `main.scss`, `_presets.scss`, `themes/_index.scss`, `theme-presets.ts` |
+| `.btn-*`, `.card--featured`, `.card-grid` and `.badge--*` have no consumers.                                                          | `styles/components/_buttons.scss`, `_cards.scss`, `_badges.scss`       |
+| The `glass` mixin has no consumers (surfaces call `backdrop-blur` directly).                                                          | `styles/abstracts/_mixins.scss`                                        |
+| `@include dark` (80 calls, 37 modules) and the dark half of `@include shadow` (75 calls, 46 modules) never apply inside a CSS Module. | `styles/abstracts/_mixins.scss`, mostly the invoice modules            |
+| `text-balance` and the font size in `text-muted` (38 calls, 14 modules) emit invalid CSS.                                             | `styles/abstracts/_mixins.scss`                                        |
+| Bare channel variables used as colors, such as `color: var(--muted-foreground)`, are invalid.                                         | The three allergen modules, `Technologies.module.scss`                 |
+| `surface`, `surface-elevated`, `inverse-surface` and `inverse-foreground` have no consumers.                                          | `styles/base/_globals.scss`, `themes/_presets.scss`                    |
+| Most utility classes, every `_transitions.scss` class and the global keyframes have no live consumers.                                | `styles/utilities/`, `styles/animations/`                              |
+| `--muted-foreground` on `--muted` is about 4.3:1, below AA for body text.                                                             | `styles/base/_globals.scss`                                            |
+| `motion/react` animations ignore `prefers-reduced-motion`; `animationsEnabled` is unwired.                                            | `Hero.tsx`, scroll reveals, `SettingsAppearance.tsx`                   |
+| Body text can cross orbs on `/about/the-platform` and beams on the home hero.                                                         | Orb Contrast Rule in `DESIGN.md`                                       |
+| The mobile navigation has no Escape handling and no focus management; desktop dropdowns open on hover only.                           | `src/components/Navigation.tsx`, `_navigation.scss`                    |
+| Homepage technology cards and the architecture card disagree on framework and runtime versions.                                       | `messages/en.json`, `Technologies.tsx` (see `UX-FLOWS.md`)             |
 
 ---
 

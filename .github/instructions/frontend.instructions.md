@@ -32,7 +32,7 @@ Owns rules unique to `sites/arolariu.ro`. Generic TypeScript and React behavior 
 - Keep `en`, `ro`, and `fr` message keys structurally aligned.
 - Build metadata through the shared metadata helpers and localized typed selectors using the live nested `metadata` message shape.
 - Handle loading, error, and empty states.
-- Use CSS Modules; do not add inline style objects.
+- Use CSS Modules; do not add inline style objects. React Email templates under `emails/` are the exception and style inline.
 - Import shared primitives from `@arolariu/components`.
 - Preserve the frontend OpenTelemetry boundaries defined by RFC 1001.
 - Colocate `*.test.ts`/`*.test.tsx` with the source and mock only external boundaries.

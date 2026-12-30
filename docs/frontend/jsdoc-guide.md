@@ -2,7 +2,9 @@
 
 ## Quick Reference for RFC 1002: Comprehensive JSDoc/TSDoc Documentation Standard
 
-This guide provides practical examples for documenting TypeScript/React code in the arolariu.ro frontend.
+This guide provides practical examples for documenting TypeScript/React code in the arolariu.ro frontend. Names such as `InvoiceDashboard`,
+`InvoiceFilter`, `useInvoiceSelection`, `InvoiceChart`, `filterInvoices`, and `getInvoice` are placeholders. The examples for
+`updateInvoice`, `formatCurrency`, `Invoice`, `FontContextProvider`, and `createMetadata` use the live signatures.
 
 ## Quick Start
 
@@ -29,7 +31,7 @@ Every public function, component, and type should have JSDoc:
 
 ### Module Headers
 
-Major modules also start with a file-level header (RFC 1002):
+Major modules also start with a file-level header (RFC 1002). TypeDoc publishes the header only when it contains `@module`:
 
 ```typescript
 /**
@@ -44,7 +46,7 @@ Major modules also start with a file-level header (RFC 1002):
 
 ````typescript
 /**
- * Displays the user's invoice dashboard with real-time updates.
+ * Displays the user's invoice dashboard.
  *
  * @remarks
  * This is a React Server Component that fetches data directly.
@@ -130,8 +132,8 @@ export function useInvoiceSelection(invoiceIds: string[]): SelectionState {
  * @remarks
  * This is a Server Action that:
  * - Is implemented on the server but exposed as browser-callable RPC
- * - Validates untrusted input
- * - Derives identity and authorization on the server
+ * - Validates that the invoice ID is a GUID
+ * - Derives the caller's identity on the server; the API authorizes the update
  * - Returns a type-safe result object instead of throwing
  *
  * @param input - The invoice ID and complete invoice object.
@@ -143,7 +145,7 @@ export function useInvoiceSelection(invoiceIds: string[]): SelectionState {
  * ```typescript
  * const result = await updateInvoice({invoiceId: invoice.id, invoice: updatedInvoice});
  * if (result.success) {
- *   toast.success("Invoice updated!");
+ *   notify.success("Invoice updated!"); // from "@/lib/notify"
  * }
  * ```
  */
@@ -257,14 +259,14 @@ Use for multi-paragraph context, design decisions, trade-offs:
  *
  * @remarks
  * Performance Optimization:
- * - Reduces initial bundle size by ~150KB
+ * - Keeps the chart library out of the initial bundle
  * - Chart only loads when user clicks "View Analytics"
  * - Uses React.lazy() with Suspense boundary
  * - Shows skeleton loader during chunk download
  *
  * Trade-offs:
- * - Adds ~200ms delay on first chart view
- * - Worth it: only 15% of users view analytics
+ * - Adds a loading delay on first chart view
+ * - Acceptable because the chart opens on demand
  */
 const InvoiceChart = lazy(() => import("./InvoiceChart"));
 ```
@@ -397,7 +399,7 @@ function getUser(userId: string): User {}
  * Fetches user with cached profile data.
  *
  * @remarks
- * - Cached for 5 minutes via React Cache
+ * - Deduplicated within a request by React `cache()`
  * - Includes related invoices (eager loading)
  * - Returns null for deleted accounts
  *
@@ -437,12 +439,16 @@ const [selectedCount, setSelectedCount] = useState(0);
 | Utility              | Summary, `@param`, `@returns`       | `@remarks`, `@example`, `@see`    |
 | Module (file header) | `@fileoverview`, `@module`          | `@remarks`, `@see`                |
 
+`@arolariu/components` is stricter: its contract test also requires `@example` on every public component and a description on every
+package-declared prop. See [RFC 1002](../rfc/1002-comprehensive-jsdoc-documentation-standard.md#5-component-package-contract-test).
+
 ## Publication
 
 `npm run build:docs` and `npm run dev:docs` first run the docs site's `assemble` target (`npm run docs:assemble`). It runs TypeDoc with
-`typedoc.website.json`, also available alone as `npm run docs:typedoc:website`. TypeDoc reads `sites/arolariu.ro/src` through
-`sites/arolariu.ro/tsconfig.typedoc.json` and writes Markdown to `sites/docs.arolariu.ro/_generated/ts-reference/website`. That tsconfig
-excludes tests, stories, generated code, `src/app/**`, and several layout components, so JSDoc in those files is not published.
+`typedoc.components.json` and `typedoc.website.json`, also available alone as `npm run docs:typedoc:components` and
+`npm run docs:typedoc:website`. For the website, TypeDoc reads `sites/arolariu.ro/src` through `sites/arolariu.ro/tsconfig.typedoc.json` and
+writes Markdown to `sites/docs.arolariu.ro/_generated/ts-reference/website`. That tsconfig excludes tests, stories, generated code,
+`src/app/**`, and several layout components, so JSDoc in those files is not published.
 
 ## Additional Resources
 

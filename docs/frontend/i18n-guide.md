@@ -15,8 +15,8 @@ sites/arolariu.ro/messages/
 
 - `en.json` is the source schema.
 - `ro.json` and `fr.json` must contain the same key structure.
-- `en.d.json.ts` is generated from `en.json` by next-intl's `createMessagesDeclaration` (configured in `next.config.ts`) during `next dev`
-  and `next build`. It is gitignored and must not be edited by hand.
+- `en.d.json.ts` is generated from `en.json` by next-intl's `createMessagesDeclaration` (configured in `next.config.ts`) when `next dev`,
+  `next build`, or `next typegen` loads the config. It is gitignored and must not be edited by hand.
 - User-visible text belongs in messages, including accessibility labels, errors, empty/loading states, metadata, and email copy.
 
 ## Server usage
@@ -83,8 +83,9 @@ Keep variable names identical in each locale. Prefer plural/select/date/time for
 
 ## Dates, numbers, and relative time
 
-Server Components use server formatting APIs such as `getFormatter`; Client Components use the matching client Hooks. Do not call or await a
-client Hook from server code.
+Most Client Components format dates and amounts with the helpers in `src/lib/utils.generic.ts` (`formatDate`, `formatCurrency`,
+`formatAmount`) and the locale from `useLocale`; a few use `useFormatter`. No current code calls `getFormatter`; use it when a Server
+Component needs formatting. Do not call or await a client Hook from server code.
 
 The request configuration in `src/i18n/request.ts` owns locale validation, dictionary loading, and the configured time zone. It reads the
 locale from the `locale` cookie (default `en`; only `en`, `ro`, and `fr` are supported, and any other value throws). The
@@ -96,8 +97,9 @@ zone is `Europe/Bucharest`.
 1. Find the nearest existing domain/shared namespace.
 2. Add the same key and ICU variables to `en`, `ro`, and `fr`.
 3. Use a typed selector callback at the consumer.
-4. Run `npm run generate:i18n`. It validates `ro` and `fr` against `en` and adds missing keys as empty strings; the `en.d.json.ts`
-   declaration is regenerated on the next `next dev` or `next build`.
+4. Run `npm run generate:i18n`. It compares the `ro` and `fr` keys with `en`, adds missing keys as empty strings, and then exits with code
+   1, so translate the new values and rerun. It does not flag values left empty. The `en.d.json.ts` declaration is separate: a running
+   `next dev` rewrites it on save, and `npm run typecheck` from `sites/arolariu.ro` regenerates it without a server.
 5. Test every changed ICU branch and user-visible state.
 6. Inspect metadata/email/accessibility consumers when their schema changes.
 

@@ -15,12 +15,14 @@ state, and usage before research or mutation.
 - [`packages/components/package.json`](../../../../packages/components/package.json)
 - [`.github/scripts/package.json`](../../../../.github/scripts/package.json)
 - [`.github/scripts/package-lock.json`](../../../../.github/scripts/package-lock.json)
+- [`sites/cv.arolariu.ro/api/package.json`](../../../../sites/cv.arolariu.ro/api/package.json)
+- [`sites/cv.arolariu.ro/api/package-lock.json`](../../../../sites/cv.arolariu.ro/api/package-lock.json)
 - [`sites/arolariu.ro/src/components/Navigation.tsx`](../../../../sites/arolariu.ro/src/components/Navigation.tsx)
 
-**Why representative:** the root owns its workspaces, root lock, exact versions, and `overrides`, while `.github/scripts` is outside that
-workspace membership and owns an adjacent manifest/lock pair. The website and shared package demonstrate member presence (`"*"`), peer-range
-intent, and the website's pinned `@arolariu/components` registry tarball, and live website source demonstrates an actual package use. Nx
-treats root-domain dependency metadata as project input.
+**Why representative:** the root owns its workspaces, root lock, exact versions, and `overrides`, while `.github/scripts` and
+`sites/cv.arolariu.ro/api` are outside that workspace membership and each own an adjacent manifest/lock pair. The website and shared package
+demonstrate member presence (`"*"`), peer-range intent, and the website's pinned `@arolariu/components` registry tarball, and live website
+source demonstrates an actual package use. Nx treats root-domain dependency metadata as project input.
 
 **Inspect:** first pair every tracked npm lockfile with its owning manifest and workspace membership. Then inspect only the target's owning
 manifest, relevant member declarations, lock entries, effective npm configuration, peer/engine/export metadata, imports/config/plugins, and

@@ -40,6 +40,8 @@ source changes; downstream instructions, agents, skills, and prompts reference t
 # First-time setup (setup validates the root npm tree; it does not install it)
 npm ci
 npm run setup
+# Local config for the exp service; gitignored. Aspire and selfhost do not start without it.
+cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
 
 # Aspire local development with an explicit container engine
 npm run dev -- --engine rancher
@@ -93,8 +95,9 @@ dotnet test sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/arolariu.B
 
 ### Local Development Modes
 
-**Aspire is the default.** Applications run natively with hot reload while SQL Server, the Cosmos emulator, Azurite, and Redis run through
-Rancher Desktop or Podman Desktop. The Aspire dashboard is available at `https://localhost:17080`.
+**Aspire is the default.** Applications run natively while SQL Server, the Cosmos emulator, Azurite, and Redis run through Rancher Desktop
+or Podman Desktop. JavaScript and Python apps hot-reload; .NET changes need a resource restart or the IDE debugger's Hot Reload. The Aspire
+dashboard is available at `https://localhost:17080`.
 
 **Selfhost is the container-parity mode.** Use it for container behavior, deployment-parity, or image audits.
 
@@ -147,8 +150,8 @@ page.tsx (Server Component)
 - Server Components are the default.
 - State order is Zustand for global state, Context for scoped state, then local React state.
 - User-visible text uses `next-intl` with `en`, `ro`, and `fr`.
-- Clerk middleware owns matching for configured protected routes. Server Components and Server Actions still enforce established
-  route/resource access decisions that are not covered by that matcher.
+- The Clerk middleware in `src/proxy.ts` protects only `/admin*` paths. Server Components and Server Actions enforce every other route and
+  resource access decision.
 - Site-specific styling uses CSS Modules; shared UI comes from `@arolariu/components`.
 
 ### Backend
@@ -166,15 +169,18 @@ Endpoints -> Management -> Processing -> Orchestration -> Foundation -> Brokers
   count toward that upper budget.
 - Service methods use the repository TryCatch and OpenTelemetry Activity patterns.
 - Bounded contexts are Core, Core.Auth, Invoices, and Common.
-- Core.Auth is a deliberate exception: its endpoints use ASP.NET Core Identity managers directly and do not have
-  Management/Processing/Orchestration/ Foundation layers.
+- Core.Auth is a deliberate exception: its endpoints use ASP.NET Core Identity managers directly and have no Management, Processing,
+  Orchestration, or Foundation layer.
 
 ### Dependency Direction
 
 ```text
-@arolariu/components -> sites/arolariu.ro -> HTTP -> sites/api.arolariu.ro
+packages/components -> npm release -> sites/arolariu.ro -> HTTP -> sites/api.arolariu.ro
 sites/cv.arolariu.ro and sites/status.arolariu.ro remain standalone sites.
 ```
+
+The website installs the published `@arolariu/components` tarball, not the workspace source. A library change reaches the website only after
+a release and a version update.
 
 ## Coding Conventions
 
@@ -305,12 +311,12 @@ this system is `.github/docs/ai-customization-guide.md`.
 
 ## Troubleshooting
 
-| Problem                               | Action                                                                                  |
-| ------------------------------------- | --------------------------------------------------------------------------------------- |
-| Build reports missing generated files | Run `npm run generate -- artifacts gql i18n`                                            |
-| Missing translations                  | Run `npm run generate:i18n`                                                             |
-| API is unavailable                    | Run `npm run dev` (Aspire); standalone `npm run dev:api` also needs `npm run dev:exp`   |
-| Shared component import fails         | Verify `packages/components/src/index.ts`                                               |
-| .NET warnings fail the build          | Fix the warning; do not suppress it                                                     |
-| Public C# API fails CS1591            | Add the required XML documentation                                                      |
-| Copilot extension fails               | Inspect it with Copilot CLI extension management; source presence is not runtime health |
+| Problem                               | Action                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Build reports missing generated files | Run `npm run generate -- artifacts gql i18n`                                              |
+| Missing translations                  | Run `npm run generate:i18n`                                                               |
+| API is unavailable                    | Run `npm run dev` (Aspire); standalone `npm run dev:api` also needs `npm run dev:exp`     |
+| Shared component import fails         | Check the exports of the installed release; the website does not use the workspace source |
+| .NET warnings fail the build          | Fix the warning; do not suppress it                                                       |
+| Public C# API fails CS1591            | Add the required XML documentation                                                        |
+| Copilot extension fails               | Inspect it with Copilot CLI extension management; source presence is not runtime health   |

@@ -133,8 +133,7 @@ Every fact has exactly one asset that states it; every other asset points to tha
 - Repository-wide risk boundaries live only in root `AGENTS.md`. `.github/copilot-instructions.md` and the operating protocol point there;
   agents and instructions add only role/path-specific triggers.
 - `python.instructions.md` and `svelte.instructions.md` each own their own path's non-negotiable rules and link exactly one catalog
-  (`references/python.md`, `references/svelte.md`); neither restates the other's rules even though both services are "the smaller standalone
-  sites" in the architecture.
+  (`references/python.md`, `references/svelte.md`); neither restates the other's rules.
 
 ### Anti-pattern: a pre-refactor instruction duplicating governance policy
 
@@ -233,9 +232,8 @@ return additionalContext ? {additionalContext} : undefined;
 
 - MCP server scoping: `.github/mcp.json`'s `filesystem` entry passes an explicit allowlist (`sites/arolariu.ro/src`,
   `sites/api.arolariu.ro/src`, `packages/components/src`, `docs`, `infra/Azure/Bicep`) — it is a soft scope (CLI shell access is wider), so
-  it narrows one structured tool, not a security boundary on its own. Note that this allowlist does not cover `sites/exp.arolariu.ro` or
-  `sites/cv.arolariu.ro` — the two path families this catalog's siblings own — so filesystem-MCP reads there always fall back to the wider
-  shell tools.
+  it narrows one structured tool, not a security boundary on its own. Every other tree (for example the exp, CV, status, and docs sites,
+  `tooling/`, `scripts/`, and `.github/`) is outside the allowlist, so reads there always fall back to the wider shell tools.
 - CODEOWNERS requests review for every agentic path (`.github/instructions/**`, `.github/agents/**`, `.github/skills/**`,
   `.github/prompts/**`, `.github/extensions/**`, `.github/agent-governance/**`, `.github/memory/**`, `.github/mcp.json`, `AGENTS.md`,
   `CLAUDE.md`, `.github/copilot-instructions.md`) at PR time. Whether approval is required or direct/forced updates are blocked depends on
@@ -359,7 +357,7 @@ await session.log("arolariu-context: live path-based context enabled");
 
 Verifying "the checker extension works" means confirming that log line appeared in the current session's status/logs — not confirming
 `extension.mjs` exists on disk. Separately, verifying the checker's _logic_ (not its runtime loading) means running its own Node test suite,
-which is read-only and executes without any Copilot session:
+which executes without any Copilot session and writes only throwaway fixtures under the OS temporary directory:
 
 ```powershell
 node --test .github/extensions/arolariu-checker/checker.test.mjs

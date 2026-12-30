@@ -10,7 +10,7 @@
 | **Node.js**          | 24.15.0+ (24.x) or ≥ 26           | ✅ Yes                             | [nodejs.org](https://nodejs.org/) — bootstrap prerequisite; `npm run setup` never installs or upgrades it                                                      |
 | **npm**              | ≥ 11                              | ✅ Yes                             | Bundled with Node.js — bootstrap prerequisite                                                                                                                  |
 | **.NET SDK**         | 10.0                              | ✅ Yes                             | Prepared by `npm run setup` (SDK install requires your consent)                                                                                                |
-| **Python**           | 3.12                              | ✅ Yes                             | Prepared by `npm run setup` for the `exp` service — a declined or unavailable install fails this required phase and `npm run setup` exits `1`                  |
+| **Python**           | ≥ 3.12                            | ✅ Yes                             | Prepared by `npm run setup` for the `exp` service — a declined or unavailable install fails this required phase and `npm run setup` exits `1`                  |
 | **Container engine** | Rancher Desktop or Podman Desktop | ✅ Yes (for Aspire/selfhost infra) | Selected and, with consent, installed by `npm run setup`; Docker Desktop is not supported                                                                      |
 
 > **First time?** Clone the repository, run `npm ci` to install the root dependencies, then run `npm run setup` — it validates the root npm
@@ -29,16 +29,16 @@
 
 There are three ways to develop locally. Choose based on your needs:
 
-|                         | Aspire (default)                                                                   | Selfhost (Compose)                                                      | Service-focused DevContainers                                          |
-| ----------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Best for**            | Day-to-day coding with fast iteration                                              | CI parity, deploy-mock-of-prod, container auditing                      | Focused service work with isolated tooling                             |
-| **Hot reload**          | ✅ JS and Python apps; .NET needs a resource restart or IDE-debugger Hot Reload    | ❌ Production builds, no reload                                         | Selected service's manually started development server                 |
-| **Infrastructure**      | ✅ SQL Server, Cosmos vNext emulator, Azurite, Redis via Aspire-managed containers | ✅ Full containerized stack                                             | None: no engine socket or nested daemon                                |
-| **Setup time**          | ~2 min (`npm run setup`)                                                           | ~5 min (container build + init)                                         | First creation restores selected dependencies; warm reopening does not |
-| **Prerequisites**       | Git, Node, npm (`npm run setup` prepares .NET, Python, and the engine)             | Rancher Desktop or Podman Desktop (`npm run setup` prepares the engine) | Rancher or Podman plus VS Code Dev Containers                          |
-| **VS Code integration** | Open the repo folder (or `arolariu.code-workspace`), press F5                      | Open folder (services run in containers)                                | Automatic — extensions + tools pre-installed                           |
-| **OS support**          | Windows, macOS, Linux                                                              | Windows, macOS, Linux                                                   | A supported Rancher/Podman host running Linux containers               |
-| **When to use**         | Writing code, debugging, unit tests                                                | Container auditing, CI parity, E2E against prod-shape                   | Work limited to one selected flavor                                    |
+|                         | Aspire (default)                                                                   | Selfhost (Compose)                                                                                       | Service-focused DevContainers                                          |
+| ----------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **Best for**            | Day-to-day coding with fast iteration                                              | CI parity, deploy-mock-of-prod, container auditing                                                       | Focused service work with isolated tooling                             |
+| **Hot reload**          | ✅ JS and Python apps; .NET needs a resource restart or IDE-debugger Hot Reload    | ❌ Production builds, no reload                                                                          | Selected service's manually started development server                 |
+| **Infrastructure**      | ✅ SQL Server, Cosmos vNext emulator, Azurite, Redis via Aspire-managed containers | ✅ Full containerized stack                                                                              | None: no engine socket or nested daemon                                |
+| **Setup**               | One `npm run setup`                                                                | One `npm run setup`; the first start also builds the images                                              | First creation restores selected dependencies; warm reopening does not |
+| **Prerequisites**       | Git, Node, npm (`npm run setup` prepares .NET, Python, and the engine)             | Rancher Desktop or Podman Desktop, and the [selfhost prerequisites](infra/Local/readme.md#prerequisites) | Rancher or Podman plus VS Code Dev Containers                          |
+| **VS Code integration** | Open the repo folder (or `arolariu.code-workspace`), press F5                      | Open folder (services run in containers)                                                                 | Automatic — extensions + tools pre-installed                           |
+| **OS support**          | Windows, macOS, Linux                                                              | Windows, macOS, Linux                                                                                    | A supported Rancher/Podman host running Linux containers               |
+| **When to use**         | Writing code, debugging, unit tests                                                | Container auditing, CI parity, E2E against prod-shape                                                    | Work limited to one selected flavor                                    |
 
 ### Recommended workflow
 
@@ -66,6 +66,8 @@ cd arolariu.ro
 # 2. Install root dependencies, run onboarding, then confirm workspace health
 npm ci               # installs the root npm tree (setup validates it but never installs it)
 npm run setup        # validates root deps; restores .github/scripts; prepares .NET, Python, generated artifacts, and the container engine
+# First time only: create the gitignored exp config (setup does not) and replace its Clerk and JWT placeholders. The AppHost fails without it.
+cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
 npm run doctor       # diagnoses workspace health
 
 # 3. Start everything (Aspire AppHost orchestrates apps + infra)
@@ -76,7 +78,7 @@ npm run dev          # ← This is what you'll use every day (alias: npm run dev
 
 1. ✅ Runs `dotnet run --project tooling/src/AppHost` — the Aspire AppHost
 2. 🐳 Spawns Aspire-managed containers: SQL Server, Cosmos vNext emulator, Redis, Azurite
-3. ⏳ Waits for infra health, initializes schemas
+3. ⏳ Waits for infra health, then creates the SQL database and the Cosmos and storage containers, and seeds first-use data
 4. 🚀 Starts each app natively — npm dev scripts and uvicorn hot-reload; .NET projects run without `dotnet watch`, so .NET changes need a
    resource restart or IDE-debugger Hot Reload
 5. 📊 Exposes the Aspire dashboard at `https://localhost:17080` with live OTel traces / metrics / logs
@@ -133,8 +135,8 @@ After starting, run these checks:
 
 ```bash
 # Check service health
-curl -k http://localhost:5002/api/health     # exp: should return {"status":"Healthy"}
-curl -k https://localhost:5000/health         # API: should return {"status":"Healthy"}
+curl -k http://localhost:5002/api/health     # exp: JSON report with "status": "Healthy"
+curl -k https://localhost:5000/health         # API: JSON report with "status": "Healthy"
 curl -k https://localhost:3000               # Website: should return HTML
 
 # Check container status (Aspire-managed) — use the command for your selected engine
@@ -147,16 +149,15 @@ npm run doctor
 
 #### Troubleshooting Aspire mode
 
-| Problem                                   | Cause                                                                                                       | Fix                                                                                                                                                      |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Container runtime is not running          | The selected engine (Rancher Desktop or Podman Desktop — see `.arolariu/tooling.local.json`) is not started | Start that engine and wait for it to initialize. Docker Desktop is not a supported fallback                                                              |
-| AppHost fails on startup                  | Stale containers from prior session                                                                         | List and stop lingering `aspire-*` containers with `docker ps`/`docker stop` (Rancher Desktop) or `podman ps`/`podman stop` (Podman Desktop), then retry |
-| API crashes on startup                    | Infra container not yet healthy                                                                             | The AppHost has `WaitFor` dependencies — wait ~30s on first run while SQL/Cosmos initialize                                                              |
-| Website shows blank page                  | Turbopack compiling                                                                                         | Wait 10-15s for initial compilation, then refresh                                                                                                        |
-| Port already in use                       | Previous dev session didn't clean up                                                                        | `npm run doctor` checks ports. Kill stale processes or restart the selected container engine                                                             |
-| CosmosDB Explorer not loading             | Emulator still initializing                                                                                 | Wait 60s after AppHost start, Cosmos vNext takes time to start                                                                                           |
-| SQL schema errors                         | Schema already exists                                                                                       | Safe to ignore "already exists" messages                                                                                                                 |
-| Want the legacy fully-containerized stack | Auditing, CI parity, deploy-mock-of-prod                                                                    | Use `npm run dev:selfhost` (see Alternative below)                                                                                                       |
+| Problem                            | Cause                                                                                                       | Fix                                                                                                                                                                                                                                                    |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Container runtime is not running   | The selected engine (Rancher Desktop or Podman Desktop — see `.arolariu/tooling.local.json`) is not started | Start that engine and wait for it to initialize. Docker Desktop is not a supported fallback                                                                                                                                                            |
+| AppHost fails on startup           | Missing exp config, or containers left over from a prior session                                            | Create `config.docker.json` (see [Quick Start](#quick-start)). Otherwise list containers named after the `mssql`, `cosmos`, `storage`, and `redis` resources with `docker ps` (Rancher Desktop) or `podman ps` (Podman Desktop), stop them, then retry |
+| API stays in Waiting               | A dependency is not ready                                                                                   | The API waits for `local-bootstrap`, `exp`, and `local-identities`; check the first unhealthy resource in the dashboard                                                                                                                                |
+| Website shows blank page           | Turbopack compiling                                                                                         | Wait for the initial compilation, then refresh                                                                                                                                                                                                         |
+| Port already in use                | Previous dev session didn't clean up                                                                        | `npm run doctor` checks ports. Kill stale processes or restart the selected container engine                                                                                                                                                           |
+| CosmosDB Explorer not loading      | Emulator still initializing                                                                                 | Wait until the dashboard shows `cosmos` as healthy                                                                                                                                                                                                     |
+| Want the fully containerized stack | Auditing, CI parity, deploy-mock-of-prod                                                                    | Use `npm run dev:selfhost` (see Alternative below)                                                                                                                                                                                                     |
 
 ---
 
@@ -174,16 +175,16 @@ npm run dev:website       # Just the website with hot reload — no AppHost, no 
 
 **Hot reload behavior per service:**
 
-| Service    | Technology         | What reloads instantly                    | What requires restart                          |
-| ---------- | ------------------ | ----------------------------------------- | ---------------------------------------------- |
-| Website    | Next.js Turbopack  | Components, pages, styles, server actions | `next.config.ts`, middleware, env vars         |
-| API        | `dotnet watch`     | Endpoints, services, DTOs                 | Startup config, DI registration, NuGet changes |
-| exp        | `uvicorn --reload` | All Python files                          | `requirements.txt` changes                     |
-| Components | `rslib --watch`    | Component source files                    | `rslib.config.ts` changes                      |
-| CV         | Vite HMR           | Svelte components, styles                 | `svelte.config.js`, `vite.config.ts`           |
+| Service    | Technology         | What reloads instantly                    | What requires restart                            |
+| ---------- | ------------------ | ----------------------------------------- | ------------------------------------------------ |
+| Website    | Next.js Turbopack  | Components, pages, styles, server actions | `next.config.ts` (automatic), shell env vars     |
+| API        | `dotnet watch`     | Endpoints, services, DTOs                 | Startup config, DI registration, NuGet changes   |
+| exp        | `uvicorn --reload` | All Python files                          | `requirements.txt` changes                       |
+| Components | `rslib --watch`    | Component source files                    | `rslib.config.ts` changes                        |
+| CV         | Vite HMR           | Svelte components, styles                 | `svelte.config.js`, `vite.config.ts` (automatic) |
 
-> **Note:** Without a running container engine, the API will build and start but crash because it can't reach CosmosDB/SQL. This is fine for
-> frontend-only work.
+> **Note:** The standalone API stops at startup when exp is unreachable, and it needs SQL, Cosmos, and Azurite to serve data. Frontend-only
+> work does not need it.
 
 ---
 
@@ -286,18 +287,18 @@ extension lives in `.vscode/` and is described in [.vscode/README.md](.vscode/RE
 
 ## Service Map
 
-| Service                  | Port | Dev Command              | Hot Reload          | Health Check                      |
-| ------------------------ | ---- | ------------------------ | ------------------- | --------------------------------- |
-| **Website** (Next.js)    | 3000 | `npm run dev:website`    | ✅ Turbopack HMR    | https://localhost:3000/api/health |
-| **API** (.NET)           | 5000 | `npm run dev:api`        | ✅ dotnet watch     | http://localhost:5000/health      |
-| **exp** (Python FastAPI) | 5002 | `npm run dev:exp`        | ✅ uvicorn --reload | http://localhost:5002/api/health  |
-| **Components** (rslib)   | —    | `npm run dev:components` | ✅ rslib watch      | _watch mode, no server_           |
-| **CV Site** (SvelteKit)  | 5173 | `npm run dev:cv`         | ✅ Vite HMR         | http://localhost:5173             |
-| **Docs** (Docusaurus)    | 3100 | `npm run dev:docs`       | ✅ Docusaurus dev   | http://localhost:3100             |
-| **Status** (SvelteKit)   | 5174 | `npm run dev:status`     | ✅ Vite HMR         | http://localhost:5174             |
+| Service                  | Port | Dev Command              | Hot Reload          | Health Check                       |
+| ------------------------ | ---- | ------------------------ | ------------------- | ---------------------------------- |
+| **Website** (Next.js)    | 3000 | `npm run dev:website`    | ✅ Turbopack HMR    | https://localhost:3000/api/health/ |
+| **API** (.NET)           | 5000 | `npm run dev:api`        | ✅ dotnet watch     | http://localhost:5000/health       |
+| **exp** (Python FastAPI) | 5002 | `npm run dev:exp`        | ✅ uvicorn --reload | http://localhost:5002/api/health   |
+| **Components** (rslib)   | —    | `npm run dev:components` | ✅ rslib watch      | _watch mode, no server_            |
+| **CV Site** (SvelteKit)  | 5173 | `npm run dev:cv`         | ✅ Vite HMR         | http://localhost:5173              |
+| **Docs** (Docusaurus)    | 3100 | `npm run dev:docs`       | ✅ Docusaurus dev   | http://localhost:3100              |
+| **Status** (SvelteKit)   | 5174 | `npm run dev:status`     | ✅ Vite HMR         | http://localhost:5174              |
 
-> **Storybook** for interactive component development is available via the website workspace: `cd sites/arolariu.ro && npm run storybook`
-> (port 6006).
+> **Storybook** for interactive component development runs on port 6006: `npm run storybook --workspace packages/components`. The website
+> workspace has its own `storybook` script on the same port.
 
 ### Selfhost Compose Services
 
@@ -338,7 +339,7 @@ npm run test:website     # Website Vitest + Playwright E2E + Storybook tests
 npm run test:api         # MSTest suites in arolariu.slnx (API + tooling)
 npm run test:exp         # exp tests (pytest)
 npm run test:unit        # All unit tests
-npm run test:e2e         # Newman/Postman E2E collections (frontend, backend, cv; production unless E2E_TEST_ENVIRONMENT=local)
+npm run test:e2e         # Newman/Postman E2E collections (frontend, backend, cv; production unless E2E_TEST_ENVIRONMENT=local; test:e2e:backend also accepts aspire)
 ```
 
 ### Code Quality
@@ -385,10 +386,10 @@ The initial cutover assumes fresh invoice and merchant stores, empty analysis qu
 automatic migration or legacy reader. Release matched API and website artifacts with writes paused. A rollback to the previous contract
 needs an empty store; a live reset or release requires separate approval.
 
-Do not merge the initial cutover into `preview` until the release owner has verified a hold on the automatic development website release (or
-an approved procedure that switches it together with the matching API and worker). A `preview` push builds and releases the website; it does
-not deploy the API. Do not mix the contracts, including during an API-only rollback: the earlier API does not understand category-only
-writes. Verify the pair, paused writes, fresh stores, empty queues and browser state before lifting the hold.
+The cutover (#1152) is merged into `preview` and `main`, but the two applications release separately: a `preview` push that touches
+`sites/arolariu.ro/` builds and releases the development website, while the API deploys from `main`. Do not mix the contracts, including
+during an API-only rollback: the earlier API does not understand category-only writes. Before releasing to an environment that still runs
+the earlier contract, verify the matched pair, paused writes, fresh stores, empty queues and browser state.
 
 ### Root tooling scripts
 
@@ -449,13 +450,13 @@ npm run doctor -- --help        # Usage — always wins over an unknown flag or 
 ```
 
 `--help` is checked first and always wins; any other unrecognized flag fails with exit `2` before repository or module work begins. Doctor
-accepts `--quick` plus the shared `--verbose`, `--json`, and `--help` flags; there are no `--ci` or `--score` flags.
+accepts `--quick` plus the [global flags](scripts/README.md#global-flags); there are no `--ci` or `--score` flags.
 
 Doctor always runs all six diagnostic modules independently and concurrently, but always renders them in this fixed order: **Workspace →
 .NET → React → Svelte → Python → Infrastructure**.
 
 - `--quick` still invokes every module — it emits explicit `skipped` rows for network/slow checks (npm registry, NuGet, and PyPI
-  reachability) and omits their expensive follow-up probes.
+  reachability, and host capacity) and omits their expensive follow-up probes.
 - The health score and grade are always rendered as part of the default aggregate report.
 - Skipped rows stay visible in the report but are excluded from the score's denominator.
 
@@ -484,11 +485,11 @@ connectivity.
 the shared inspection session's workspace facts (backed by an isolated Nx Devkit worker) rather than a direct Nx child process, because Nx's
 project-graph construction rewrites its native workspace database and would break the read-only contract. Status emits one deterministically
 ordered logical edge per source/target pair; an unreadable or ambiguous graph makes that section unavailable (`null`) instead of an empty
-list. Status composes doctor as a typed child command inside its own runtime scope (not a subprocess) and extracts `score`, `grade`, and
-`summary` directly from the returned report. Health is the one section status never degrades: a doctor run that _completes_ with failing
-checks is ordinary health data, while a failed or cancelled doctor invocation becomes a status command failure or cancellation and renders
-no dashboard or JSON document at all — status never fabricates an "unavailable" health section for a broken doctor. `status` supports only
-`--json` and `--help`/`-h`, and its JSON output is a single ANSI-free six-key document.
+list. Status runs doctor as an in-process Effect program (not a subprocess) and extracts `score`, `grade`, and `summary` directly from the
+returned report. Health is the one section status never degrades: a doctor run that _completes_ with failing checks is ordinary health data,
+while a failed or cancelled doctor run fails or cancels status without a dashboard or status document (under `--json` a failure still writes
+the CLI's `{status: "failed", …}` document) — status never fabricates an "unavailable" health section for a broken doctor. `status` has no
+flags beyond the [global flags](scripts/README.md#global-flags), and its JSON output is a single ANSI-free six-key document.
 
 ### Ecosystem troubleshooting workflow
 
@@ -497,9 +498,9 @@ only after reading that evidence.
 
 | Ecosystem          | Safe commands to run after reading doctor's evidence                                                                                                                                                                                                                                                                                                                                           |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm / workspace    | `npm run setup` (primary repair); `npm audit --json` / `npm outdated --json` to inspect the same data doctor reads                                                                                                                                                                                                                                                                             |
+| npm / workspace    | `npm ci` for the root tree (setup only validates it); `npm run setup` for `.github/scripts` and generated artifacts; `npm audit --json` / `npm outdated --json` to inspect the same data doctor reads                                                                                                                                                                                          |
 | .NET               | `dotnet --info`, `dotnet --list-sdks`, `dotnet tool restore`, `dotnet dev-certs https --trust` — `npm run setup` remains the normal preparation path                                                                                                                                                                                                                                           |
-| React / Playwright | `npm run setup`; `npx --no-install playwright install --list`; `npx playwright install chromium`; `npm run generate:i18n`; `npm run generate -- artifacts` when the diagnosed row directs it                                                                                                                                                                                                   |
+| React / Playwright | `npm run setup`; `npx --no-install playwright install --list`; `npx playwright install chromium`; `npm run generate:i18n`; `npm run generate -- --website-licenses-only` when the diagnosed row directs it                                                                                                                                                                                     |
 | Svelte             | `npm run setup` to regenerate `.svelte-kit` state; `npm install` only when the row indicates an actual dependency repair is needed                                                                                                                                                                                                                                                             |
 | Python             | `npm run setup`; for a manual probe, run `pip check` through the venv's own interpreter — `sites\exp.arolariu.ro\.venv\Scripts\python.exe -m pip check` (Windows) or `sites/exp.arolariu.ro/.venv/bin/python -m pip check` (POSIX)                                                                                                                                                             |
 | Rancher / Podman   | `npm run setup -- --engine rancher\|podman` to (re)select the engine explicitly; read-only `docker version`/`docker compose version` (Rancher) or `podman info --format json`/`podman compose version` (Podman); use `npm run dev:selfhost -- --engine <engine>` / `npm run dev:selfhost:stop -- --engine <engine>` only when you deliberately choose to start or stop the containerized stack |
@@ -529,13 +530,14 @@ manual, destructive regeneration command, not a step to run after `npm run setup
 | `SITE_URL`                          | Website | `https://localhost:3000` locally                                                                                                                                                                       |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Website | Clerk publishable key from a matching test/live pair. Both keys may be absent only for ordinary non-CI `next dev`, where Clerk can use keyless development.                                            |
 | `CLERK_SECRET_KEY`                  | Website | Matching Clerk secret key. CI, production, and explicitly configured Clerk runtimes require the complete valid pair; `npm run setup` still exits `0` with a degraded React phase when it is not ready. |
-| `ASPNETCORE_ENVIRONMENT`            | API     | `Development`                                                                                                                                                                                          |
+| `INFRA`                             | API     | `azure`, `proxy`, or `local`; any other value stops startup. `npm run dev:api` sets `local`.                                                                                                           |
+| `ASPNETCORE_ENVIRONMENT`            | API     | Optional; defaults to `Development`                                                                                                                                                                    |
 
 > **Warning:** `npm run generate:env` unconditionally rewrites the root `.env` and overwrites `sites/arolariu.ro/.env` — it is a manual,
 > destructive regeneration command, not a routine step after `npm run setup`. See the root `.env.example` for the monorepo-wide reference
-> and per-app templates such as `sites/arolariu.ro/.env.example` for service-specific values. If you copy `sites/arolariu.ro/.env.example`
-> to `sites/arolariu.ro/.env` before running `npm run setup`, the Clerk keys already exist (empty) in that file, so setup will not prompt
-> for them — fill the publishable/secret pair in by hand, or omit those two lines from your copy first if you want the interactive prompt.
+> and per-app templates such as `sites/arolariu.ro/.env.example` for service-specific values. Setup prompts for a Clerk key only when
+> `sites/arolariu.ro/.env` has no line for it, so a copied template whose Clerk keys are present but empty suppresses the prompt: fill the
+> publishable/secret pair in by hand, or remove both lines first if you want the interactive prompt.
 
 ---
 
@@ -639,17 +641,17 @@ sites/arolariu.ro ←── API calls ──→ sites/api.arolariu.ro
 
 ## Troubleshooting
 
-| Issue                                                | Solution                                                                                                                                                                                                                                                                                                               |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run setup` fails                                | Confirm Git, Node 24.15.0+ (24.x) or 26+, and npm 11+ are installed, then rerun `npm run setup -- --verbose` for per-phase evidence                                                                                                                                                                                    |
-| Port 3000 in use                                     | Stop other dev servers or change port: `PORT=3001 npm run dev:website`                                                                                                                                                                                                                                                 |
-| .NET API won't start                                 | Under Aspire, check the dashboard's Health/Console-log tabs — the API waits on SQL, Cosmos, Azurite, and exp before going live (allow ~30s on first boot). Running `npm run dev:api` standalone needs a running container engine and `npm run dev:exp` started separately, since exp supplies the API's runtime config |
-| Python not found                                     | Rerun `npm run setup -- --yes` to install Python 3.12 with consent (required by setup's `python` phase), or install it yourself                                                                                                                                                                                        |
-| Containers won't start                               | Ensure the selected container engine (Rancher Desktop or Podman Desktop — Docker Desktop is not supported) is running and ports 3000/5000/5002 are free                                                                                                                                                                |
-| Missing generated TypeScript artifacts               | Rerun `npm run setup`, or explicitly run `npm run generate -- artifacts gql i18n`                                                                                                                                                                                                                                      |
-| Tests failing                                        | `npm run doctor` diagnoses the _environment_ only (dependencies, toolchains, config) — it never runs tests. Rerun the relevant `npm run test*` command after doctor's evidence rules out an environment cause                                                                                                          |
-| HTTPS certificate errors                             | See [infra/Local/readme.md](infra/Local/readme.md) for mkcert setup                                                                                                                                                                                                                                                    |
-| `*.localhost` not resolving (Windows, selfhost mode) | Add entries to `C:\Windows\System32\drivers\etc\hosts` — see selfhost setup docs                                                                                                                                                                                                                                       |
+| Issue                                                | Solution                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run setup` fails                                | Confirm Git, Node 24.15.0+ (24.x) or 26+, and npm 11+ are installed, then rerun `npm run setup -- --verbose` for per-phase evidence                                                                                                                                                           |
+| Port 3000 in use                                     | Stop other dev servers or change port: `PORT=3001 npm run dev:website`                                                                                                                                                                                                                        |
+| .NET API won't start                                 | Under Aspire, check the dashboard's Health/Console-log tabs — the API waits for `local-bootstrap`, `exp`, and `local-identities`. Running `npm run dev:api` standalone needs a running container engine and `npm run dev:exp` started separately, since exp supplies the API's runtime config |
+| Python not found                                     | Rerun `npm run setup -- --yes` to install Python 3.12 with consent (required by setup's `python` phase), or install it yourself                                                                                                                                                               |
+| Containers won't start                               | Ensure the selected container engine (Rancher Desktop or Podman Desktop — Docker Desktop is not supported) is running and the [local ports](infra/Local/readme.md#troubleshooting) are free; `npm run doctor` checks only some of them                                                        |
+| Missing generated TypeScript artifacts               | Rerun `npm run setup`, or explicitly run `npm run generate -- artifacts gql i18n`                                                                                                                                                                                                             |
+| Tests failing                                        | `npm run doctor` diagnoses the _environment_ only (dependencies, toolchains, config) — it never runs tests. Rerun the relevant `npm run test*` command after doctor's evidence rules out an environment cause                                                                                 |
+| HTTPS certificate errors                             | See [infra/Local/readme.md](infra/Local/readme.md) for mkcert setup                                                                                                                                                                                                                           |
+| `*.localhost` not resolving (Windows, selfhost mode) | Add entries to `C:\Windows\System32\drivers\etc\hosts` — see selfhost setup docs                                                                                                                                                                                                              |
 
 ---
 

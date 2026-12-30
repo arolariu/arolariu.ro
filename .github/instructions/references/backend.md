@@ -142,7 +142,7 @@ Activities use bounded-context sources and add only approved semantic tags — n
 private const string ServiceLayerKey = "service.layer";
 private const string DbCosmosDbRequestChargeKey = "db.cosmosdb.request_charge";
 private const string InvoiceIdKey = "invoice.id";
-// ...
+// XML-doc example from the same file; live Foundation methods start the Activity but do not call SetLayerContext.
 using var activity = InvoicePackageTracing.StartActivity("ReadInvoice", ActivityKind.Internal);
 activity?
     .SetInvoiceContext(invoiceId, userId)
@@ -165,7 +165,7 @@ exception-telemetry resource; this section anchors the constants and helper file
 
 ```text
 invoices  container — partitioned by invoice UserIdentifier — Invoice CRUD/soft delete
-merchants container — partitioned by ParentCompanyId          — Merchant CRUD/soft delete
+merchants container — partitioned by ParentCompanyId          — Merchant create/read/replace
 ```
 
 Partition selection lives in the Broker, not in Foundation or above:

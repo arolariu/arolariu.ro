@@ -68,9 +68,10 @@ activity?.RecordSuccess();
 On an escaping failure, record the exception and set error status at the boundary that owns the failure. Do not mark a normal client
 disconnect as a server fault.
 
-The current shared `ActivityExtensions.RecordException` writes exception type, message, stack trace, and status description. Endpoint
-handlers use that helper. This is live telemetry-privacy debt: do not treat the recorder as redacted, and do not add new
-customer/provider-bearing exception messages without a separately tested redaction change.
+The current shared `ActivityExtensions.RecordException` writes exception type, message, stack trace, and status description. Every endpoint
+handler except the two analyze handlers uses that helper. Handlers declare their Activity inside `try`, so it has ended before `catch` runs
+and the exception lands on the ASP.NET Core request span. This is live telemetry-privacy debt: do not treat the recorder as redacted, and do
+not add new customer/provider-bearing exception messages without a separately tested redaction change.
 
 ## Endpoint Activities
 

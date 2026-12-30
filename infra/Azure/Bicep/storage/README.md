@@ -96,6 +96,7 @@ graph TB
     end
 
     WEB_MAIN --> SA
+    WEB_MAIN --> ACR
 
     WEB_API --> SA
     WEB_API --> SQL_SERVER
@@ -103,6 +104,7 @@ graph TB
     WEB_API --> ACR
 
     WEB_DEV --> SA
+    WEB_DEV --> ACR
 
     SA --> BLOB
     SA --> TABLE
@@ -262,7 +264,7 @@ orchestrator does not re-export.
 **Container Images:**
 
 - **Frontend applications**: React/Next.js production builds
-- **Backend APIs**: .NET Core application containers
+- **Backend APIs**: .NET 10 application containers
 - **Experimental service**: exp.arolariu.ro (Python/FastAPI) container
 
 CI pushes these images from `official-website-build.yml`, `official-api-trigger.yml` and `official-exp-trigger.yml` in `.github/workflows/`.
@@ -275,7 +277,7 @@ CI pushes these images from `official-website-build.yml`, `official-api-trigger.
 - **Secondary database**: General Purpose serverless `GP_S_Gen5_2` free offer (32 GB, auto-pause after 60 minutes)
 - **Authentication**: Azure AD integration
 - **TLS**: Minimum version 1.2
-- **Firewall**: No firewall rules are defined in Bicep (public network access enabled)
+- **Firewall**: Public network access is enabled, but Bicep defines no firewall rules; the server rejects connections until you add one
 
 ### **Azure Cosmos DB**
 
@@ -301,9 +303,10 @@ CI pushes these images from `official-website-build.yml`, `official-api-trigger.
 
 **SQL Database:**
 
-- **Authentication**: Azure AD (primary), SQL Auth (fallback)
+- **Authentication**: Azure AD (primary), SQL Auth (fallback). Set a new SQL administrator password after every deployment
 - **Authorization**: The manually run `../rbac/sql-rbac-uami.sql` adds the `backend` and `infra` database users to `db_datareader`,
-  `db_datawriter` and `db_ddladmin`; Bicep assigns only SQL DB Contributor (management) to the backend identity
+  `db_datawriter` and `db_ddladmin` (replace the user names first; see [`../rbac/README.md`](../rbac/README.md#sql-database-users)); Bicep
+  assigns only SQL DB Contributor (management) to the backend identity
 - **Network**: Public endpoint (no private endpoints, VNet rules or IP filters are configured)
 - **Always Encrypted**: Not configured
 
@@ -383,9 +386,9 @@ keys.
 | Storage Account    | Standard_LRS, Hot tier                             | €5-15                   |
 | Container Registry | Basic SKU                                          | €15-25                  |
 | SQL Database       | Standard 10 DTU primary, serverless free secondary | €20-40                  |
-| Cosmos DB          | Free tier (provisioned, 1000 RU/s cap)             | €10-30                  |
+| Cosmos DB          | Free tier (provisioned, 1000 RU/s cap)             | €0 (up to 25 GB)        |
 | **Data Transfer**  | Egress costs                                       | €2-10                   |
-| **Total**          |                                                    | **€52-120**             |
+| **Total**          |                                                    | **€42-90**              |
 
 \*Estimates based on moderate usage. Costs scale with data volume and operations.
 
@@ -395,7 +398,6 @@ keys.
 
 - **Lifecycle policies**: Automatically move old data to cool/archive tiers
 - **Reserved capacity**: Pre-purchase storage for predictable workloads
-- **Compression**: Enable compression for blob storage
 
 **SQL Database:**
 
@@ -471,7 +473,7 @@ public class StorageService
 
 **SQL Database:**
 
-- **Automated backups**: 7-day retention with point-in-time restore
+- **Automated backups**: 7-day retention with point-in-time restore (Azure default; Bicep sets no retention policy)
 - **Backup redundancy**: Local (no geo-restore)
 
 **Cosmos DB:**
@@ -599,8 +601,7 @@ ORDER BY avg_cpu_time DESC;
 az monitor metrics list \
   --resource "/subscriptions/<subscription-id>/resourceGroups/arolariu-rg/providers/Microsoft.Storage/storageAccounts/<prefix>sacc" \
   --metric "Transactions" \
-  --dimension "ResponseType" \
-  --start-time "2024-01-01T00:00:00Z"
+  --dimension "ResponseType"
 ```
 
 ## 📚 **References**
@@ -615,5 +616,5 @@ az monitor metrics list \
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

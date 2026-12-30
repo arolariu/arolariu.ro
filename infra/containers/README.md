@@ -91,6 +91,7 @@ npm run containers:run -- --engine rancher --target frontend
 
 ```bash
 npm run containers:build -- --engine podman --target backend
+# This run passes only INFRA=local, so the API looks for http://exp and stops at startup without it. Use selfhost for a working API.
 npm run containers:run -- --engine podman --target backend
 
 # CI owns tests; image recipes only restore/build/publish.
@@ -128,7 +129,7 @@ The frontend, backend, and CV Dockerfiles declare these arguments; `Dockerfile.e
 
 | Argument                            | Description                                                                  | Default   |
 | ----------------------------------- | ---------------------------------------------------------------------------- | --------- |
-| `NODE_VERSION`                      | Node.js major version                                                        | `24`      |
+| `NODE_VERSION`                      | Node.js major version (`Dockerfile.cv` declares it too)                      | `24`      |
 | `AZURE_TENANT_ID`                   | Azure AD tenant ID                                                           | -         |
 | `AZURE_SUBSCRIPTION_ID`             | Azure subscription ID                                                        | -         |
 | `AZURE_CLIENT_ID`                   | Azure managed identity client ID                                             | -         |
@@ -337,8 +338,8 @@ Ensure you're building from the repository root, not from a subdirectory.
 1. Check container logs: `containers:run` streams them in the foreground; for the selfhost exp, API, and website containers, use
    `npm run dev:selfhost:logs -- --engine rancher` or `npm run dev:selfhost:logs -- --engine podman`
 2. Verify the application started correctly
-3. Probe the image's endpoint manually: backend `curl http://localhost:5000/health`, frontend `curl http://localhost:3000/api/health/`, exp
-   `curl http://localhost:5002/api/health`, or CV `curl http://localhost:4173/`
+3. Probe the image's endpoint manually: selfhost backend `curl http://localhost:5000/health`, frontend
+   `curl http://localhost:3000/api/health/`, exp `curl http://localhost:5002/api/health`, or CV `curl http://localhost:4173/`
 
 ### Large Image Size
 
@@ -360,4 +361,3 @@ sudo chown -R 1001:1001 /path/to/volume
 - [Azure Bicep Infrastructure](../Azure/Bicep/)
 - [GitHub Actions Workflows](../../.github/workflows/)
 - [Site-specific Dockerfiles](../../sites/)
-- Use multi-stage builds to exclude build tools from production images

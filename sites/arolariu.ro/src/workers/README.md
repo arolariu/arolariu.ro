@@ -3,8 +3,7 @@
 This module is the shared substrate for off-main-thread work in `sites/arolariu.ro`. All workers in this codebase use the `createWorkerHost`
 factory from `@/workers`.
 
-> **Background:** Architectural decisions and rationale live in the team's design-spec workspace (gitignored locally). For an overview of
-> the contract this module exposes, read the rest of this README — it covers the public API, lifecycle, errors, and known limitations.
+The only consumer today is the developer playground (see [Playground](#playground)).
 
 ## Quick start
 
@@ -14,8 +13,8 @@ A new feature called `feature-X` that needs a Web Worker:
 src/app/domains/<feature-area>/_workers/
 ├── feature-x.api.ts            ← shared TypeScript types (no runtime code)
 ├── feature-x.implementation.ts ← the testable logic
-├── feature-x.worker.ts         ← 2-line entry; not unit-tested
-└── useFeatureXWorker.ts        ← thin React hook (one line, via createWorkerHook)
+├── feature-x.worker.ts         ← 3-line entry; not unit-tested
+└── useFeatureXWorker.ts        ← thin React hook (via createWorkerHook)
 ```
 
 ```typescript
@@ -55,14 +54,12 @@ const result = await api.doThing("hello");
 
 ## Rules
 
-1. **Construct workers only inside the `load` callback you pass to `createWorkerHost`.** No `new Worker(...)` outside `createWorkerHost`'s
-   call sites — the foundation owns lifecycle, error handling, and teardown for every worker. Anywhere else, hold a `WorkerHost<T>` and use
-   its proxy.
+1. **Construct workers only inside the `load` callback you pass to `createWorkerHost` or `createWorkerHook`.** No `new Worker(...)` anywhere
+   else — the foundation owns lifecycle, error handling, and teardown for every worker. Elsewhere, hold a `WorkerHost<T>` and use its proxy.
 
-2. **Worker entry files end in `.worker.ts`.** It's a bundler signal and a grep-able convention.
+2. **Worker entry files end in `.worker.ts`.** It's a grep-able convention; no build configuration depends on it.
 
-3. **`new URL(literal, import.meta.url)` must use a literal, not a variable.** Turbopack's static analysis can't follow variables; the
-   bundler emits a separate chunk per literal worker entry.
+3. **`new URL(literal, import.meta.url)` must use a literal, not a variable,** so the bundler can resolve the worker entry statically.
 
 4. **Don't unit-test through the worker.** Test the api implementation (`*.implementation.ts`) directly. The `*.worker.ts` entry is treated
    like a Next.js page file: trivial entry, not unit-tested.
@@ -77,16 +74,17 @@ const result = await api.doThing("hello");
 ## Lifecycle
 
 ```
-idle → starting → ready ⇄ (lazy reboot, invisible)
+idle → starting → ready ⇄ starting (lazy reboot after an idle teardown)
                   ↓
-                 dead → (call restart()) → ready
+                 dead → (call restart()) → starting → ready
                   ↓
                 disposed (terminal)
 ```
 
 After `state === "dead"`, you must call `host.restart()` to recover. Disposed hosts are unrecoverable; construct a new host.
 
-Default idle timeout: 5 minutes. Override with `idleTimeoutMs`.
+Default idle timeout: 5 minutes. Override with `idleTimeoutMs`. When it fires, the host tears the worker down but `state` stays `ready`; the
+next call boots a new worker, so subscribers see `starting` and `ready` again.
 
 ## Errors
 
@@ -100,17 +98,13 @@ Default idle timeout: 5 minutes. Override with `idleTimeoutMs`.
 ### Why we wrap handler errors in a `__workerError` envelope
 
 The worker side of the foundation deliberately throws a plain `{__workerError: true, name, message, stack}` object instead of re-throwing
-the original `Error`. This is **not** an oversight — it is the only way we can preserve the original error's identity across the
-structured-clone boundary that Comlink uses internally:
+the original `Error`. The envelope carries no extra data: Comlink's default `throwTransferHandler`
+([`comlink/src/comlink.ts`](https://github.com/GoogleChromeLabs/comlink)) already round-trips `name`, `message`, and `stack`, and anything
+else on the thrown `Error` (subclass identity, `cause`, additional fields) is dropped either way.
 
-- Comlink's default `throwTransferHandler` ([`comlink/src/comlink.ts`](https://github.com/GoogleChromeLabs/comlink)) only round-trips
-  `name`, `message`, and `stack`. Anything else on the thrown `Error` (custom subclass identity, `cause`, additional fields) is silently
-  dropped.
-- WHATWG HTML §2.7.3 (StructuredSerialize) further normalizes `Error.name` to one of the seven standard names (`Error`, `TypeError`, etc.)
-  on the receiving side. A custom `MyDomainError` becomes a generic `Error`.
-
-The host's proxy unwraps the envelope into a `WorkerError` whose `.cause` holds the original payload. **Don't "simplify" this back to a real
-Error throw** — you'll lose every field that isn't one of the three above.
+What the envelope adds is the marker. The host's proxy converts only values with `__workerError: true` into a `WorkerError`, whose `.cause`
+holds the envelope; every other rejection passes through unchanged. **Don't "simplify" this back to a real Error throw** — callers could no
+longer tell a handler failure from a transport failure.
 
 ## Per-call timeout
 
@@ -131,7 +125,7 @@ The timer starts **after** the boot handshake completes, so boot latency is not 
 budget that surfaces as `WorkerCrashError` when exceeded.
 
 > **NOTE:** The timeout rejects the consumer's promise but does **not** cancel the worker-side handler — Comlink has no cancellation
-> protocol. A hung handler keeps occupying the worker until the next `restart()`.
+> protocol. A hung handler keeps occupying the worker until `restart()`, `dispose()`, or the idle teardown.
 
 ## Capabilities
 
@@ -176,19 +170,20 @@ Three building blocks live in `@/workers/react`:
 - **`useWorkerEvent(host, listener)`** — subscribe to the worker's side-channel `WorkerEvent` stream. The listener identity is captured via
   a ref so the underlying subscription is not re-created on each render.
 
-The barrel imports `client-only`, so a Server Component that imports `@/workers` or `@/workers/react` fails the Next.js build with a clear
-message rather than at runtime.
+The `@/workers` barrel imports `client-only`, so a Server Component that imports it fails the Next.js build with a clear message rather than
+at runtime. `@/workers/react` carries `"use client"`: a Server Component that imports it receives client references, not a build error.
 
 ## Playground
 
-A live developer playground is available in development and on `SITE_ENV=DEV`/`STAGING` deployments:
+A live developer playground is available under a local `next dev`:
 
 ```
 https://localhost:3000/playground/workers/
 ```
 
-It exercises every state transition and is the canonical worked example. Other environments, including production, get a **404** (the route
-is gated). The playground worker chunk itself is still emitted by the bundler, but it's tiny and only reachable via the gated route.
+It exercises calls, aborts, timeouts, handler errors, crashes, and restarts, and is the canonical worked example. The route gate also admits
+`SITE_ENV=DEV`/`STAGING`, but deployments set `DEVELOPMENT` or `PRODUCTION`, so every deployed build returns a **404**. The playground
+worker chunk itself is still emitted by the bundler, but it's tiny and only loaded by the gated route.
 
 ## Known limitations
 
@@ -199,31 +194,32 @@ is gated). The playground worker chunk itself is still emitted by the bundler, b
   (synchronously if pre-aborted, asynchronously if mid-flight). The worker handler never receives the signal, so it runs to completion. To
   stop in-worker work, the worker must use its own internal cancellation mechanism (e.g., a worker-scope flag updated via a separate RPC).
 
-- **No worker-side OpenTelemetry SDK.** Workers emit structured events via `emitEvent`; the parent forwards them to the existing logger.
-  Full W3C trace propagation is on the roadmap.
+- **No worker-side OpenTelemetry SDK.** Workers emit structured events via `emitEvent`; the parent forwards them to `console.*`. W3C trace
+  propagation is not implemented.
 
 - **`Error.cause` does not survive the worker boundary.** The `__workerError` envelope round-trips `name`, `message`, and `stack` but does
-  not include `cause` (Comlink's transfer handler can't traverse it reliably). If your handler needs to communicate structured failure
-  context, return a `Result<T, E>`-style discriminated union from the API method instead of throwing.
+  not include `cause`. If your handler needs to communicate structured failure context, return a `Result<T, E>`-style discriminated union
+  from the API method instead of throwing.
 
 - **Comlink's `AsyncIterable` proxying is not officially documented.** Treat any cross-port iterable as accidental and prefer the dedicated
   `eventPort` for streaming worker → parent updates.
 
-- **`unhandledrejection` inside a worker is now bridged.** Rejections from forgotten `await`s in handlers surface in the parent's logger as
-  error-level `[worker:<name>] Unhandled rejection in worker` entries (reason in `attrs.reason`) via the side channel.
+- **`unhandledrejection` inside a worker is bridged.** Rejections from forgotten `await`s in handlers reach the parent over the side channel
+  as error-level `[worker:<name>] Unhandled rejection in worker` console entries (reason in `attrs.reason`). The host stays alive.
 
-- **`messageerror` is now treated as a crash.** A non-cloneable value crossing the boundary in either direction transitions the host to
-  `dead` and rejects in-flight calls with `WorkerMessageError`.
+- **`messageerror` on the `Worker` is treated as a crash.** The host goes `dead` and rejects in-flight calls with `WorkerMessageError`. RPC
+  traffic uses its own `MessagePort`, which has no `messageerror` listener, so non-cloneable values do not take this path: a non-cloneable
+  argument rejects the call with a `DataCloneError`, and a non-cloneable return value rejects it with Comlink's
+  `TypeError: Unserializable return value`.
 
 ## Testing
 
 Foundation unit tests use an in-memory `MockWorker` that runs the worker runtime synchronously inside the test process. **MockWorker has
 known fidelity gaps** vs. a real `Worker`:
 
-- **Realm isolation:** closures share the host realm; non-cloneable values pass through silently rather than throwing the way
-  structured-clone would.
-- **`messageerror` event:** never fired by MockWorker; tests must dispatch manually if needed.
-- **Boot latency:** synchronous; real workers have ~1–10ms startup.
+- **Realm isolation:** handlers run in the host realm, so host globals such as `window` are visible to them.
+- **`messageerror` event:** fires only when a test calls `simulateMessageError()`.
+- **Boot latency:** synchronous, unlike a real worker.
 - **Parallel `terminate()`:** synchronous; real `terminate()` is an async task per WHATWG HTML §10.2.4.
 - **Off-thread execution:** runs on the main thread, so racy worker code may pass MockWorker tests and fail in production.
 

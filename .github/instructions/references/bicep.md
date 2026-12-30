@@ -74,12 +74,12 @@ managedIdentityFrontendClientId: identitiesDeployment.outputs.managedIdentitiesL
 managedIdentityInfrastructurePrincipalId: identitiesDeployment.outputs.managedIdentitiesList[2].principalId
 ```
 
-The convention is documented only in `facade.bicep`'s header comment (`[0] = Frontend`, `[1] = Backend`, `[2] = Infrastructure`),
-`identity/deploymentFile.bicep`'s header, and `identity/userAssignedIdentity.bicep`'s `identities` array literal — nothing enforces the
-ordering at compile time. Anti-pattern: reordering, inserting, or removing an entry in that `identities` array without updating every index
-consumer (`managedIdentitiesList[N]` across `facade.bicep` and `userAssignedManagedIdentities[2]` in `identity/deploymentFile.bicep`)
-silently rebinds RBAC, app settings, and federated credentials to the wrong identity. Treat any change to that array as touching every
-module that indexes into it, not just `identity/`.
+The convention is only documented, in `facade.bicep`'s header comment (`[0] = Frontend`, `[1] = Backend`, `[2] = Infrastructure`),
+`identity/deploymentFile.bicep`'s header, `identity/README.md`, and `identity/userAssignedIdentity.bicep`'s `identities` array literal —
+nothing enforces the ordering at compile time. Anti-pattern: reordering, inserting, or removing an entry in that `identities` array without
+updating every index consumer (`managedIdentitiesList[N]` across `facade.bicep` and `userAssignedManagedIdentities[2]` in
+`identity/deploymentFile.bicep`) silently rebinds RBAC, app settings, and federated credentials to the wrong identity. Treat any change to
+that array as touching every module that indexes into it, not just `identity/`.
 
 ## User-defined types and naming
 
@@ -195,6 +195,10 @@ reference and section comments grouping the exports:
 var storageBlobDataOwner = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
 ```
 
+**Live drift:** three constant names do not match the role their GUID identifies. `cosmosDbDataOperator` is Cosmos DB Operator and
+`appConfigurationDataOwner` is App Configuration Contributor (both management only, no data access), and `azureAiUser` matches no built-in
+role. Check the GUID, not the name; `rbac/README.md` lists the details.
+
 OIDC federation replaces stored Azure credentials for GitHub Actions jobs that invoke `azure/login`. Only the infrastructure identity
 receives the current federated credentials, for the `development` and `production` GitHub Environments, matched by exact subject strings:
 
@@ -270,7 +274,8 @@ param sqlServerAdministratorPassword string
 
 `bicepconfig.json`'s `secure-parameter-default`, `secure-secrets-in-params`, `outputs-should-not-contain-secrets`, and
 `use-secure-value-for-secure-inputs` analyzer rules are all set to `error` — a secret flowing through a non-`@secure()` parameter or into an
-`output` is a build-time lint failure, not a review nit.
+`output` is a build-time lint failure, not a review nit. The analyzers do not catch a literal passed to a `@secure()` parameter, so check
+module calls for that by hand and pass secrets from Key Vault or a deployment parameter instead.
 
 App Configuration disables local (key-based) authentication entirely:
 
@@ -281,10 +286,10 @@ properties: {
 }
 ```
 
-Database-level (as opposed to control-plane RBAC) grants for the SQL Server's Azure AD administrators live in a companion SQL script, not
-Bicep: `rbac/sql-rbac-uami.sql`. A SQL Server RBAC change is therefore potentially a two-file change — the resource-scoped
-`Microsoft.Authorization/roleAssignments` in `rbac/sql-server-rbac.bicep` for control-plane access, and the `.sql` script for
-`CREATE USER ... FROM EXTERNAL PROVIDER` database-level grants.
+Database-level (as opposed to control-plane RBAC) grants for the backend and infrastructure identities live in a companion SQL script, not
+Bicep: `rbac/sql-rbac-uami.sql`, which the server's Azure AD administrator runs manually. A SQL Server RBAC change is therefore potentially
+a two-file change — the resource-scoped `Microsoft.Authorization/roleAssignments` in `rbac/sql-server-rbac.bicep` for control-plane access,
+and the `.sql` script for `CREATE USER ... FROM EXTERNAL PROVIDER` database-level grants.
 
 ## Networking
 
@@ -370,7 +375,7 @@ Anti-pattern: assuming an existing App Service, Storage Account, Cosmos DB accou
 Analytics workspace because the README shows the pattern, or copying the README snippet verbatim without checking the current API version
 and without treating "add a `diagnosticSettings` resource" as the genuinely new resource it is (new resource → cost/monitoring-data decision
 → confirm first). The live integration today is limited to Application Insights (`APPLICATIONINSIGHTS_CONNECTION_STRING` app settings on the
-App Services) and the App Services' own telemetry pipeline, not resource-level diagnostic settings.
+main, API and exp App Services) and the App Services' own telemetry pipeline, not resource-level diagnostic settings.
 
 ## API versions
 

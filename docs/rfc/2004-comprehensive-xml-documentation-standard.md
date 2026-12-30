@@ -24,7 +24,8 @@ exists, **how** it should be used, **when** it applies, and **what** trade-offs 
 ## Documentation Accuracy Note
 
 If any example in this RFC diverges from the live implementation, source code in this repository is the source of truth and this RFC must be
-updated.
+updated. Examples labelled "Real Example", "File", or "excerpt" are abridged: attributes, members, and method bodies are omitted, and text
+is re-wrapped. Treat the remaining comment examples as illustrative, not as evidence of live behavior.
 
 ---
 
@@ -435,7 +436,7 @@ Link to related types, methods, properties, and members.
 /// </para>
 /// <para>
 /// <b>Sentinel Defaults:</b> <see cref="Guid.Empty"/> for <c>UserIdentifier</c> and <c>MerchantReference</c>,
-/// and <see langword="null"/> for <c>Classification</c> indicate an unenriched or unlinked state.
+/// and <see langword="null"/> for <c>Category</c> indicate an unenriched or unlinked state.
 /// </para>
 /// </remarks>
 ```
@@ -580,7 +581,7 @@ public class MyClass { }
 ```csharp
 /// <summary>
 /// Represents the main entry point for the arolariu.ro backend API.
-/// This class configures and bootstraps a .NET 10.0 LTS modular monolith web application.
+/// This class configures and bootstraps a .NET modular monolith web application.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -941,7 +942,7 @@ Explain why certain decisions were made:
 ```csharp
 /// <summary>
 /// Represents the main entry point for the arolariu.ro backend API.
-/// This class configures and bootstraps a .NET 10.0 LTS modular monolith web application
+/// This class configures and bootstraps a .NET modular monolith web application
 /// that provides invoice management and authentication services.
 /// </summary>
 /// <remarks>
@@ -1154,10 +1155,9 @@ Do not hand-edit generated Markdown or introduce a parallel DocFX configuration.
 
 **How it Works**:
 
-- `<summary>` becomes operation description
+- `<summary>` becomes the operation summary, and `<remarks>` becomes its description
 - `<param>` becomes parameter description
-- `<returns>` becomes response description
-- `<remarks>` can be included in extended info
+- `<returns>` is not used; response descriptions come from the `[SwaggerResponse]` attributes on the Invoices handler declarations
 
 The live Swashbuckle configuration is centralized in `SwaggerConfigurationService.GetSwaggerGenOptions` and includes the XML files for
 Common, Core, Core.Auth, and Invoices:
@@ -1200,7 +1200,7 @@ CS1591 is not suppressed. Missing required public XML documentation fails the bu
 ❌ **Skip**:
 
 - Private implementation details (unless complex algorithms)
-- Trivial getters/setters without logic
+- Trivial non-public getters/setters without logic (public ones still need documentation because of CS1591)
 - Auto-generated code
 
 ### 2. Clarity
@@ -1498,4 +1498,4 @@ into a **living technical manual** that teaches while it functions.
 
 ---
 
-**Document Version**: 1.1.0 **Last Updated**: 2026-11-17 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))
+**Document Version**: 1.1.0 **Last Updated**: 2026-12-30 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))

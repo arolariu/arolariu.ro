@@ -48,8 +48,8 @@ are outside that count. During extraction:
   style. Do not convert a validating constructor to a primary constructor merely to shorten it.
 - Update interface, constructor, registration, lifetime, consumer, and architecture expectation as one coherent unit only when that graph
   change is the approved refactor.
-- Preserve scoped lifetimes for ordinary Brokers/services. The live taxonomy Broker singleton has an immutable-startup-state rationale and
-  is not a default for extracted services.
+- Preserve scoped lifetimes for Brokers and services. Only long-lived SDK clients (`CosmosClient`, `AzureOpenAIClient`) are shared as
+  singletons; that is not a default for extracted services.
 - Preserve `AnalysisWorker`'s singleton-hosted/fresh-async-scope-per-poll model and its Management-only resolution.
 
 `InvoiceStandardLayeringArchitectureTests` pins all concrete constructor dependencies. `InvoiceUnifiedLayeringArchitectureTests` adds

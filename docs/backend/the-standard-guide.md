@@ -87,7 +87,7 @@ Endpoints own:
 
 - route/query/body binding;
 - claims and caller-access decisions already established at the adapter;
-- DTO-to-domain and domain-to-response mapping;
+- DTO-to-domain and domain-to-response mapping, except the product-update and analysis request DTOs, which Processing maps;
 - typed HTTP results and safe `ProblemDetails`;
 - read versus write cancellation classification;
 - endpoint Activity context and privacy.

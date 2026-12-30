@@ -27,7 +27,8 @@ Page copy comes from the live nested `metadata` message tree. Do not use `__meta
 
 ## Dynamic routes
 
-Current App Router route inputs are promise-backed:
+Current App Router route inputs are promise-backed. No current route reads them in `generateMetadata`; when one needs a parameter, use this
+shape:
 
 ```tsx
 export async function generateMetadata(props: Readonly<PageProps<"/domains/invoices/view-invoice/[id]">>): Promise<Metadata> {
@@ -75,7 +76,8 @@ export const metadata: Metadata = {
 };
 ```
 
-Most user-facing routes use localized `generateMetadata`.
+Most user-facing routes use localized `generateMetadata`. The home page is an exception: it exports no metadata and inherits the English
+base object from the root layout.
 
 ## Open Graph and Twitter
 

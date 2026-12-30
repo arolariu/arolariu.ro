@@ -24,7 +24,7 @@ arolariu.ro platform.
 | ---------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | User Assigned Managed Identity     | `{prefix}-uami-frontend`                                                            | Frontend applications access                                |
 | User Assigned Managed Identity     | `{prefix}-uami-backend`                                                             | Backend services access                                     |
-| User Assigned Managed Identity     | `{prefix}-uami-infrastructure`                                                      | CI/CD and infrastructure operations access                  |
+| User Assigned Managed Identity     | `{prefix}-uami-infrastructure`                                                      | GitHub Actions image pushes and App Service deployments     |
 | Federated Identity Credential (×2) | `FederatedGithubCredentialForDevelopment`, `FederatedGithubCredentialForProduction` | GitHub Actions OIDC (development / production environments) |
 | Security Group                     | `arolariu-JIT-Users`                                                                | JIT user access (manual)                                    |
 | Security Group                     | `arolariu-JIT-Apps`                                                                 | Managed identities group (manual)                           |
@@ -210,7 +210,7 @@ and wired in the RBAC section of [`../facade.bicep`](../facade.bicep). The lists
 
 ### **Infrastructure Identity (`{prefix}-uami-infrastructure`)**
 
-**Purpose:** CI/CD access for GitHub Actions (through the federated credentials) and infrastructure operations
+**Purpose:** CI/CD access for GitHub Actions (through the federated credentials)
 
 **Role Assignments:**
 
@@ -224,8 +224,7 @@ and wired in the RBAC section of [`../facade.bicep`](../facade.bicep). The lists
 
 **Used By:**
 
-- GitHub Actions CI/CD pipeline
-- Administrative operations
+- GitHub Actions jobs that run `azure/login` (website build and release, API and exp workflows)
 
 All three identities are allowed callers of `exp.arolariu.ro` (Easy Auth `allowedPrincipals` in `../sites/exp-arolariu-ro.bicep`). Database
 users for the managed identities are created by manually running `../rbac/sql-rbac-uami.sql`; no Bicep module runs it.
@@ -247,15 +246,16 @@ single template (`federatedCredentials.bicep`).
 
 **Benefits:**
 
-- No secrets in GitHub: No need to store Azure credentials
+- No stored Azure credentials for these jobs; the Static Web Apps deployments (docs, cv, status) use token secrets instead
 - Automatic token exchange: OIDC tokens exchanged for Azure tokens
 - Enhanced security: Tokens are short-lived and scoped
-- Audit trail: All access is logged and traceable
+- Audit trail: Control-plane operations appear in the Azure Activity Log
 
 **Usage in GitHub Actions:**
 
 ```yaml
 # Example step (no repository workflow deploys this Bicep; Azure login is used in e.g. .github/workflows/official-api-trigger.yml)
+# The job needs `id-token: write` and an `environment` that matches a credential subject; live workflows pin the action to a commit SHA
 - name: Azure Login
   uses: azure/login@v3
   with:
@@ -268,7 +268,7 @@ single template (`federatedCredentials.bicep`).
 
 ### **arolariu-JIT-Users**
 
-**Purpose:** Provides just-in-time (JIT) access for human users who require temporary or emergency access to production resources.
+**Purpose:** Intended for just-in-time (JIT) access for human users who require temporary or emergency access to production resources.
 
 **Configuration:**
 
@@ -299,7 +299,8 @@ assignments.
 - Centralized access control for managed identities
 - Simplified RBAC management and auditing
 
-> **Note:** Membership in both groups is managed manually. No automatic assignment is performed by the module.
+> **Note:** Membership in both groups is managed manually. No automatic assignment is performed by the module. Bicep assigns no role to
+> either group and configures no Privileged Identity Management policy, so membership grants no access on its own.
 
 ## 💰 **Cost Considerations**
 
@@ -320,10 +321,9 @@ assignments.
 
 ### **Zero-Trust Principles**
 
-- **Least privilege access**: Each identity has minimal required permissions
+- **Scoped access**: Every role assignment is scoped to a single resource
 - **Identity verification**: All access requires valid Azure AD authentication
-- **Continuous monitoring**: All operations are logged and auditable
-- **Conditional access**: Can be enhanced with conditional access policies
+- **Monitoring**: Control-plane operations appear in the Azure Activity Log; no diagnostic settings are deployed for data access
 
 ### **RBAC Implementation**
 
@@ -345,10 +345,9 @@ resource backendSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01'
 
 ### **Audit & Compliance**
 
-- **Activity logs**: All identity operations logged to Azure Activity Log
+- **Activity logs**: Changes to the identities and role assignments are recorded in the Azure Activity Log
 - **Sign-in logs**: Authentication events tracked in Azure AD
-- **Resource access**: All resource access logged at target resources
-- **Compliance ready**: Supports SOC, ISO, and other compliance frameworks
+- **Resource access**: Not logged; no diagnostic settings are deployed
 
 ## 🛠️ **Maintenance**
 
@@ -368,8 +367,9 @@ resource backendSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01'
 
 **Deletion:**
 
-- Identities deleted with resource group
-- Automatic cleanup of dependent permissions
+- Identities, and the role assignments on the deployed resources, are deleted with the resource group
+- Deleting only an identity leaves its role assignments behind; remove them manually
+- The two security groups are Entra ID objects and are not deleted with the resource group
 
 ### **Monitoring & Alerting**
 
@@ -378,7 +378,7 @@ resource backendSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01'
 az monitor activity-log list \
   --resource-group "arolariu-rg" \
   --caller "frontend-identity-object-id" \
-  --start-time "2024-01-01T00:00:00Z"
+  --offset 7d
 
 # Check identity permissions
 az role assignment list \
@@ -423,7 +423,7 @@ graph LR
 | **Missing Graph permissions**    | Security group creation fails             | Ensure deployment identity has Graph permissions  |
 | **Group membership not updated** | Expected members missing from a JIT group | Add/remove members manually in Azure AD           |
 | **Identity not found**           | Resource access denied                    | Check identity exists and has proper RBAC         |
-| **Principal ID not available**   | Role assignment fails                     | Wait for identity propagation (up to 5 minutes)   |
+| **Principal ID not available**   | Role assignment fails                     | Retry after the identity has propagated           |
 
 ### **Validation Commands**
 
@@ -475,5 +475,5 @@ az keyvault secret list \
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

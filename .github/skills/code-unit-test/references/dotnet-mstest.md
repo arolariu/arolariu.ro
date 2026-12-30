@@ -46,6 +46,7 @@ Read the exact method's live `*.Exceptions.cs` before choosing inner-depth asser
 | Current path                                           | Expected identity behavior                                                                                                  |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | Invoice Storage Foundation                             | The Foundation outer directly retains the injected Broker exception as `InnerException`.                                    |
+| Orchestration `Classify`                               | The Orchestration outer retains the Foundation exception's inner cause, not the injected Foundation outer.                  |
 | Processing `Classify` for ordinary Orchestration calls | The Processing outer generally retains the Orchestration exception's inner cause, not the injected Orchestration outer.     |
 | Processing `ClassifyAnalysis`                          | Analysis paths can retain the injected Orchestration outer, with its cause one level deeper.                                |
 | Management `Classify`                                  | Marker scanning chooses the Management category but the Management outer retains the injected Processing exception.         |
@@ -55,9 +56,10 @@ Keep separate variables such as `injectedDependencyException` and `expectedRetai
 live classifier promises. `Assert.IsExactInstanceOfType` proves type but not object identity; use it only when identity is not contractual.
 Also assert that an unwrapped wrapper is _not_ the retained inner object when that distinction is the regression risk.
 
-Cancellation is a separate branch. Current TryCatch partials catch `OperationCanceledException` before `Exception` and rethrow it unchanged.
-Assert the exact live subtype when relevant: the retry-delay test currently observes `TaskCanceledException`, while service boundaries
-generally promise uncategorized cancellation rather than a domain failure.
+Cancellation is a separate branch. Current TryCatch partials catch `OperationCanceledException` before `Exception` and rethrow it unchanged,
+except that `AnalysisFoundationService` reports a cancellation its caller did not request as a dependency `TimeoutException`. Assert the
+exact live subtype when relevant: the retry-delay test currently observes `TaskCanceledException`, while service boundaries generally
+promise uncategorized cancellation rather than a domain failure.
 
 ## Async and cancellation assertions
 
@@ -120,7 +122,7 @@ contracts are actually affected. Do not update an architecture expectation merel
   and write-scope protocol distinctions.
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceStandardLayeringArchitectureTests.cs` and
   `InvoiceUnifiedLayeringArchitectureTests.cs` — architecture contracts.
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Builders/ClassificationTestData.cs` and `Builders/InvoiceBuilder.cs` —
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Helpers/InvoiceScanTestData.cs` and `Builders/InvoiceBuilder.cs` —
   deterministic invariant builder versus random-data caveat.
 
 The governing intent is in RFC 2001's testing strategy, RFC 2002's observability/testing sections, and RFC 2003's testing and

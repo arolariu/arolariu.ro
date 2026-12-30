@@ -26,20 +26,20 @@ The Copilot customization assets are [`copilot-instructions.md`](copilot-instruc
 
 ## Workflows
 
-| Workflow                                                                       | Triggers                                                                              | Purpose                                                                                      |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| [`official-website-build.yml`](workflows/official-website-build.yml)           | Push to `preview` touching `sites/arolariu.ro/**`; manual dispatch                    | Test the website, then build and push its container image                                    |
-| [`official-website-release.yml`](workflows/official-website-release.yml)       | Completed `official-website-build` run on `preview`; manual dispatch                  | Deploy the website container to Azure App Service                                            |
-| [`official-api-trigger.yml`](workflows/official-api-trigger.yml)               | Push to `main` touching `sites/api.arolariu.ro/**`; manual dispatch                   | Test, containerize, and deploy the .NET API to Azure App Service                             |
-| [`official-exp-trigger.yml`](workflows/official-exp-trigger.yml)               | Push to `main` touching `sites/exp.arolariu.ro/**`; manual dispatch                   | Test (pytest), containerize, and deploy the FastAPI service to Azure App Service             |
-| [`official-cv-trigger.yml`](workflows/official-cv-trigger.yml)                 | Push to `main` touching `sites/cv.arolariu.ro/**`; manual dispatch                    | Test and package CV; deploy only in Azure mode                                               |
-| [`official-status-trigger.yml`](workflows/official-status-trigger.yml)         | Push to `main` touching `sites/status.arolariu.ro/**`; manual dispatch                | Test and package status; deploy only in Azure mode                                           |
-| [`official-docs-trigger.yml`](workflows/official-docs-trigger.yml)             | Push to `main` unless every changed file matches `.github/*`; manual dispatch         | Generate and deploy the documentation site to Azure Static Web Apps                          |
-| [`official-components-publish.yml`](workflows/official-components-publish.yml) | Push of a `components-v*` tag; manual dispatch (dry run, npm dist-tag)                | Validate and publish `@arolariu/components` to npm with Trusted Publishing and provenance    |
-| [`official-hygiene-check-v2.yml`](workflows/official-hygiene-check-v2.yml)     | Pull request opened, synchronized, or reopened; manual dispatch (`affected` / `full`) | "Code Hygiene Check (v3)": planned format, lint, TypeScript/.NET/Python test, and stats jobs |
-| [`official-e2e-action.yml`](workflows/official-e2e-action.yml)                 | Daily schedule (`17 6 * * *`, UTC); manual dispatch                                   | Newman live tests for the frontend, backend, and CV; opens an issue when they fail           |
-| [`official-status-probe.yml`](workflows/official-status-probe.yml)             | Schedule every 30 minutes (`9,39 * * * *`); manual dispatch                           | Probe service health endpoints and commit aggregates to the `status-data` branch             |
-| [`copilot-setup-steps.yml`](workflows/copilot-setup-steps.yml)                 | Manual dispatch; push changing this workflow file                                     | Prepare the Copilot coding agent environment                                                 |
+| Workflow                                                                       | Triggers                                                                              | Purpose                                                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| [`official-website-build.yml`](workflows/official-website-build.yml)           | Push to `preview` touching `sites/arolariu.ro/**`; manual dispatch                    | Test the website, then build and push its container image                                                                  |
+| [`official-website-release.yml`](workflows/official-website-release.yml)       | Completed `official-website-build` run on `preview`; manual dispatch                  | Deploy the website container to Azure App Service                                                                          |
+| [`official-api-trigger.yml`](workflows/official-api-trigger.yml)               | Push to `main` touching `sites/api.arolariu.ro/**`; manual dispatch                   | Test and containerize the .NET API; deploy to Azure App Service only in Azure mode                                         |
+| [`official-exp-trigger.yml`](workflows/official-exp-trigger.yml)               | Push to `main` touching `sites/exp.arolariu.ro/**`; manual dispatch                   | Lint, scan, test, and containerize the FastAPI service; deploy to Azure App Service only in Azure mode                     |
+| [`official-cv-trigger.yml`](workflows/official-cv-trigger.yml)                 | Push to `main` touching `sites/cv.arolariu.ro/**`; manual dispatch                    | Test and package CV; deploy only in Azure mode                                                                             |
+| [`official-status-trigger.yml`](workflows/official-status-trigger.yml)         | Push to `main` touching `sites/status.arolariu.ro/**`; manual dispatch                | Test and package status; deploy only in Azure mode                                                                         |
+| [`official-docs-trigger.yml`](workflows/official-docs-trigger.yml)             | Push to `main` unless every changed file matches `.github/*`; manual dispatch         | Generate and deploy the documentation site to Azure Static Web Apps                                                        |
+| [`official-components-publish.yml`](workflows/official-components-publish.yml) | Push of a `components-v*` tag; manual dispatch (dry run, npm dist-tag)                | Validate and publish `@arolariu/components` to npm with Trusted Publishing and provenance                                  |
+| [`official-hygiene-check-v2.yml`](workflows/official-hygiene-check-v2.yml)     | Pull request opened, synchronized, or reopened; manual dispatch (`affected` / `full`) | "Code Hygiene Check (v3)": planned format, lint, TypeScript/.NET/Python test, and stats jobs                               |
+| [`official-e2e-action.yml`](workflows/official-e2e-action.yml)                 | Daily schedule (`17 6 * * *`, UTC); manual dispatch                                   | Newman live tests for the frontend, backend, and CV; a failure opens an issue unless one for that UTC date is already open |
+| [`official-status-probe.yml`](workflows/official-status-probe.yml)             | Schedule every 30 minutes (`9,39 * * * *`); manual dispatch                           | Probe service health endpoints and commit aggregates to the `status-data` branch                                           |
+| [`copilot-setup-steps.yml`](workflows/copilot-setup-steps.yml)                 | Manual dispatch; push changing this workflow file                                     | Prepare the Copilot coding agent environment                                                                               |
 
 The [workflow guide](docs/WORKFLOW_GUIDE.md) covers choosing, triggering, and debugging these workflows. The workflow files own the exact
 inputs, conditions, and job graphs.
@@ -51,21 +51,22 @@ inputs, conditions, and job graphs.
 | [`setup-workspace`](actions/setup-workspace/readme.md) | The workflow entry point. Provisions selected toolchains and optionally installs dependencies and browsers, generates files, and builds components. |
 | [`setup-runtime`](actions/setup-runtime/readme.md)     | Internal to `setup-workspace`; provisions the toolchains and configures their download caches.                                                      |
 
-Both are local actions (`uses: ./.github/actions/<name>`) and neither checks out the repository, so a job runs `actions/checkout` first.
-Each action's readme owns its inputs, outputs, and usage examples.
+Both are local actions (`uses: ./.github/actions/<name>`) and neither checks out the repository, so a job runs `actions/checkout` first. The
+`setup-workspace` readme owns the inputs, outputs, and usage examples; the `setup-runtime` readme covers the download caches.
 
 ## Workflow Scripts
 
 [`scripts/`](scripts/) is an isolated ES-module npm package. Node.js runs its TypeScript directly through type stripping, without a build
-step. Workflows enter it at these points:
+step. `resolve-deploy-revision.sh` is a Bash script that needs no install. Workflows enter the directory at these points:
 
-| Entry point                                                                                | Caller                                                  | Invocation                                                                                          |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| [`src/runUnitTestAction.ts`](scripts/src/runUnitTestAction.ts)                             | `official-website-build.yml`, `test` job                | `actions/github-script` imports the module and awaits its parameterless default export              |
-| [`src/runLiveTestAction.ts`](scripts/src/runLiveTestAction.ts)                             | `official-e2e-action.yml`, `raise-issue-on-failure` job | `actions/github-script` imports the module and awaits its parameterless default export              |
-| [`src/hygiene/pipeline/preparePlan.ts`](scripts/src/hygiene/pipeline/preparePlan.ts)       | `official-hygiene-check-v2.yml`, `detect` job           | `node --experimental-strip-types src/hygiene/pipeline/preparePlan.ts --scope <scope>`               |
-| [`src/hygiene/pipeline/runProvider.ts`](scripts/src/hygiene/pipeline/runProvider.ts)       | `official-hygiene-check-v2.yml`, `providers` matrix job | `node --experimental-strip-types src/hygiene/pipeline/runProvider.ts <provider> --plan <plan.json>` |
-| [`src/hygiene/pipeline/runProjections.ts`](scripts/src/hygiene/pipeline/runProjections.ts) | `official-hygiene-check-v2.yml`, `gate` job             | `node --experimental-strip-types src/hygiene/pipeline/runProjections.ts --plan <plan.json>`         |
+| Entry point                                                                                | Caller                                                                          | Invocation                                                                                                                         |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [`src/runUnitTestAction.ts`](scripts/src/runUnitTestAction.ts)                             | `official-website-build.yml`, `test` job                                        | `actions/github-script` imports the module and awaits its parameterless default export                                             |
+| [`src/runLiveTestAction.ts`](scripts/src/runLiveTestAction.ts)                             | `official-e2e-action.yml`, `raise-issue-on-failure` job                         | `actions/github-script` imports the module and awaits its parameterless default export                                             |
+| [`src/hygiene/pipeline/preparePlan.ts`](scripts/src/hygiene/pipeline/preparePlan.ts)       | `official-hygiene-check-v2.yml`, `detect` job                                   | `node --experimental-strip-types src/hygiene/pipeline/preparePlan.ts --scope <scope>`                                              |
+| [`src/hygiene/pipeline/runProvider.ts`](scripts/src/hygiene/pipeline/runProvider.ts)       | `official-hygiene-check-v2.yml`, `providers` matrix job                         | `node --experimental-strip-types src/hygiene/pipeline/runProvider.ts <provider> --plan <plan.json>`                                |
+| [`src/hygiene/pipeline/runProjections.ts`](scripts/src/hygiene/pipeline/runProjections.ts) | `official-hygiene-check-v2.yml`, `gate` job                                     | `node --experimental-strip-types src/hygiene/pipeline/runProjections.ts --plan <plan.json>`                                        |
+| [`resolve-deploy-revision.sh`](scripts/resolve-deploy-revision.sh)                         | API, EXP, CV, and status trigger workflows: `revision` job and source checkouts | `bash .github/scripts/resolve-deploy-revision.sh <required setup inputs>` validates `commit_sha`; `--checkout` also switches to it |
 
 The hygiene commands run from `.github/scripts`. The [scripts README](scripts/README.md) owns the rest:
 
@@ -88,13 +89,14 @@ npm --prefix .github/scripts run test:coverage
 
 ## Security
 
-- Every workflow declares explicit `permissions:`, at the top level or (in `copilot-setup-steps.yml`) on its only job. Jobs that need more,
-  such as the E2E failure-issue job, raise permissions at job level.
+- Every workflow declares explicit `permissions:`, at the top level or (in `copilot-setup-steps.yml`) on its only job. The API and EXP
+  build/deploy jobs and the E2E failure-issue job raise permissions at job level. The website, hygiene, components-publish, and status-probe
+  workflows still grant their write scopes to every job.
 - `azure/login` steps authenticate with OIDC federated credentials (`id-token: write`). Static Web Apps deployments use per-site deployment
   tokens, and npm publishing uses Trusted Publishing with provenance.
-- Credentials come from the `secrets` context.
+- Credentials come from the `secrets` context, except that the status probe pushes with the token `actions/checkout` persists.
 - External action pins follow the [workflow instructions](instructions/workflows.instructions.md#rules). The `github-actions` entry in
-  [`dependabot.yml`](dependabot.yml) proposes updates.
+  [`dependabot.yml`](dependabot.yml) proposes updates for the workflow files only; update the pins inside [`actions/`](actions/) by hand.
 - Code scanning is described in the [CodeQL README](codeql/README.md).
 
 ## Maintaining This Guide

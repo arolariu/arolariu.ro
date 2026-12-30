@@ -4,8 +4,9 @@ This module deploys an Azure AI Foundry (AIServices) account and its default pro
 
 ## 📋 Overview
 
-- Deploys an Azure AI Foundry account (Cognitive Services, kind AIServices, S0 SKU, system-assigned identity; serves OpenAI models)
+- Deploys an Azure AI Foundry account (Cognitive Services, kind AIServices, S0 SKU, system-assigned identity)
 - Deploys the default AI Foundry project `arolariu-ro`
+- Deploys no models: the API calls a deployment named `model-router`, which must be created manually
 - Configures custom subdomain, public network access, and tags
 - RBAC assignments are centralized in `rbac/ai-rbac.bicep`
 
@@ -59,9 +60,11 @@ graph TB
 
 > **Note**: RBAC assignments are centralized in the `rbac/` module for better maintainability.
 
-- The backend managed identity is granted **Cognitive Services User** (Document Intelligence) on the AI Foundry account via
-  `rbac/ai-rbac.bicep`. The module also assigns the `azureAiUser` constant for inference (including OpenAI model-router), but its ID matches
-  no built-in role (see [`../rbac/README.md`](../rbac/README.md#role-ids-that-differ-from-their-constant-names))
+- The backend managed identity is granted **Cognitive Services User** (all data actions, including Document Intelligence and OpenAI) on the
+  AI Foundry account via `rbac/ai-rbac.bicep`. The module also assigns the `azureAiUser` constant for inference, but its ID matches no
+  built-in role (see [`../rbac/README.md`](../rbac/README.md#role-ids-that-differ-from-their-constant-names))
+- The API does not use these role assignments: it authenticates to Document Intelligence and OpenAI with the account key in the
+  `Endpoints:AI:OCR:Key` configuration value
 - No inline RBAC assignments in this module
 - See: [rbac/README.md](../rbac/README.md) for complete RBAC documentation
 
@@ -87,11 +90,11 @@ module aiDeployment 'ai/deploymentFile.bicep' = {
 
 ## 🚨 Troubleshooting
 
-| Issue                | Solution                                                                                        |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| Access denied        | Check RBAC in `rbac/ai-rbac.bicep`                                                              |
-| Quota exceeded       | Request quota increase in Azure portal                                                          |
-| Region not available | AI Foundry is fixed to `swedencentral` via the `aiFoundryLocation` default in `aiFoundry.bicep` |
+| Issue                | Solution                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| Access denied        | Check the `Endpoints:AI:OCR:Key` value the API uses; for Entra ID callers, check `rbac/ai-rbac.bicep` |
+| Quota exceeded       | Request quota increase in Azure portal                                                                |
+| Region not available | AI Foundry is fixed to `swedencentral` via the `aiFoundryLocation` default in `aiFoundry.bicep`       |
 
 ## 📚 References
 
@@ -102,5 +105,5 @@ module aiDeployment 'ai/deploymentFile.bicep' = {
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

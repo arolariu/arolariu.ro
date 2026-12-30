@@ -21,7 +21,7 @@ Live Next.js route types, the metadata helper, message schema, and tests are aut
 - Localized page metadata with compile-time message-key checking.
 - Consistent title/description propagation to Open Graph and Twitter.
 - App Router-compatible static and dynamic metadata.
-- No duplicated hand-written metadata object that drifts from shared security, icons, robots, alternates, or social defaults.
+- No duplicated hand-written metadata object that drifts from shared icons, robots, alternates, or social defaults.
 
 ## Base metadata
 
@@ -62,17 +62,20 @@ export async function generateMetadata(): Promise<Metadata> {
 ```
 
 Ordinary page/layout metadata should not bypass `createMetadata`. `app/global-not-found.tsx` is the current framework special-file exception
-and exports a small hand-built static 404 metadata object.
+and exports a small hand-built static 404 metadata object. The home page (`app/page.tsx`) exports no metadata: it inherits the English base
+object that the root layout re-exports, in every locale.
 
 ## Locale behavior
 
-The helper currently sets:
+The helper currently sets, when a locale is supplied:
 
 - `openGraph.locale` to the supplied locale string (`"en"`, `"ro"`, or `"fr"`);
 - `openGraph.alternateLocale` through the internal mapping:
   - `en` -> `en_US`
   - `ro` -> `ro_RO`
   - an unmapped locale, including current `fr`, -> `en_US`
+
+Without a locale, the base values stay: `openGraph.locale` is `en_US` and `openGraph.alternateLocale` is `["ro_RO"]`.
 
 Do not claim that `locale: "ro"` makes `openGraph.locale` equal `ro_RO`; the regional value is the alternate locale. Adding a French
 regional mapping requires changing and testing the live helper.
@@ -103,7 +106,8 @@ RFC 1003 owns the broader i18n contract.
 
 ## Dynamic routes
 
-Current App Router route parameters are promise-backed through generated route types. Await them before using a value:
+Current App Router route parameters are promise-backed through generated route types. No current route reads them in `generateMetadata`:
+`view-invoice/[id]` and `edit-invoice/[id]` use localized fixed copy. When metadata does need a parameter, await it before using a value:
 
 ```tsx
 export async function generateMetadata(props: Readonly<PageProps<"/domains/invoices/view-invoice/[id]">>): Promise<Metadata> {
@@ -127,7 +131,8 @@ ownership, transport validation, and not-found behavior as the page.
 ## Open Graph and Twitter
 
 The page supplies title/description once. `createMetadata` propagates them to Open Graph and Twitter while preserving base defaults and page
-overrides.
+overrides. No current route overrides `alternates` or `openGraph.url`, so every page inherits the site root as its canonical and Open Graph
+URL.
 
 Page-specific images, canonical URLs, or social fields must:
 

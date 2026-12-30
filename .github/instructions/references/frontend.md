@@ -31,22 +31,28 @@ export function mapHttpStatusToErrorCode(status: number): ServerActionErrorCode 
   return "UNKNOWN_ERROR";
 }
 
+export function createHttpErrorResult(status: number, publicMessage: string): ServerActionFailure {
+  return {success: false, error: {code: mapHttpStatusToErrorCode(status), message: publicMessage, status}};
+}
+
 export async function createErrorResult<T>(error: unknown, defaultMessage?: string): ServerActionResult<T> {
   if (error instanceof Error && error.name === "TransportValidationError") {
     return {success: false, error: {code: "SERVER_ERROR", message: defaultMessage ?? error.message}} as const;
   }
   if (error instanceof Error) {
     const isTimeout = error.message.includes("timed out");
+    // abridged: a numeric `status` on the error is copied too, except for timeouts
     return {success: false, error: {code: isTimeout ? "TIMEOUT_ERROR" : "NETWORK_ERROR", message: error.message}} as const;
   }
   // ...unknown branch
 }
 ```
 
-`parseBackendError(status, body)` in the same file gives specific human-readable messages for `402` (payment required), `409` (conflict),
-`413` (payload too large, with a `maxSize` extraction attempt), and `429` (rate limiting) before falling back to a parsed `detail` field or
-a sanitized raw body. `fetchWithTimeout` wraps every request with an `AbortController` (default `DEFAULT_FETCH_TIMEOUT = 30_000` ms),
-injects trace-context headers, and forces `cache: "no-store"` for every request — reuse it instead of a bare `fetch` in a new server action.
+Use `createHttpErrorResult` for a failed HTTP response: the action logs the backend body and returns a message it wrote itself. Use
+`createErrorResult` for caught exceptions and malformed successful payloads. `parseBackendError(status, body)` is still exported from the
+same file, but no production code calls it, and it can return backend `detail` text; do not build browser-facing messages with it.
+`fetchWithTimeout` wraps every request with an `AbortController` (default `DEFAULT_FETCH_TIMEOUT = 30_000` ms), injects trace-context
+headers, and forces `cache: "no-store"` for every request — reuse it instead of a bare `fetch` in a new server action.
 
 Anti-pattern: catching an error in a transport action whose consumers narrow `result.success` and returning a hand-rolled
 `{success: false, message: string}` instead of its established `ServerActionResult<T>` contract.
@@ -61,7 +67,7 @@ Inspect the live store inventory in `sites/arolariu.ro/src/stores/` and compare 
 | `useInvoicesStore`    | Invoice     | Factory-backed `entities[]` persisted; `selectedEntities[]` + `hasHydrated` in-memory |
 | `useMerchantsStore`   | Merchant    | Factory-backed `entities[]` persisted; `selectedEntities[]` + `hasHydrated` in-memory |
 | `useScansStore`       | Scan        | `scans[]` persisted; `selectedScans[]`, sync state, `hasHydrated` in-memory           |
-| `usePreferencesStore` | Preferences | locale/theme/font/gradient preset fields, cookie-synced                               |
+| `usePreferencesStore` | Preferences | locale/theme/font/gradient preset fields; only `locale` is synced to a cookie         |
 
 Every persisted store exposes a `hasHydrated` flag; a component reading persisted state should gate its render on it
 (`if (!hasHydrated) return <Loading />;`) rather than trusting an empty array as "no data yet" — an empty array is ambiguous between "not
@@ -106,10 +112,10 @@ return createMetadata({
 ```
 
 `sites/arolariu.ro/messages/en.d.json.ts` is git-ignored output that next-intl emits from `en.json` (`createMessagesDeclaration` in
-`next.config.ts`) when `next dev` or `next build` runs; it is what makes `m.pages.invoices.landing.metadata.title` a compile-time key, not a
-runtime string lookup. After adding a key, add the identical key path to `ro.json` and `fr.json`, then run the canonical i18n generation
-command from root `AGENTS.md`; that command validates and synchronizes locale key shape but does not regenerate the declaration. Live route
-metadata uses nested `metadata` objects.
+`next.config.ts`) when `next dev`, `next build`, or `next typegen` loads the config; it is what makes
+`m.pages.invoices.landing.metadata.title` a compile-time key, not a runtime string lookup. After adding a key, add the identical key path to
+`ro.json` and `fr.json`, then run the canonical i18n generation command from root `AGENTS.md`; that command validates and synchronizes
+locale key shape but does not regenerate the declaration. Live route metadata uses nested `metadata` objects.
 
 Known namespace drift: the About hub (`src/app/about/page.tsx`) reads its metadata from `shared.legacy.about.metadata` because
 `pages.about.hub` has no `metadata` object, and `src/presentation/ForbiddenScreen.tsx` reads `shared.legacy.common.states.forbidden`. Treat
@@ -117,7 +123,8 @@ these `shared.legacy` reads as current drift, not as the location for new route 
 
 `sites/arolariu.ro/src/metadata.ts`'s `createMetadata()` merges page-specific overrides into the base `Metadata` object and derives the
 OpenGraph `alternateLocale` from the passed `locale` (`en` → `en_US`, `ro` → `ro_RO`; unmapped locales default to `en_US` — `fr` is not yet
-in `LOCALE_ALTERNATES`, so a French page falls back to the English OpenGraph locale unless that map is updated alongside a new locale).
+in `LOCALE_ALTERNATES`, so a French page keeps `openGraph.locale` `fr` but gets `en_US` as its `alternateLocale` unless that map is
+updated).
 
 Observability (RFC 1001) helpers live in `sites/arolariu.ro/src/instrumentation.server.ts`: `withSpan`, `addSpanEvent`, `setSpanAttributes`,
 `recordSpanError`, `logWithTrace`, `createCounter`/`createHistogram`/`createUpDownCounter`. Server actions wrap their body in
@@ -132,7 +139,7 @@ App Router special-file placement, promised route inputs, streaming, and Route H
 Route and component styles use colocated CSS/SCSS Modules (`island.module.scss`, `Hero.module.scss`) imported as `styles` and applied
 through bracket access (`styles["page"]`) because `noPropertyAccessFromIndexSignature` is enabled — `styles.page` does not compile. Shared,
 domain-agnostic primitives are imported from `@arolariu/components` (for example `Separator` in `Hero.tsx`); do not recreate a primitive
-that already exists there, and do not add inline style objects.
+that already exists there, and do not add inline style objects outside the React Email templates in `emails/`.
 
 ## Website-specific test examples
 
@@ -143,8 +150,8 @@ that already exists there, and do not add inline style objects.
 
 - **Hydration race**: reading `useInvoicesStore((state) => state.entities)` before `hasHydrated` is `true` can render a false "no invoices"
   empty state for a user who has persisted data; always branch on `hasHydrated` first.
-- **Missing locale alternate**: adding a locale to `next-intl` without adding it to `metadata.ts`'s `LOCALE_ALTERNATES` map silently falls
-  back to `en_US` for OpenGraph — update both together.
+- **Missing locale alternate**: adding a locale to `next-intl` without adding it to `metadata.ts`'s `LOCALE_ALTERNATES` map silently sets
+  `openGraph.alternateLocale` to `en_US` — update both together.
 - **`TransportValidationError` surfaced as `SERVER_ERROR`**: a caught `TransportValidationError` (thrown by `types/invoices/transport.ts`
   parsers) is intentionally mapped to the generic `"SERVER_ERROR"` code rather than `"VALIDATION_ERROR"`, because it represents a
   backend/client contract drift, not a user input mistake — do not remap it to `"VALIDATION_ERROR"` when adding a new parser's call site.

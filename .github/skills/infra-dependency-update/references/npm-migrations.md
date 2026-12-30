@@ -8,7 +8,7 @@ A lock domain is the `package.json` that npm operates from, its `package-lock.js
 owner. Inventory every tracked `package-lock.json`, then prove its owner and workspace membership from live manifests before inspecting a
 target.
 
-The live repository demonstrates two valid domains:
+The live repository demonstrates three valid domains:
 
 - [`package.json`](../../../../package.json) owns the root workspaces and [`package-lock.json`](../../../../package-lock.json). Version
   ownership is centralized: root `devDependencies` hold exact versions, and workspace manifests such as
@@ -24,6 +24,9 @@ The live repository demonstrates two valid domains:
   without the override. [`.npmrc`](../../../../.npmrc) and [`nx.json`](../../../../nx.json) affect this domain.
 - [`.github/scripts/package.json`](../../../../.github/scripts/package.json) is outside the root workspace membership and owns its adjacent
   [`.github/scripts/package-lock.json`](../../../../.github/scripts/package-lock.json). It is an independent install and resolution domain.
+- [`sites/cv.arolariu.ro/api/package.json`](../../../../sites/cv.arolariu.ro/api/package.json) is the CV site's managed Function. The root
+  `sites/*` workspace pattern does not include it, so it owns its adjacent
+  [`package-lock.json`](../../../../sites/cv.arolariu.ro/api/package-lock.json) and [`.npmrc`](../../../../sites/cv.arolariu.ro/api/.npmrc).
 
 A nested manifest without its own lock is not automatically independent, and a nested manifest/lock pair is not automatically an error.
 Inspect only the candidate owner's manifest, target-declaring workspace members, effective npm configuration, lockfile, and affected

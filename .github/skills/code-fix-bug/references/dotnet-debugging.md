@@ -24,15 +24,16 @@ Trace classification one layer at a time. Do not infer category from the outermo
 1. Identify the exact public method and whether it uses the ordinary `TryCatchAsync`/`Classify` path or the analysis-specific path.
 2. Record the exception object thrown by the direct dependency.
 3. Follow every wrapper and marker through Foundation, Orchestration, Processing, and Management only as far as the public symptom requires.
-4. Compare both exact types and reference identity. Processing ordinary paths may unwrap the direct Orchestration outer; analysis paths can
-   retain it; Management scans markers through the chain but retains the Processing outer.
+4. Compare both exact types and reference identity. Orchestration and ordinary Processing paths unwrap the direct dependency's outer to its
+   cause; Processing analysis paths can retain it; Management scans markers through the chain but retains the Processing outer.
 5. If HTTP is affected, pass the real chain to `ExceptionToHttpResultMapper`. The mapper selects the deepest classifiable exception and uses
    safe detail rules for server/auth failures.
 
 Current TryCatch partials rethrow `OperationCanceledException` before the general catch. A missing or reordered cancellation catch explains
-both wrong classification and retries that continue after cancellation. The one intentional exception is ownership-loss coordination:
+both wrong classification and retries that continue after cancellation. Two intentional exceptions exist. For ownership loss,
 `ExecuteWithVisibilityRenewalAsync` consumes cancellation induced by a failed renewal, awaits renewal cleanup, and throws the recorded
-dependency exception. That is not caller cancellation and must not be “fixed” into a raw `OperationCanceledException`.
+dependency exception. `AnalysisFoundationService` reports a cancellation its caller did not request as a dependency `TimeoutException`.
+Neither is caller cancellation, and neither must be “fixed” into a raw `OperationCanceledException`.
 
 For a hang, inspect the first `.Result`, `.Wait()`, forgotten await, or cleanup task that outlives its token owner. The correction must
 remain async end to end, await service/library work with `.ConfigureAwait(false)`, and preserve the existing cancellation token; moving
@@ -73,12 +74,12 @@ defect into a layer violation.
 
 Separate four contracts that can produce the same “wrong response” symptom:
 
-| Boundary                | Live owner                                                      | Evidence                                                                                       |
-| ----------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Request body to domain  | Request DTO methods such as `CreateInvoiceRequestDto.ToInvoice` | Exact accepted fields, generated/domain identifiers, metadata normalization, and invalid input |
-| Endpoint to application | `InvoiceEndpoints.Handlers.cs`                                  | Correct ownership identifier, request token/write scope, and Management method/arguments       |
-| Domain to response body | `*ResponseDto.From*` projections                                | Exact public fields, nullability, enum strings, and excluded internal fields                   |
-| Exception to HTTP       | `ExceptionToHttpResultMapper` plus endpoint cancellation branch | Status/type/detail/trace extension and timeout-versus-client-disconnect result                 |
+| Boundary                | Live owner                                                      | Evidence                                                                                                 |
+| ----------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Request body to domain  | Request DTO methods such as `CreateInvoiceRequestDto.ToInvoice` | Exact accepted fields, generated/domain identifiers, metadata normalization, and invalid input           |
+| Endpoint to application | `InvoiceEndpoints.Handlers.cs`                                  | Correct ownership identifier, request token/write scope, and Management method/arguments                 |
+| Domain to response body | `*ResponseDto.From*` projections                                | Exact public fields, nullability, numeric category IDs, other enum strings, and excluded internal fields |
+| Exception to HTTP       | `ExceptionToHttpResultMapper` plus endpoint cancellation branch | Status/type/detail/trace extension and timeout-versus-client-disconnect result                           |
 
 `InvoiceResponseTransportContractTests` is the live source for exact serialized key sets and forbidden internal/legacy fields.
 `EndpointCancellationTests` proves that client disconnect, request timeout, and server-owned write cancellation are not interchangeable. A
@@ -147,7 +148,7 @@ scan URLs, provider responses, credentials, or exception details that can contai
 
 `InvoiceEndpointsTelemetryPrivacyTests` and the activity assertions in `InvoiceProcessingServiceCurrentArchitectureTests` are the live
 privacy and trace-continuity references. RFC 2002 defines the observability intent; RFC 2003 defines queue ordering, classification, and
-HTTP mapping. Live source is authoritative where older RFC snippets still show superseded endpoint/service shapes.
+HTTP mapping. Live source is authoritative wherever an RFC snippet differs from it.
 
 ## Live source pointers
 

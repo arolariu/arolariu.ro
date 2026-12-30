@@ -17,8 +17,8 @@
 _A comprehensive collection of React components built on [Base UI](https://base-ui.com/) primitives, styled with CSS Modules, and designed
 for modern applications that demand both beauty and performance._
 
-[🚀 Get Started](#-quick-start) • [📖 Documentation](#-component-catalog) • 🎨 Hosted Storybook demos (Coming soon) •
-[💡 Examples](#-usage-examples) • [🤝 Contributing](#-contributing)
+[🚀 Get Started](#-quick-start) • [📖 Documentation](#-component-catalog) • [💡 Examples](#-usage-examples) •
+[🤝 Contributing](#-contributing)
 
 </div>
 
@@ -29,11 +29,11 @@ for modern applications that demand both beauty and performance._
 **For Developers Who Care About Quality**
 
 - **🎨 Beautiful by Default** - Carefully designed components that look great out of the box
-- **♿ Accessibility First** - Built on Base UI primitives with strong keyboard and screen reader support
+- **♿ Accessibility First** - Built on Base UI primitives and native semantics, targeting WCAG 2.2 A/AA
 - **🧩 CSS Modules Architecture** - Scoped `.module.css` styling inside the library
 - **🌈 OKLCH Design Tokens** - Theme every component with `--ac-*` CSS custom properties such as `--ac-primary` and `--ac-radius-md`
-- **⚡ Performance Optimized** - Tree-shakeable exports, minimal bundle impact, and source maps included
-- **🔧 Developer Experience** - Full TypeScript support, comprehensive docs, and debugging tools
+- **⚡ Tree-Shakeable** - One subpath export per component, side effects limited to CSS files, and source maps included
+- **🔧 Developer Experience** - Full TypeScript support, documented public APIs, and the original source in the package
 - **🌙 Flexible Theming** - Light and dark mode via `.dark` or `[data-theme="dark"]`
 - **🚀 Modern Stack** - React 19 only, ESM, SSR compatible, built with RSLib
 
@@ -41,8 +41,8 @@ The current package version is owned by [`package.json`](./package.json).
 
 ### Version 3
 
-**3.0.0** is a breaking release. Read [MIGRATION.md](./MIGRATION.md) for the complete **2.4 → 3** defaults/ref/value/render/error changes,
-exact Toast and Command examples, retained extensions and historical v0 → v1 guide.
+**3.0.0** is a breaking release. Read [MIGRATION.md](./MIGRATION.md) for the **2.4 → 3** defaults/ref/value/render/error changes, exact
+Toast and Command examples, retained extensions and historical v0 → v1 guide.
 
 The Base UI peer minimum becomes **`^1.9`** (2.4 accepted `^1`). React and ReactDOM peers are now **`^19`**. Package-owned components
 receive DOM refs as ordinary React 19 props. React 18, `asChild`, deprecated aliases and the callable toast facade are no longer supported.
@@ -61,8 +61,9 @@ npm test
 
 The default command builds the package, creates and extracts a real local npm archive, and runs the complete Vitest suite with
 `AROLARIU_COMPONENTS_PACKED_ROOT` set to that extraction. Packed ESM/declaration/style and private-import contracts therefore run in the
-existing release workflow's `npm test` step instead of silently skipping. The command uses the already-installed real peers, performs no
-dependency installation or publication, and removes only its own temporary extraction when the run finishes or is interrupted
+release workflow instead of silently skipping: it runs `npm run test:packed`, the same gate, and publishes the exact tarball that passed.
+Set `AROLARIU_COMPONENTS_PACK_OUTPUT` to a directory to keep the tested tarball. The command uses the already-installed real peers, performs
+no dependency installation or publication, and removes only its own temporary extraction when the run finishes or is interrupted
 (Ctrl+C/`SIGINT` or `SIGTERM` is forwarded to the running step and the command exits `130`/`143`). A forced kill cannot clean up, so the
 root `.gitignore` ignores `packages/components/.packed-contract-*/`. Public declarations and story-only payload exclusion are checked
 against actual archive files, not source aliases.
@@ -79,10 +80,10 @@ documentation contracts and reports its diagnostics on failure. DOM tests use Ha
 instances; setup clears both between tests.
 
 The complete source unit run requires 99% lines and functions, 98% statements, and 95% branches across authored runtime code in `src/`,
-including unimported modules and interactive canvas components. Nonbehavioral declarations, fixtures, tests, stories, configuration,
-generated files, re-export-only modules, and static motion tokens are excluded. The packed run retains its separate import-discovered
-coverage policy (80% branches and 95% for the other three metrics) and verifies the actual archive. PR hygiene runs assertions without
-coverage; use the complete workspace unit command to check the source gate.
+including unimported modules and interactive canvas components. Nonbehavioral declarations, mocks, tests, stories, configuration, generated
+files, re-export-only modules, and static motion tokens are excluded. The packed run retains its separate import-discovered coverage policy
+(80% branches and 95% for the other three metrics) and verifies the actual archive. PR hygiene runs assertions without coverage; use the
+complete workspace unit command to check the source gate.
 
 ### Caller attribute escape hatch
 
@@ -108,18 +109,18 @@ application style objects or a styling dependency.
 - Button's icon sizes require `aria-label` or `aria-labelledby`, and `ButtonProps` is a union: extend it with `type X = ButtonProps & {…}`,
   not an interface. Links stay native `<a>` elements styled with `buttonVariants()` rather than Button render targets.
 - Toasts persist until closed unless `timeout` is set (it defaults to `0`; v2.4 dismissed after 5000 ms), and visual effects settle five
-  seconds after first scrolling into view unless `loop`. See MIGRATION for every changed default, removed toast option and generated
-  control.
+  seconds after first scrolling into view unless `loop`. See MIGRATION for changed defaults, removed toast options and generated controls.
 - Root collision names are intentional: component `FieldError` versus `RHFFieldError`; native `Label` versus `RechartsLabel`; canonical
   `Toast` versus `ToastData`; original `DirectionProvider`/`useDirection` with `TextDirection`.
 
 All supported runtime values, public named types and defined component namespaces are explicitly exposed at the root, with short
-component/hook/utility subpaths. Supported non-deprecated chart aliases and existing RHF pass-throughs are retained. Private underscore
-modules may be packed transitively but are blocked as public entrypoints, including through the retained nested dist wildcard.
+component/hook/utility subpaths; only the translated DayPicker locales are subpath-only (`@arolariu/components/calendar-locales`). Supported
+non-deprecated chart aliases and existing RHF pass-throughs are retained. Private underscore modules may be packed transitively but are
+blocked as public entrypoints, including through the retained nested dist wildcard.
 
 ## 🚀 Quick Start
 
-Get up and running with @arolariu/components in under 2 minutes.
+Install the package and its peers, load the stylesheet once, then import components.
 
 ### Installation
 
@@ -293,8 +294,8 @@ that region).
 | **FireworksBackground** | Particle explosion effects      | `@arolariu/components/fireworks-background` |
 | **GradientBackground**  | Dynamic gradient animations     | `@arolariu/components/gradient-background`  |
 
-**Storybook demos:** Hosted demos are coming soon. To browse the stories locally, run `npm run storybook` in `packages/components`
-(Storybook serves on port 6006).
+**Storybook:** There is no hosted build. To browse the stories locally, run `npm run storybook` in `packages/components` (Storybook serves
+on port 6006).
 
 ---
 
@@ -319,7 +320,7 @@ that region).
 ### Primitives
 
 - **Base layer**: [`@base-ui/react`](https://base-ui.com/) provides the primitive building blocks
-- **Composition**: Base UI's `render` prop is the preferred composition API
+- **Composition**: Base UI's `render` prop is the only composition API
 - **React 19 contract**: refs are props; deprecated compatibility adapters are not shipped
 
 ### Styling
@@ -345,7 +346,7 @@ that region).
   - `--ac-chart-1`
 - Dark mode is activated with either:
   - a `.dark` class
-  - or a `[data-theme="dark"]` attribute
+  - or a `[data-theme="dark"]` attribute (a `ChartConfig` entry's `theme.dark` color is the exception: it applies only under `.dark`)
 
 ### Build & Distribution
 
@@ -551,7 +552,7 @@ modules you use.
 
 **Bundle Impact**
 
-- Individual components: typically a few KB gzipped
+- Sizes are not tracked in this repository: measure your own build with your bundler's analyzer
 - Full library: importable as ESM
 - With tree shaking: only pay for what you use
 
@@ -583,7 +584,8 @@ export function CustomButton({icon, children, className, ...props}: CustomButton
 
 ### Server-Side Rendering (SSR)
 
-Compatible with **Next.js**, **Remix**, and other SSR frameworks.
+Works with the **Next.js** App Router, which the repository website uses. Other SSR frameworks are not tested here; they need a bundler that
+processes CSS imported from npm packages.
 
 ```tsx
 // app/page.tsx
@@ -706,7 +708,7 @@ cd arolariu.ro
 # 2. Install dependencies
 npm install
 
-# 3. Start the component development environment
+# 3. Rebuild the package on every change (for Storybook, run `npm run storybook` in packages/components)
 npm run dev:components
 
 # 4. Make your changes, test, and build

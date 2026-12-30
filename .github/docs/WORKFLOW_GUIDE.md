@@ -5,20 +5,20 @@ inputs, conditions, and retention settings.
 
 ## Workflow Overview
 
-| Workflow                                                         | Trigger                                                                               | Purpose                                                            |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `official-website-build`                                         | Push to `preview` (website changes), manual                                           | Build and test main website                                        |
-| `official-website-release`                                       | After a successful `preview` build (development only), manual                         | Deploy website to Azure                                            |
-| `official-api-trigger`                                           | Push to `main` (API changes), manual                                                  | Build, test, and deploy API                                        |
-| `official-cv-trigger`                                            | Push to `main` (CV changes), manual                                                   | Test and package CV; deploy on Azure runs                          |
-| `official-docs-trigger`                                          | Push to `main`, manual                                                                | Generate and deploy docs                                           |
-| `official-exp-trigger`                                           | Push to `main` (exp changes), manual                                                  | Lint, security-scan, test, build, and deploy the exp service       |
-| `official-status-trigger`                                        | Push to `main` (status changes), manual                                               | Test and package status; deploy on Azure runs                      |
-| `official-status-probe`                                          | Every 30 minutes (:09 and :39 UTC), manual                                            | Probe services and commit results to the `status-data` branch      |
-| `official-components-publish`                                    | Push of a `components-v*` tag, manual (`dry-run`, `tag`)                              | Validate and publish `@arolariu/components` to npm with provenance |
-| `official-hygiene-check-v2` (shown as "Code Hygiene Check (v3)") | Pull requests (opened, synchronize, reopened), manual (`scope`: `affected` or `full`) | Plan-driven format, lint, test, and stats checks with a gate       |
-| `official-e2e-action`                                            | Daily at 06:17 UTC, manual                                                            | Live Newman checks                                                 |
-| `copilot-setup-steps` (shown as "Copilot Setup Steps")           | Push that changes the workflow file, manual                                           | Prepare the Copilot coding agent environment                       |
+| Workflow                                                         | Trigger                                                                               | Purpose                                                                    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `official-website-build`                                         | Push to `preview` (website changes), manual                                           | Build and test main website                                                |
+| `official-website-release`                                       | After a successful `preview` build (development only), manual                         | Deploy website to Azure                                                    |
+| `official-api-trigger`                                           | Push to `main` (API changes), manual                                                  | Test and build API; deploy on Azure runs                                   |
+| `official-cv-trigger`                                            | Push to `main` (CV changes), manual                                                   | Test and package CV; deploy on Azure runs                                  |
+| `official-docs-trigger`                                          | Push to `main`, manual                                                                | Generate and deploy docs                                                   |
+| `official-exp-trigger`                                           | Push to `main` (exp changes), manual                                                  | Lint, security-scan, test, and build the exp service; deploy on Azure runs |
+| `official-status-trigger`                                        | Push to `main` (status changes), manual                                               | Test and package status; deploy on Azure runs                              |
+| `official-status-probe`                                          | Every 30 minutes (:09 and :39 UTC), manual                                            | Probe services and commit results to the `status-data` branch              |
+| `official-components-publish`                                    | Push of a `components-v*` tag, manual (`dry-run`, `tag`)                              | Validate and publish `@arolariu/components` to npm with provenance         |
+| `official-hygiene-check-v2` (shown as "Code Hygiene Check (v3)") | Pull requests (opened, synchronize, reopened), manual (`scope`: `affected` or `full`) | Plan-driven format, lint, test, and stats checks with a gate               |
+| `official-e2e-action`                                            | Daily at 06:17 UTC, manual                                                            | Live Newman checks                                                         |
+| `copilot-setup-steps` (shown as "Copilot Setup Steps")           | Push that changes the workflow file, manual                                           | Prepare the Copilot coding agent environment                               |
 
 ## Decision Tree: Which Workflow to Use
 
@@ -81,7 +81,8 @@ dispatching: deployment jobs can update live services, the status probe writes `
 
 A production release deploys `frontend/arolariu:<commit SHA>`, which only a production build of that commit pushes; every other build pushes
 `:latest`. The automatic release after a `preview` build has no inputs, so it always deploys `frontend/dev.arolariu:latest` to the
-development app.
+development app. The release picks the App Service from `container_name` alone: releasing `frontend/arolariu` with
+`environment: development` points the production app at `:latest`.
 
 **Deploy API, CV, status, or EXP from a selected revision:**
 
@@ -98,13 +99,16 @@ its local actions and scripts. Older revisions without the required setup inputs
 `infrastructure: azure` (the default), API and EXP deploy the image pushed by that manual run. Rebuilding an older commit is not a
 byte-for-byte rollback; build inputs may have changed.
 
+For API and EXP, `environment` selects only the GitHub Environment (secrets, OIDC subject, protection rules). `development` and `production`
+both deploy to the live `api-arolariu-ro` or `exp-arolariu-ro` app.
+
 CV and status keep their existing single-pending Azure deployment queues. A manual Azure dispatch can replace a pending Azure run before its
 SHA is validated; avoid dispatching in Azure mode while a deployment is queued. LOCAL runs use separate concurrency groups.
 
 **Build CV or status without deploying:** Dispatch `official-cv-trigger` or `official-status-trigger` from `main` with
-`infrastructure: local` and an optional `commit_sha`. The independent `test` job gates both builds. With LOCAL, `environment` is ignored;
-the workflow uploads a build archive with no Azure deployment. `azure` is the default for dispatch and for pushes; `deploy-azure` verifies
-and deploys the exact archive from `build-azure` without rebuilding.
+`infrastructure: local` and an optional `commit_sha`. The independent `test` job gates both builds. No job reads the `environment` input.
+LOCAL uploads a build archive with no Azure deployment. `azure` is the default for dispatch and for pushes; `deploy-azure` verifies and
+deploys the exact archive from `build-azure` without rebuilding.
 
 Download and unzip the `<site>-local-site-<sha>-<attempt>` artifact within seven days. For CV, run `sha256sum --check cv-site.tar.gz.sha256`
 then `tar -xzf cv-site.tar.gz` in a fresh directory. Substitute `status` for `cv` for the status site. `static/` contains the prerendered
@@ -160,6 +164,7 @@ These workflows upload artifacts for debugging:
 - `official-cv-trigger` and `official-status-trigger`: `<site>-<local|azure>-site-<sha>-<attempt>` (prebuilt site archive and SHA-256).
 - `official-e2e-action`: `e2e-reports-<target>` (Newman JSON, JUnit XML, and summary; run log; status and health files)
 - `official-hygiene-check-v2`: `hygiene-plan`, `outcome-<provider>`, and `hygiene-report`
+- `official-components-publish`: `components-package-<attempt>` (the validated tarball)
 
 The other workflows upload no artifacts; use their job logs. Check each upload step for its retention period.
 
@@ -191,8 +196,8 @@ brew install act  # macOS
 # or
 choco install act-cli  # Windows
 
-# Run a workflow locally
-act -W .github/workflows/official-hygiene-check-v2.yml
+# Run a workflow locally; name the event, because act defaults to push
+act workflow_dispatch -W .github/workflows/official-hygiene-check-v2.yml
 
 # Run with specific event
 act pull_request -W .github/workflows/official-hygiene-check-v2.yml
@@ -244,15 +249,15 @@ A manual build can set `skip_tests` to skip the test phase; the build still runs
 
 ## Environment Variables
 
-Workflow-level environment variables; each workflow's `env:` block is authoritative:
+Selected environment variables; each workflow's `env:` blocks are authoritative:
 
-| Variable       | Set by                                                                | Description                                                                                                    |
-| -------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `COMMIT_SHA`   | Website build and release; API, CV, docs, exp, and status deployments | Workflow event's commit SHA; its meaning depends on the trigger                                                |
-| `INFRA`        | Website build, API, exp                                               | Infrastructure target (`local`/`azure`, default `azure`)                                                       |
-| `SITE_ENV`     | Website build                                                         | `PRODUCTION` or `DEVELOPMENT` image build argument, passed with `SITE_NAME` and `SITE_URL`                     |
-| `NODE_VERSION` | Hygiene check, components publish                                     | Node.js version for jobs opting in via `node-install`; other Node jobs use the setup-workspace version default |
-| `PRODUCTION`   | Website build and release                                             | `true` for production dispatches; only the `env` generator, which these workflows do not run, reads it         |
+| Variable       | Set by                                                                                 | Description                                                                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `COMMIT_SHA`   | Website build and release, docs (workflow level); API, CV, exp, and status (job level) | Event commit for website and docs, where its meaning depends on the trigger; the commit resolved by the `revision` job for the others                                    |
+| `INFRA`        | Website build, API, exp                                                                | Infrastructure target (`local`/`azure`, default `azure`). The website has no LOCAL mode: `local` only changes this image build argument, and the image still goes to ACR |
+| `SITE_ENV`     | Website build                                                                          | `PRODUCTION` or `DEVELOPMENT` image build argument, passed with `SITE_NAME` and `SITE_URL`                                                                               |
+| `NODE_VERSION` | Hygiene check, components publish                                                      | Node.js version for jobs opting in via `node-install`; other Node jobs use the setup-workspace version default                                                           |
+| `PRODUCTION`   | Website build and release                                                              | `true` for production dispatches; only the `env` generator, which these workflows do not run, reads it                                                                   |
 
 ## Scheduled Workflows
 
@@ -260,6 +265,9 @@ Workflow-level environment variables; each workflow's `env:` block is authoritat
 | ----------------------- | --------------------------------- | ------------------------------------------------------ |
 | `official-e2e-action`   | Daily 06:17 UTC                   | Live Newman checks                                     |
 | `official-status-probe` | Every 30 minutes, :09 and :39 UTC | Probe services and commit status data to `status-data` |
+
+These are cron expressions, not guaranteed start times. GitHub can start scheduled runs hours late or drop them; check the run history for
+actual times.
 
 ## Dependabot Integration
 
@@ -272,8 +280,8 @@ provider's output. Merge requirements depend on live repository rules, not this 
 
 If you see "Tests were skipped" warning in the build:
 
-- Check if `skip_tests: true` was set intentionally
-- Review the triggering commit/PR
+- Check if `skip_tests: true` was set intentionally; only a manual dispatch can set it
+- Check who dispatched the run; the warning names the actor
 - Ensure tests pass locally before skipping
 
 ### Artifact Retention

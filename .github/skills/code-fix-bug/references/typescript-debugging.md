@@ -94,10 +94,11 @@ validation; `lib/utils.server.ts` owns shared result/error mapping. A TypeScript
 merely moves the failure deeper into the UI. A malformed successful body represents server/client contract drift and remains a server error
 rather than a user input validation error.
 
-Control only the actual HTTP, Clerk, or provider edge in a regression. Website Vitest aliases that replace `instrumentation.server`,
-`configProxy`, `utils.server`, storage, or user actions with `tests/stubs/**` are migration debt and cannot prove behavior owned by those
-modules. If the real action cannot execute with only its external edge controlled, use a contract or integration boundary and report the
-pressure.
+Control only the actual HTTP, Clerk, or provider edge in a regression. The `server-http` project in `sites/arolariu.ro/vitest.config.ts`
+does this for the real invoice actions: `tests/setup/server-http.ts` substitutes Clerk and `fetch`, and `tests/setup/blob-sdk.ts` the Azure
+SDK. The legacy aliases of the `website` project, which replace `instrumentation.server`, `configProxy`, `utils.server`, storage, or user
+actions with `tests/stubs/**`, are migration debt and cannot prove behavior owned by those modules. If the real action cannot execute with
+only its external edge controlled, use a contract or integration boundary and report the pressure.
 
 ## Store, Persistence, and Hydration Diagnosis
 
@@ -136,8 +137,8 @@ reduced motion, and effect teardown.
 ### Module and singleton lifetime
 
 `sites/cv.arolariu.ro/src/hooks/useTheme.svelte.ts` creates shared state at module evaluation. Browser access must be guarded with
-`$app/environment`, and its test environment must install browser shims before importing the module. The CV setup's module-scope
-`localStorage` is intentional. Moving that setup to `beforeEach` causes collection-time failure before test hooks run.
+`$app/environment`, and its test environment must provide browser APIs before importing the module. The CV suite takes `localStorage` from
+its DOM environment, clears it in `beforeEach`, and re-imports the module after `vi.resetModules()` to test initialization.
 
 Reset singleton state through its public API when possible. Use a fresh module only when import-time initialization itself is the contract,
 and restore any framework shim afterward. A second mount of a documented layout singleton can duplicate global listeners; inspect mount
@@ -160,9 +161,9 @@ regression must control pre-abort, mid-flight abort, body-first completion, the 
 
 For React worker hooks, supply only the browser `Worker` runtime surface while running the real host/protocol. For Node lint/format workers,
 separate the pure dispatch table from Piscina/thread loading and external tool execution. `scripts/workers/lint.worker.test.ts` proves only
-ordered target steps and the root ESLint config's generated-output ignore boundary. `scripts/workers/shell.test.ts` proves the real
-process-availability wrapper. A pass in either does not prove dynamic config import, working directory, structured cloning, or worker
-startup.
+ordered target steps, the CV check step's dispatch and exit code through stand-in CLIs, and the root ESLint config's generated-output ignore
+boundary. `scripts/workers/shell.test.ts` proves the real process-availability wrapper. A pass in either does not prove dynamic config
+import, working directory, structured cloning, or worker startup.
 
 Check that worker inputs and outputs contain cloneable data, not functions, errors with relied-upon prototypes, DOM objects, or repository
 state containers. Verify fail-fast result fields and skipped-step reporting at the worker boundary when those are the symptom.

@@ -139,10 +139,10 @@ domain workflows, choose capabilities, coordinate aggregates, or call services.
 
 `IDatabaseBroker`, implemented by the partial `CosmosDatabaseBroker`, has two persistence regions:
 
-| Region/container | Partition                | Operations                      |
-| ---------------- | ------------------------ | ------------------------------- |
-| `invoices`       | invoice `UserIdentifier` | Invoice CRUD and soft deletion  |
-| `merchants`      | `ParentCompanyId`        | Merchant CRUD and soft deletion |
+| Region/container | Partition                | Operations                         |
+| ---------------- | ------------------------ | ---------------------------------- |
+| `invoices`       | invoice `UserIdentifier` | Invoice CRUD and soft deletion     |
+| `merchants`      | `ParentCompanyId`        | Merchant create, read, and replace |
 
 Both regions use the raw Cosmos SDK paths in `CosmosDatabaseBroker.Invoices.cs` and `CosmosDatabaseBroker.Merchants.cs`. The EF model
 retained on `CosmosDatabaseBroker` is dormant and is not the runtime persistence path.
@@ -155,9 +155,9 @@ retained on `CosmosDatabaseBroker` is dormant and is not the runtime persistence
 - serializes and enqueues a `QueueAnalysisMessage`;
 - returns Azure Queue's `MessageId`;
 - receives at most one visible message with a caller-supplied visibility timeout;
-- updates the message and its pop receipt when visibility is renewed; and
+- updates the message and its pop receipt when visibility is renewed;
 - deletes a message by provider message identifier and current pop receipt; and
-- reports queue existence and the provider's approximate message count.
+- reports queue existence and the provider's approximate message count (nothing above the Broker calls this today).
 
 The Broker maps received provider data into `AnalysisQueueReceipt`, which carries the application message, provider `MessageId`, current pop
 receipt, dequeue count, and next-visible time.
@@ -185,7 +185,7 @@ Broker failures.
 | Foundation                         | Direct Broker ownership                                    | Responsibility                                                                                              |
 | ---------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `InvoiceStorageFoundationService`  | `IDatabaseBroker`                                          | Invoice persistence                                                                                         |
-| `MerchantStorageFoundationService` | `IDatabaseBroker`                                          | Merchant CRUD                                                                                               |
+| `MerchantStorageFoundationService` | `IDatabaseBroker`                                          | Merchant create, read, and replace                                                                          |
 | `AnalysisFoundationService`        | `IDocumentIntelligenceBroker`, `IGenerativeAnalysisBroker` | Independent OCR and typed generation; numeric categories use a local catalog                                |
 | `AnalysisQueueFoundationService`   | `IQueueBroker`                                             | Queue input validation, provider failure classification, enqueue, receive, visibility renewal, and deletion |
 
@@ -207,9 +207,9 @@ Orchestration services expose domain workflows over approved Foundations:
 
 `InvoiceProcessingService` owns:
 
-- invoice and merchant CRUD delegation;
+- invoice CRUD delegation, and merchant create, read, and update delegation;
 - product, scan, and metadata collection operations;
-- invoice/merchant relationship handling;
+- resolution of the merchants a caller can see, from the caller's own invoices;
 - loading and persistence of analysis-derived invoice or merchant changes;
 - consumption of request-resolved analysis options and `QueueAnalysisMessage` creation;
 - queue receive and delete delegation;
@@ -234,7 +234,7 @@ that boundary.
 ```text
 Analyze endpoint
   -> InvoiceManagementService
-    -> InvoiceProcessingService (target existence, requester visibility, and queue publication)
+    -> InvoiceProcessingService (target existence, requester visibility, merchant ownership, and queue publication)
       -> AnalysisOrchestrationService
         -> AnalysisQueueFoundationService
           -> IQueueBroker
@@ -247,9 +247,9 @@ Accepted response body.
 
 ### Manual category updates
 
-Invoice, product, and merchant categories are nullable domain-specific numeric IDs. Omission preserves the saved value; explicit null clears
-it. A product PUT requires a unique case-insensitive name match and conditionally replaces the invoice once using its read ETag. A stale
-snapshot returns a conflict without deleting the product. Category writes do not call Analysis Orchestration.
+Invoice, product, and merchant categories are nullable domain-specific numeric IDs. On an update request, an omitted or null `category`
+preserves the saved value and `-1` clears it. A product PUT requires a unique case-insensitive name match and replaces the invoice once. No
+match returns 404, and a duplicate name returns 400 without writing. Category writes do not call Analysis Orchestration.
 
 ### Worker execution and persistence
 
@@ -260,16 +260,16 @@ AnalysisWorker
        -> AnalysisOrchestrationService (receive and renewal)
        -> InvoiceOrchestrationService or MerchantOrchestrationService (read target)
        -> AnalysisOrchestrationService (mutate aggregate in memory, return failed options)
-       -> InvoiceOrchestrationService or MerchantOrchestrationService (conditionally persist partial success)
+       -> InvoiceOrchestrationService or MerchantOrchestrationService (persist partial success)
        -> AnalysisOrchestrationService (delete current message, enqueue replacement when needed)
 ```
 
 Analysis Orchestration returns `(Invoice, InvoiceAnalysisOptions?)` or `(Merchant, MerchantAnalysisOptions?)`. Successful capability values
 are applied directly to the loaded aggregate; the optional option record contains only direct failures and dependency-blocked capabilities.
-Processing writes against the ETag from the initial read. If Cosmos returns 412, Processing deletes the current message without merging the
-result or enqueuing a replacement. Otherwise it retains the existing sequence: attempt partial persistence, delete the current message, and
-publish a replacement with `AttemptNumber + 1` when failures remain below attempt three. Attempt-three failures are logged and discarded.
-The design has no poison queue, external workflow-state store, or persistence retry.
+Processing then attempts to persist the aggregate, deletes the current message, and publishes a replacement with `AttemptNumber + 1` when
+failures remain below attempt three. Attempt-three failures are logged and discarded. Persistence is an ordinary full-document replacement
+with no revision check, so an edit saved while an analysis is running is overwritten. A merchant message whose requester does not own the
+merchant is deleted without analysis. The design has no poison queue, external workflow-state store, or persistence retry.
 
 Malformed provider payloads retain message ID, pop receipt, raw payload, and dequeue count without exposing payload content to logs.
 Processing leaves deliveries one through four for visibility recovery and deletes the fifth delivery with `InvalidStructuredOutput`.
@@ -279,7 +279,8 @@ Processing leaves deliveries one through four for visibility recovery and delete
 ## Exposers and worker adapters
 
 All invoice and merchant endpoint handlers inject `IInvoiceManagementService`. Handlers own route and claim validation, request budgets, DTO
-mapping, HTTP results, and exception-to-ProblemDetails translation; they do not inject lower-layer contracts.
+mapping, HTTP results, and exception-to-ProblemDetails translation; they do not inject lower-layer contracts. The product-update and
+analysis request DTOs are the exception to handler-side mapping: they pass through Management and are mapped in Processing.
 
 `AnalysisWorker` is a host adapter. It creates a fresh service scope for each poll and resolves only `IInvoiceManagementService`. It
 processes at most one received message per iteration through `ProcessAnalysisAsync` and waits five seconds when no message is visible.
@@ -307,13 +308,13 @@ exists.
 - `TargetType` (`Invoice` or `Merchant`);
 - `TargetId`;
 - `RequestedBy`;
-- optional `TargetPartitionIdentifier`;
-- exactly one of `InvoiceOptions` or `MerchantOptions`; and
+- `TargetPartitionIdentifier`, required for merchant targets and null on invoice messages created by the factory;
+- exactly one of `InvoiceOptions` or `MerchantOptions`;
 - `TraceParent`; and
 - `AttemptNumber` in the inclusive range one through three.
 
-The constructor rejects empty required identifiers, unsupported target types, missing trace context, or an invalid combination of target
-type and options.
+The constructor rejects empty required identifiers, unsupported target types, missing or malformed trace context, attempts outside that
+range, merchant targets without a partition, or an invalid combination of target type and options.
 
 ### Visibility and retries
 
@@ -337,22 +338,20 @@ external workflow state.
 ### Capability stack
 
 Invoice analysis combines typed receipt extraction with structured generation. For uncategorized targets the provider selects from the
-corresponding flat list or abstains. The API validates returned IDs and tokens. The worker conditionally replaces its original snapshot and
-does not retry stale commits.
+corresponding flat list or abstains. The API validates returned IDs and correlation tokens.
 
-Foundation capability contracts return direct values: `ReceiptExtraction`, summary tuples, category dictionaries or values, persisted
-allergen dictionaries, recipe collections, and merchant description strings. Analysis Orchestration owns sequencing, safe parallelism,
-aggregate mutation, failure tracking, and dependency blocking. The former capability-result, patch, and execution-result wrappers are not
-part of the implementation.
+Foundation capability contracts return direct values: `ReceiptExtraction`, summary tuples, category dictionaries, persisted allergen
+dictionaries, recipe collections, and merchant description strings. Analysis Orchestration owns sequencing, safe parallelism, aggregate
+mutation, failure tracking, and dependency blocking. The former capability-result, patch, and execution-result wrappers are not part of the
+implementation.
 
 ---
 
 ## Accepted product identity limitation
 
-Product update and delete currently identify a product by name. The HTTP update adapter composes Management `GetProduct`, `DeleteProduct`,
-and `AddProduct` calls in that order; no update-product operation exists in the Standard service layers. Product names are not unique, so
-duplicate names make the selected item ambiguous. This ambiguity is accepted for the PR #960 remediation; introducing a stable product
-identifier or duplicate-name conflict behavior is separate follow-up work.
+Products have no stable identifier, so update and delete select a line by case-insensitive name. `UpdateProduct` requires exactly one match
+and rejects a duplicate name as a validation failure. `DeleteProduct` removes the first match, so duplicate names leave the deleted line
+ambiguous. This ambiguity is accepted; introducing a stable product identifier is separate follow-up work.
 
 ---
 
@@ -369,9 +368,11 @@ Each layer validates and classifies only what it owns:
 | Management      | Application-facade delegation and direct Processing failures              |
 | Endpoint/Worker | Protocol or host concerns                                                 |
 
-Cancellation is propagated without reclassification. Domain exceptions retain marker interfaces such as validation, dependency validation,
-dependency, not found, conflict, locked, rate limited, unauthorized, and forbidden so the HTTP mapper can select the correct status through
-nested layer wrappers.
+Caller and host cancellation is propagated without reclassification. Two layers translate a cancellation they own: Analysis Foundation
+reports a provider-side cancellation as a dependency failure wrapping a `TimeoutException`, and Processing reports a failed visibility
+renewal as a dependency failure instead of the cancellation it triggered. Domain exceptions retain marker interfaces such as validation,
+dependency validation, dependency, not found, conflict, locked, rate limited, unauthorized, and forbidden so the HTTP mapper can select the
+correct status through nested layer wrappers.
 
 ---
 
@@ -391,8 +392,8 @@ Tests should enforce:
 - replacement enqueue failures occur after one current-message deletion;
 - Analysis Orchestration returns aggregate tuples and includes blocked dependents in failed options;
 - obsolete capability-result, patch, mapper, and execution-result types are absent;
-- the product update endpoint invokes Management get, delete, and add operations in order while forwarding one cancellation token;
-- category edits are validated and transient intent is never persisted;
+- the product update endpoint makes one Management `UpdateProduct` call, which writes the invoice at most once;
+- category edits are validated and the `-1` clear command is never persisted;
 - replacement Broker mappings return provider-neutral contracts; and
 - cancellation and exception markers survive every layer.
 
@@ -403,14 +404,14 @@ application coverage target remains 85% or higher.
 
 ## Exception to HTTP mapping
 
-Bounded contexts that raise domain exceptions (Invoices and Common) classify them using marker interfaces from
+Invoices is the only bounded context that raises domain exceptions. It classifies them using marker interfaces from
 `arolariu.Backend.Common.Exceptions`; Core and Core.Auth return results directly. Endpoint handlers delegate response construction to
 `ExceptionToHttpResultMapper`; `ExceptionMappingHandler` is the defense-in-depth handler for exceptions that escape before or around an
 endpoint.
 
 Cancellations are classified before the mapper: endpoints call `HandleCancellation`, returning 504 (`ProblemTypeUris.Timeout`) when the
-request or write timeout fired and 499 when the client disconnected; `ExceptionMappingHandler` applies the same split to cancellations that
-escape a handler.
+request timeout or the write scope fired (write budget elapsed or host stopping) and 499 when the client disconnected;
+`ExceptionMappingHandler` applies the request-timeout split to cancellations that escape a handler.
 
 | Marker interface/type            |      HTTP status | Problem type                          |
 | -------------------------------- | ---------------: | ------------------------------------- |
@@ -443,4 +444,4 @@ limits.
 
 ---
 
-**Document Version**: 1.4.0 **Last Updated**: 2026-11-17 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))
+**Document Version**: 1.4.0 **Last Updated**: 2026-12-30 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))

@@ -48,15 +48,15 @@ group run without a subcommand (`arolariu`, `arolariu docs`, `arolariu dev`) pri
 
 Global flags are accepted before or after the subcommand.
 
-| Flag                                  | Meaning                                                                                                                                                                                                                                                                                      |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--json`                              | Writes one JSON document to stdout for each command run and usage failure (see [Failures and JSON output](#failures-and-json-output) for the exceptions); human output is suppressed and effect/cli help/error text goes to stderr                                                           |
-| `--verbose`                           | Also emits debug diagnostics (the log level becomes at least `debug`). It has no short form: `-v` is `--version`                                                                                                                                                                             |
-| `--log-level <level>`                 | effect/cli's minimum Effect log level (`all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `none`); default `info`. It filters the `[arolariu::…]` log lines (`none` also hides warnings and errors) but not presenter output such as tables, success lines, or the `--json` document |
-| `--help`, `-h`                        | Prints effect/cli help for the selected command and exits `0`                                                                                                                                                                                                                                |
-| `--version`, `-v`                     | Prints the root `package.json` version                                                                                                                                                                                                                                                       |
-| `--completions <bash\|zsh\|fish\|sh>` | Prints an effect/cli shell completion script; PowerShell is not supported                                                                                                                                                                                                                    |
-| `--wizard`                            | effect/cli's interactive wizard for building a command line                                                                                                                                                                                                                                  |
+| Flag                                                    | Meaning                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json`                                                | Writes one JSON document to stdout for each command run and usage failure (see [Failures and JSON output](#failures-and-json-output) for the exceptions); human output is suppressed and effect/cli help/error text goes to stderr                                                                        |
+| `--verbose`                                             | Also emits debug diagnostics (the log level becomes at least `debug`). It has no short form: `-v` is `--version`                                                                                                                                                                                          |
+| `--log-level <level>`                                   | effect/cli's minimum Effect log level (`all`, `trace`, `debug`, `info`, `warn` or `warning`, `error`, `fatal`, `none`); default `info`. It filters the `[arolariu::…]` log lines (`none` also hides warnings and errors) but not presenter output such as tables, success lines, or the `--json` document |
+| `--help`, `-h`                                          | Prints effect/cli help for the selected command and exits `0`                                                                                                                                                                                                                                             |
+| `--version`, `-v`                                       | Prints the root `package.json` version                                                                                                                                                                                                                                                                    |
+| `--completions <bash\|zsh\|fish\|powershell\|sh\|pwsh>` | Prints an effect/cli shell completion script; `sh` selects bash and `pwsh` selects PowerShell                                                                                                                                                                                                             |
+| `--wizard`                                              | effect/cli's interactive wizard for building a command line                                                                                                                                                                                                                                               |
 
 ### Exit codes
 
@@ -380,10 +380,10 @@ npx eslint scripts\commands\generate scripts\commands\rates scripts\commands\doc
 `runCompose`) from [`container-runtime`](./container-runtime) on the [platform layer](#platform-layer). Each program resolves the container
 engine (`--engine`, then `AROLARIU_CONTAINER_ENGINE`, then the persisted `.arolariu/tooling.local.json` selection) and runs the shared
 preflight probes under the `<command>::preflight` log context (`prepareContainerEngine`), then drives the engine CLI, Compose provider, or
-AppHost through the `Process` service, so every test scripts the processes instead of spawning Docker, Podman, or AppHost. The image build
-(frontend and backend targets) and `dev selfhost start` run `generateArtifacts` silently first. Domain failures are `ContainerRuntimeError`;
-process failures stay `ProcessError`. Cancellation is fiber interruption: `runMain` interrupts the command, the `Process` scope finalizer
-stops the child (after the Ctrl+C grace period for the attached AppHost, Compose, image, and selfhost children, see
+AppHost through the `Process` service, so every test scripts the processes instead of spawning Docker, Podman, or AppHost. The frontend
+image build and `dev selfhost start` run `generateArtifacts` silently first. Domain failures are `ContainerRuntimeError`; process failures
+stay `ProcessError`. Cancellation is fiber interruption: `runMain` interrupts the command, the `Process` scope finalizer stops the child
+(after the Ctrl+C grace period for the attached AppHost, Compose, image, and selfhost children, see
 [Cancellation and cleanup](#cancellation-and-cleanup)), and the CLI exits `130` (`143` after `SIGTERM`).
 [`platform/cancellation.integration.test.ts`](./platform/cancellation.integration.test.ts) proves this end to end with
 [`platform/__fixtures__/cancellable-cli.ts`](./platform/__fixtures__/cancellable-cli.ts), whose inherited child spawns a grandchild. On
@@ -476,7 +476,7 @@ interrupts the whole run rather than failing the current phase.
 | [`commands/setup/actions.ts`](./commands/setup/actions.ts)                             | `SetupActions`: the consent-gated runner of every setup mutation                                                                                           |
 | [`commands/setup/phase-support.ts`](./commands/setup/phase-support.ts)                 | Native phase building blocks: `runPhaseCommand` (setup command defaults), `submitSetupAction`, and `phaseResult`                                           |
 | [`commands/setup/phase-testing.ts`](./commands/setup/phase-testing.ts)                 | Test support for the native phase tests: scripted commands, recording inspection/actions, and the counting clock                                           |
-| [`commands/setup/errors.ts`](./commands/setup/errors.ts)                               | `SetupActionFailed`, the typed failure of a setup action                                                                                                   |
+| [`commands/setup/errors.ts`](./commands/setup/errors.ts)                               | `SetupActionFailed` (a failed setup mutation) and `SetupPhaseFailed` (a failed phase precondition)                                                         |
 | [`commands/setup/types.ts`](./commands/setup/types.ts)                                 | `SetupInput`, `SetupContext`, `SetupPhaseDefinition`, `SetupAction`, `SetupRequirements`, and the status/scope/disposition contracts                       |
 | [`commands/setup/phases/workspace.ts`](./commands/setup/phases/workspace.ts)           | Prerequisite validation, root dependency-tree validation (run `npm ci` first), `.github/scripts` npm restore, and Website license/GraphQL/i18n preparation |
 | [`commands/setup/phases/dotnet.ts`](./commands/setup/phases/dotnet.ts)                 | .NET SDK install, workload/solution/tool restore, AppHost user secrets, and the local HTTPS dev certificate                                                |
@@ -574,7 +574,7 @@ outside that boundary.
 | [`commands/doctor/types.ts`](./commands/doctor/types.ts)                                   | Shared `DiagnosticResult`/`DoctorContext`/`DoctorInput`/`DoctorRequirements` contracts and diagnostic-result helpers                                                     |
 | [`commands/doctor/diagnostics.ts`](./commands/doctor/diagnostics.ts)                       | Shared diagnostic helpers for bounded evidence, error normalization, and diagnostic-result factories                                                                     |
 | [`commands/doctor/NetworkProbe.ts`](./commands/doctor/NetworkProbe.ts)                     | The bounded, `GET`-only `NetworkProbe` service (10 MiB body bound, one deadline for request and body)                                                                    |
-| [`commands/doctor/reporter.ts`](./commands/doctor/reporter.ts)                             | Stable per-check score weights, schema-v1 validation (`createDoctorReport`), and human rendering through `Presenter`                                                     |
+| [`commands/doctor/reporter.ts`](./commands/doctor/reporter.ts)                             | Stable per-check score weights, report validation (`createDoctorReport`), and human rendering through `Presenter`                                                        |
 | [`commands/doctor/modules/workspace.ts`](./commands/doctor/modules/workspace.ts)           | Repository root, git, Node/npm runtime, dependency trees, Nx workspace graph (read from repository metadata, see below), config files, host capacity, npm audit/outdated |
 | [`commands/doctor/modules/dotnet.ts`](./commands/doctor/modules/dotnet.ts)                 | .NET SDK/host/workloads, NuGet state, solution, local tools, HTTPS certificate trust, AppHost configuration and required local parameters, NuGet feed reachability       |
 | [`commands/doctor/modules/react.ts`](./commands/doctor/modules/react.ts)                   | Website packages, registry component dependency, environment, i18n, category inputs/licenses, Playwright, framework config                                               |
@@ -668,7 +668,7 @@ Focused validation for doctor, its reporter, every specialist module, `commands/
 
 ```powershell
 npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\commands\doctor scripts\commands\status scripts\inspection scripts\architecture.test.ts
-npx eslint scripts\commands\doctor scripts\commands\status scripts\inspection scripts\common\category-catalog-parity.test.ts
+npx eslint scripts\commands\doctor scripts\commands\status scripts\inspection
 git --no-pager diff --check
 ```
 

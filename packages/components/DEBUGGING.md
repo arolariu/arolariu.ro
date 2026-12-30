@@ -107,7 +107,7 @@ src/
 
 When inspecting components:
 
-- Expect **scoped class names** such as `button_button__abc12`
+- Expect **scoped class names** such as `button-l0JZc1`: the class name in the `.module.css` file plus a hash
 - Use the **Styles** panel source links to jump back to the original `.module.css` file
 - Inspect **Base UI data attributes** like `[data-open]`, `[data-disabled]`, and `[data-checked]` to understand state-driven styling
 
@@ -128,10 +128,10 @@ Create `.vscode/launch.json`:
       "request": "launch",
       "name": "Debug React App",
       "url": "http://localhost:3000",
-      "webRoot": "${workspaceFolder}/src",
+      "webRoot": "${workspaceFolder}",
       "sourceMapPathOverrides": {
         "*": "${webRoot}/*",
-        "webpack:///src/*": "${webRoot}/*",
+        "webpack:///src/*": "${webRoot}/src/*",
         "webpack:///./*": "${webRoot}/*",
         "webpack:///./~/*": "${webRoot}/node_modules/*",
         "node_modules/@arolariu/components/src/*": "${webRoot}/node_modules/@arolariu/components/src/*"
@@ -413,12 +413,12 @@ modules you use.
 ### Performance Monitoring
 
 ```tsx
-import {Profiler} from "react";
+import {Profiler, type ProfilerOnRenderCallback} from "react";
 import {Button} from "@arolariu/components/button";
 
-function onRenderCallback(id, phase, actualDuration) {
+const onRenderCallback: ProfilerOnRenderCallback = (id, phase, actualDuration) => {
   console.log(`${id} ${phase} took ${actualDuration}ms`);
-}
+};
 
 function App() {
   return (

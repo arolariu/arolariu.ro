@@ -83,6 +83,7 @@ BoundedContext/
 ├── Brokers/               # Thin external-system adapters
 ├── Endpoints/             # Protocol adapters
 ├── Modules/               # DI registration, endpoint mapping, metrics, logging
+├── Categories/            # Loader for the embedded category catalogs
 ├── Resources/Categories/  # Embedded flat category catalogs
 ├── Serialization/         # JSON converters
 └── Workers/               # Background host adapters
@@ -95,7 +96,8 @@ explicit example, not a layer violation.
 
 - **Aggregates** define consistency boundaries and protect domain invariants.
 - **Entities** have stable identity and lifecycle within the domain.
-- **Value objects** express immutable concepts through value equality.
+- **Value objects** express immutable concepts through value equality. Invoice `Product` (a mutable class) and `PaymentInformation` (a
+  record with settable properties) do not follow this today.
 - **Domain contracts** carry provider-neutral inputs and results between approved layers.
 
 Cross-aggregate sequencing belongs above aggregate-local behavior. Provider SDK types must not become domain contracts.
@@ -147,7 +149,8 @@ Protocol adapter
 ```
 
 Invoices adapters own transport validation, authorization context, request cancellation, DTO mapping, and response construction. They
-resolve the Invoices Management contract rather than lower-layer contracts.
+resolve the Invoices Management contract rather than lower-layer contracts. `UpdateProductRequestDto`, `InvoiceAnalysisRequestDto`, and
+`MerchantAnalysisRequestDto` are exceptions to adapter-side mapping: they pass through Management and are mapped in Processing.
 
 ### 3.2 Durable analysis workflow
 
@@ -231,4 +234,4 @@ The backend coverage target remains 85% or higher for domain and application cod
 
 ---
 
-**Document Version**: 1.3.0 **Last Updated**: 2026-11-17 **Reviewed By**: Alexandru-Razvan Olariu **Status**: ✅ Implemented
+**Document Version**: 1.3.0 **Last Updated**: 2026-12-30 **Reviewed By**: Alexandru-Razvan Olariu **Status**: ✅ Implemented

@@ -50,7 +50,7 @@ typography:
     fontFamily: "Caudex, Georgia, 'Times New Roman', serif"
     fontSize: 0.75rem
     fontWeight: 500
-    lineHeight: 1.5
+    lineHeight: 1.6
   code:
     fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
     fontSize: 0.875rem
@@ -143,16 +143,19 @@ type but stay calm. Expression is a property of the page, never of a data row.
 slab on the page is the footer.
 
 **The One Gradient Rule.** The primary, tertiary, secondary gradient appears as headline text or as a 1px call-to-action rim, and once per
-viewport. It is never a button fill, a card background or a divider.
+viewport. It is never a button fill, a card background or a divider. Several live buttons (for example `heroPrimaryBtn` in
+`HeroSection.module.scss` and `createButton` in `CreateInvoiceDialog.module.scss`), progress bars and card accent bars already break this;
+do not copy them.
 
 **The Soft Light Rule.** Depth is wide and quiet. Use the elevation scale below and blurred orbs; do not add dark, tight or colored drop
 shadows.
 
-**The Single Face Rule.** Caudex ships in one bold face, so every weight renders as that face. Do not rely on `font-weight` to build
-hierarchy; build it with size, color and spacing.
+**The Single Face Rule.** The site loads only the bold face of Caudex (the family also has a 400), so every weight renders as that face. Do
+not rely on `font-weight` to build hierarchy; build it with size, color and spacing.
 
 **The Token Reach Rule.** Colors reach the screen through the token layers. A literal hex in a component breaks presets and dark mode. The
-hero call to action (`white` on `black`) is the one documented literal; treat it as debt, not precedent.
+hero call to action (`white` on `black`) and the globe (`#8B5CF6` and `#6366F1` in `TechSphere.tsx`) are fixed, and 13 CSS Modules still
+contain hex values; treat them as debt, not precedent.
 
 ## Colors
 
@@ -183,8 +186,8 @@ site stylesheet; dark counterparts follow in a table. Names describe the role; e
 - **Ink** (`hsl(222.2 84% 4.9%)`, about `rgb(2 8 23)`): body text and headings.
 - **Slate Wash** (`hsl(210 40% 96.1%)`): muted fills, code blocks, quiet chips.
 - **Slate Mist** (`hsl(215.4 16.3% 46.9%)`): secondary text.
-- **Cloud** (`hsl(210 40% 98%)`): the elevated surface for stacked panels.
-- **Midnight Slate** (`hsl(222.2 47.4% 11.2%)`): the inverse surface, for dark panels inside a light page.
+- **Cloud** (`hsl(210 40% 98%)`): the elevated surface for stacked panels. Defined, but no component reads it yet.
+- **Midnight Slate** (`hsl(222.2 47.4% 11.2%)`): the inverse surface, for dark panels inside a light page. Also not read yet.
 - **Hairline** (`hsl(214.3 31.8% 91.4%)`) and **Hairline Strong** (`hsl(214.3 31.8% 82%)`): borders and dividers. Use the strong one when a
   border must survive on a tinted surface.
 
@@ -247,18 +250,18 @@ pays back.
 
 ### Hierarchy
 
-- **Display** (hero h1, 400 requested, 6rem on wide screens, 1.25 line height): the gradient headline. It steps down through 2.25rem, 3rem,
-  3.75rem and 6rem as the viewport grows.
+- **Display** (hero h1, 400 requested, 6rem on wide screens, 1.25 line height): the gradient headline. It steps up through the fluid `4xl`,
+  `5xl` (from `sm`), `6xl` (from `lg`) and `8xl` (from `xl`) tokens, whose maximums are 2.25rem, 3rem, 3.75rem and 6rem.
 - **Headline** (h2, 2.25rem fluid, 1.25): section titles. Fluid between a smaller size at 320px and the stated size at 1280px.
 - **Title** (h4 and card titles, 1.5rem fluid, 1.25): card and panel headings. Heading tokens use a semibold request.
 - **Body** (1rem, 1.5): paragraphs, with 1rem of space after each. Keep lines under about 65 to 75 characters.
-- **Label** (0.75rem, 500 requested): button text and compact controls, as sampled on the library `Button`.
+- **Label** (0.75rem, 500 requested, 1.6 line height): button text and compact controls, as declared by the library `Button`.
 - **Code** (0.875rem, mono): inline and block code on Slate Wash.
 
 ### Named Rules
 
-**The Fluid Heading Rule.** Headings use the fluid size tokens, which interpolate continuously between 320px and 1280px. Do not add
-breakpoint jumps for heading sizes.
+**The Fluid Heading Rule.** Headings use the fluid size tokens, which interpolate continuously between 320px and 1280px. The `h1` to `h6`
+defaults rely on them alone; the home hero and most About headings still step between tokens at breakpoints. Do not add new jumps.
 
 **The Dyslexic-Safe Rule.** Every layout must survive the swap to Atkinson Hyperlegible, which has different metrics than Caudex. Test with
 the font toggled before shipping a tight layout.
@@ -300,8 +303,9 @@ patterns and animated beams that read as light behind the glass.
 | xl    | `0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)` | `0 20px 25px -5px rgb(0 0 0 / 0.4), 0 8px 10px -6px rgb(0 0 0 / 0.3)` |
 | 2xl   | `0 25px 50px -12px rgb(0 0 0 / 0.25)`                                 | `0 25px 50px -12px rgb(0 0 0 / 0.6)`                                  |
 
-- **Cards:** hairline border plus the `2xl` shadow at rest on the marketing cards (measured live). Dense operating surfaces should stay on
-  the smaller steps; the `hover-lift` helper raises a card by 2px and moves it to the `lg` shadow.
+- **Cards:** the home feature cards pair a hairline border with the `2xl` shadow at rest (measured live), as do the code block and the
+  sign-in and sign-up cards. The About cards have no shadow at rest and rise to `lg` or `2xl` on hover. Invoice surfaces stay on the smaller
+  steps, mostly `md`; the `hover-lift` helper raises a card by 2px and moves it to the `lg` shadow.
 - **Orbs:** circular blurs (about 10rem wide, 48px blur) filled with the primary or tertiary color at 20% opacity, placed behind content.
 - **Frosted surfaces:** a 2 to 12px backdrop blur (the sign-in and sign-up cards use a raw 12px; the `/auth` chooser and marketing panel use
   4px) on a translucent card surface (the home code block uses 2px at 30% card opacity; the About pillar cards use 8px at 50%; invoice
@@ -319,13 +323,15 @@ contrast over an orb, a beam or a grid, raise the surface opacity; do not remove
 
 ## Shapes
 
-Shapes are soft but not bubbly. The site stylesheet defaults to an 8px radius; cards step up to 12px; call-to-action and toggle controls are
-full pills. The shared component library rounds its controls from a 14px base radius, which yields 11.2px on `Button`.
+Shapes are soft but not bubbly. The site stylesheet defaults to an 8px radius, and its cards use 8px or 12px; call-to-action and toggle
+controls are full pills. The shared component library derives its own radii from a 14px base: 11.2px on `Button`, `Input`, `Tabs` and
+`Badge`, and 14px on `Card` and `Dialog`.
 
-- **Small** (2px, 6px): chips, badges, code spans.
-- **Default** (8px): inputs, code blocks, tabs.
-- **Card** (12px): feature and invoice cards.
-- **Panel** (16px, 24px): dialogs and large panels.
+- **Small** (2px, 6px): inline code and compact navigation links.
+- **Default** (8px): code blocks and About cards.
+- **Card** (12px): the home feature cards and The Author's biography card.
+- **Panel** (16px): the sign-in and sign-up cards, the auth illustration panel and The Platform's feature modal. The 24px step only shapes
+  the blurred glow behind the sign-in and sign-up cards.
 - **Pill** (9999px): the hero call to action, the theme toggle and avatars.
 
 ### Named Rules
@@ -346,9 +352,10 @@ hand-tune a library control to match a site card; wrap or compose instead.
 
 ### Cards
 
-- **Corner style:** 12px.
-- **Background:** Paper, with the elevated surface for nested panels.
-- **Shadow:** see Elevation; marketing cards use `2xl`, operating cards use `sm` with a `lg` lift.
+- **Corner style:** 8px or 12px on site cards; 14px on the library `Card`.
+- **Background:** Paper, or a translucent Paper on frosted cards.
+- **Shadow:** see Elevation. The home feature cards use `2xl`, invoice surfaces mostly `md`, and the library `Card` ships its own faint
+  `0 1px 3px` shadow.
 - **Border:** 1px Hairline. The `card-hover` helper tints it toward the primary color at 30% opacity on hover for interactive cards.
 - **Internal padding:** 32px on the marketing feature cards (measured live).
 
@@ -374,9 +381,9 @@ hand-tune a library control to match a site card; wrap or compose instead.
 
 ### Feedback
 
-- **Toasts** appear in one labelled notification region and sit on the toast layer. Success, info and neutral toasts auto-dismiss after 5
-  seconds (`DEFAULT_CONFIRMATION_TIMEOUT_MS` in `src/lib/notify.ts`); errors, warnings and loading toasts stay until the visitor closes
-  them.
+- **Toasts** appear in one labelled notification region above everything else (the library viewport sets its own `z-index: 9999`, outside
+  the site scale). Success, info and neutral toasts auto-dismiss after 5 seconds (`DEFAULT_CONFIRMATION_TIMEOUT_MS` in `src/lib/notify.ts`);
+  errors, warnings and loading toasts stay until the visitor closes them.
 - **Skeletons** are the loading pattern: route loading files for the invoice flows mirror the final layout instead of showing a spinner.
 - **Empty states** explain what is missing and offer the next action, such as uploading a first receipt.
 
@@ -396,10 +403,10 @@ headline, and keep the rest of the page calm.
 
 Motion confirms and orients; it does not decorate content that is trying to be read.
 
-- **Durations:** 0, 100, 150, 250, 350, 500 and 700ms. The default is 150ms; 500ms and 700ms are defined for entrances and page-level moves
-  but are not yet consumed in SCSS.
+- **Durations:** 0, 100, 150, 250, 350, 500 and 700ms. The default is 150ms; 0ms, 500ms and 700ms are defined but not yet consumed in SCSS.
 - **Easing:** the standard curve `cubic-bezier(0.4, 0, 0.2, 1)` for most motion, `ease-out` `cubic-bezier(0, 0, 0.2, 1)` for entering
-  elements, and a spring `cubic-bezier(0.34, 1.56, 0.64, 1)` for playful confirmations.
+  elements, and a spring `cubic-bezier(0.34, 1.56, 0.64, 1)` for playful confirmations. Of these tokens, only the standard curve is consumed
+  in SCSS today.
 - **Scroll reveal:** sections fade and rise once as they enter the viewport. Reveals are one-shot on most pages.
 - **Reduced motion:** a global `*` rule in `animations/_transitions.scss` collapses CSS animation and transition durations under
   `prefers-reduced-motion`, and the globe stops animating. The `motion/react` reveals are not covered by those helpers (no global motion
@@ -415,8 +422,9 @@ Motion confirms and orients; it does not decorate content that is trying to be r
 
 ### Do:
 
-- **Do** reach for tokens: `var(--primary)`, `var(--foreground)`, the spacing, radius and shadow scales, and the library's `--ac-*`
-  variables inside library components.
+- **Do** reach for tokens: `color("primary")` and `color-alpha("primary", 0.2)` in SCSS, the spacing, radius and shadow scales, and the
+  library's `--ac-*` variables inside library components. The site variables hold HSL channels, so a bare `var(--primary)` is not a color;
+  wrap it in `hsl()`.
 - **Do** test every new surface in light and dark, with at least two presets, with the dyslexic font on, and with a reduced-motion
   preference.
 - **Do** write the gradient on headline text with a transparent text fill and a solid fallback color, and keep it to one headline per view.

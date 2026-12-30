@@ -69,7 +69,7 @@ Every user-facing command is a subcommand of `scripts/cli.ts`:
 | Testing           | `test e2e`                                                                    | `scripts/commands/e2e/`                                              |
 | Quality           | `format`, `lint`                                                              | `scripts/commands/quality/` (spawns the frozen closure, section 3.2) |
 
-The service boundary also applies to supporting production modules under `scripts/**`, including the inspection providers and the two
+The service boundary also applies to supporting production modules under `scripts/**`, including the inspection providers and the three
 inspection worker entrypoints. The exclusions are defined in section 3.
 
 ### 1.4 Goals
@@ -153,7 +153,7 @@ them to memory.
 | Kept                 | The Piscina format/lint closure and its private modules (section 3.2), including `execa`. Also kept: Nx Devkit, envinfo, systeminformation, `@azure/storage-blob`.                                                                                                   |
 | Topology             | One root CLI `scripts/cli.ts` with subcommands; npm script names remain as thin aliases (section 4).                                                                                                                                                                 |
 | CLI compatibility    | Free redesign; all callers were updated in the same change. Slash aliases are removed.                                                                                                                                                                               |
-| Dependencies         | `effect` and `@effect/platform-node` (currently `4.0.6`), pinned exactly and kept in lockstep. `@effect/vitest` is **not** used; the local `effectTest` helper covers the need (section 16.7).                                                                       |
+| Dependencies         | `effect` and `@effect/platform-node`, pinned exactly in the root `package.json` and kept in lockstep. `@effect/vitest` is **not** used; the local `effectTest` helper covers the need (section 16.7).                                                                |
 | Removed dependencies | `commander`.                                                                                                                                                                                                                                                         |
 | Secrets              | Typed `Redacted<string>` from the point they are read; no output masking (section 12.3, accepted risk).                                                                                                                                                              |
 
@@ -193,7 +193,7 @@ The architecture applies to every production module under `scripts/**` outside t
 - `scripts/platform/**`;
 - `scripts/container-runtime/**` and `scripts/inspection/**`, including the `aggregate-worker.ts`, `workspace.worker.ts`, and
   `workspace-facts.worker.ts` child-process entrypoints;
-- the shared repository helpers `common/repository-paths.ts`, `common/requirements.ts`, `common/tooling-config.ts`, and
+- the shared repository helpers `common/repository-paths.ts`, `common/requirements.ts`, and `common/tooling-config.ts`.
 
 ### 3.2 Frozen Format and Lint Closure
 
@@ -278,15 +278,15 @@ aliases (`/h`, `/v`, `/q`, `/?`, and the rest) and `normalizeSlashArguments` no 
 
 ### 4.3 Global Flags
 
-| Flag                                  | Meaning                                                                                                          |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `--json`                              | One JSON document on stdout per completed command run or usage failure, with the exceptions in section 7.6       |
-| `--verbose`                           | Also emit debug diagnostics (the log level becomes at least `debug`); no short form, because `-v` is `--version` |
-| `--log-level <level>`                 | `effect/cli` minimum log level of the `[arolariu::...]` log lines; default `info`, `none` hides warnings too     |
-| `--help`, `-h`                        | Print help for the selected command and exit `0`                                                                 |
-| `--version`, `-v`                     | Print the root `package.json` version                                                                            |
-| `--completions <bash\|zsh\|fish\|sh>` | Print a shell completion script; PowerShell is not supported                                                     |
-| `--wizard`                            | `effect/cli` interactive command-line builder                                                                    |
+| Flag                                                    | Meaning                                                                                                          |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `--json`                                                | One JSON document on stdout per completed command run or usage failure, with the exceptions in section 7.6       |
+| `--verbose`                                             | Also emit debug diagnostics (the log level becomes at least `debug`); no short form, because `-v` is `--version` |
+| `--log-level <level>`                                   | `effect/cli` minimum log level of the `[arolariu::...]` log lines; default `info`, `none` hides warnings too     |
+| `--help`, `-h`                                          | Print help for the selected command and exit `0`                                                                 |
+| `--version`, `-v`                                       | Print the root `package.json` version                                                                            |
+| `--completions <bash\|zsh\|fish\|powershell\|sh\|pwsh>` | Print a shell completion script (`sh` selects bash, `pwsh` selects PowerShell)                                   |
+| `--wizard`                                              | `effect/cli` interactive command-line builder                                                                    |
 
 `--json` and `--verbose` are root settings (`commands/flags.ts`) accepted before or after the subcommand. A command group run without a
 subcommand (`arolariu`, `arolariu docs`, `arolariu dev`) prints its help and exits `0`.
@@ -318,8 +318,8 @@ and the `Environment`, provides the per-invocation `commandLayer` (`OutputSettin
 ### 4.6 Composition
 
 Commands compose plain effects, never sibling processes or JSON round trips. Status runs `runDoctor({quick: true, verbose: false})` in the
-same concurrent batch as its collectors; the image build and `dev selfhost start` run `generateArtifacts` silently. Composed programs share
-the invocation's `Inspection` service, so one inspection session serves both.
+same concurrent batch as its collectors; the frontend image build and `dev selfhost start` run `generateArtifacts` silently. Composed
+programs share the invocation's `Inspection` service, so one inspection session serves both.
 
 ### 4.7 Direct Entrypoints
 
@@ -484,15 +484,16 @@ keeps its worker-facing `{code, output}` result.
 
 `platform/exit.ts` `exitCodeFor(exit, lastSignal)` is the only mapping, and only `scripts/cli.ts` and `platform/worker.ts` call it:
 
-|  Exit | Outcome                                                                                                         |
-| ----: | --------------------------------------------------------------------------------------------------------------- |
-|   `0` | Success, including `--help`, a bare command group, `--version`, and `--completions`                             |
-|   `1` | `ReportedFailure{exitCode: 1}` (a business-negative result after its full output), a typed failure, or a defect |
-|   `2` | A `CliError` usage or parse failure, or `ReportedFailure{exitCode: 2}`                                          |
-| `130` | Interruption after `SIGINT`, interruption with no recorded signal, or a terminal quit (`QuitError`)             |
-| `143` | Interruption after `SIGTERM`                                                                                    |
+|  Exit | Outcome                                                                                                                               |
+| ----: | ------------------------------------------------------------------------------------------------------------------------------------- |
+|   `0` | Success, including `--help`, a bare command group, `--version`, and `--completions`                                                   |
+|   `1` | `ReportedFailure{exitCode: 1}` (a business-negative result after its full output), a typed failure, or a defect                       |
+|   `2` | A `CliError` usage or parse failure, or `ReportedFailure{exitCode: 2}`                                                                |
+| `130` | Interruption after `SIGINT`, interruption with no recorded signal whose cause holds only interrupts, or a terminal quit (`QuitError`) |
+| `143` | Interruption after `SIGTERM`                                                                                                          |
 
-Interruption takes precedence over any failure, finalizer failures included, so a signalled run keeps its signal exit code.
+A signalled run keeps its signal exit code even when a failure, a finalizer failure included, accompanies the interruption. Without a
+recorded signal, the accompanying failure's exit code applies.
 
 ### 7.2 Failure Types
 
@@ -662,8 +663,8 @@ fails the Status run. The five collector sections (`workspaces`, `nxEdges`, `git
 ### 10.1 Architecture Tests
 
 `scripts/architecture.test.ts` enforces the boundary with the TypeScript compiler API. `scripts/common/output-policy.test.ts` keeps the
-direct-output guards. No new ESLint rule is added for this boundary; the existing output, prompt, and Doctor read-only ESLint restrictions
-stay as immediate feedback.
+direct-output guards. No new ESLint rule is added for this boundary; the existing output and prompt ESLint restrictions stay as immediate
+feedback.
 
 ### 10.2 Rules
 
@@ -679,7 +680,7 @@ stay as immediate feedback.
 6. `@effect/platform-node` is imported only inside `scripts/platform/` and by `scripts/cli.ts`.
 7. Effect runtimes (`Effect.run*`, `ManagedRuntime.make`, `NodeRuntime.runMain`) start only in `scripts/cli.ts`, `platform/worker.ts`,
    `platform/testing.ts`, and the synchronous logger sink in `platform/Output.ts`.
-8. The only production modules with an `import.meta.main` block are the five of section 4.7, with the block contents restricted as described
+8. The only production modules with an `import.meta.main` block are the six of section 4.7, with the block contents restricted as described
    there.
 9. The platform fixtures under `scripts/platform/__fixtures__/` are the only modules exempt from these production scans.
 10. The read-only families (`scripts/inspection/**`, `scripts/commands/{doctor,status}/**`) never import a mutating capability
@@ -694,20 +695,21 @@ Architecture tests do not replace command behavior tests.
 
 ## 11. Package Ownership
 
-| Package                 | Version   | Ownership                                                                                                                  |
-| ----------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `effect`                | `4.0.6`   | Services, layers, fibers, scopes, `effect/cli`, `FileSystem`, `HttpClient`, `ChildProcessSpawner`, `Terminal`, test clock  |
-| `@effect/platform-node` | `4.0.6`   | Node adapters (`NodeServices`, `NodeHttpClient`, `NodeRuntime`); imported only by `scripts/platform/` and `scripts/cli.ts` |
-| `@nx/devkit`            | `24.0.1`  | Project discovery and dependency graph (workspace worker)                                                                  |
-| `envinfo`               | `7.21.0`  | Generic tooling inventory (aggregate worker)                                                                               |
-| `systeminformation`     | `5.33.16` | Generic host inventory (aggregate worker)                                                                                  |
-| `@azure/storage-blob`   | `12.34.0` | Azurite provisioning (`LocalBlobStorageLive`)                                                                              |
-| `execa`                 | `10.2.1`  | Frozen closure only (`common/runner.execa.ts`)                                                                             |
-| `piscina`               | `5.3.2`   | Frozen closure only (format/lint pools)                                                                                    |
+| Package                 | Ownership                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `effect`                | Services, layers, fibers, scopes, `effect/cli`, `FileSystem`, `HttpClient`, `ChildProcessSpawner`, `Terminal`, test clock  |
+| `@effect/platform-node` | Node adapters (`NodeServices`, `NodeHttpClient`, `NodeRuntime`); imported only by `scripts/platform/` and `scripts/cli.ts` |
+| `@nx/devkit`            | Project discovery and dependency graph (workspace worker)                                                                  |
+| `envinfo`               | Generic tooling inventory (aggregate worker)                                                                               |
+| `systeminformation`     | Generic host inventory (aggregate worker)                                                                                  |
+| `@azure/storage-blob`   | Azurite provisioning (`LocalBlobStorageLive`)                                                                              |
+| `execa`                 | Frozen closure only (`common/runner.execa.ts`)                                                                             |
+| `piscina`               | Frozen closure only (format/lint pools)                                                                                    |
 
 `effect` and `@effect/platform-node` stay pinned exactly and move in lockstep. The exact pins are owned by the
-[root package manifest](../../package.json). A new package requires a concrete missing capability, comparison against the existing platform,
-exact version approval, a security and transitive-dependency review, and adapter ownership and rollback.
+[root package manifest](https://github.com/arolariu/arolariu.ro/blob/main/package.json). A new package requires a concrete missing
+capability, comparison against the existing platform, exact version approval, a security and transitive-dependency review, and adapter
+ownership and rollback.
 
 ---
 
@@ -929,7 +931,7 @@ Revision 3 is complete when:
 | On POSIX, a `SIGTERM` sent to the CLI alone, or a programmatic interruption, reaches only the direct child of a terminal-attached (`tee`/`inherit`) child, because that child must stay in the terminal's process group to prompt and to receive Ctrl+C. | Accepted. A terminal Ctrl+C or hang-up reaches the whole foreground group; signal the process group to stop every descendant. Captured children keep the process-group tree kill.              |
 | Newman has no live progress, because its output is captured and re-emitted after redaction.                                                                                                                                                              | Accepted in exchange for keeping the E2E token out of the output.                                                                                                                              |
 | Startup time increased: `doctor --quick` +14.7% at the root-CLI cohort and a further +9.3% at the inspection cohort, `status` +3.9% at each, `--help` about +1.6 s.                                                                                      | Accepted (section 13).                                                                                                                                                                         |
-| The 90% global branch-coverage threshold of the scripts suite already failed before revision 3 and still fails (about 85%), so the suite exits `1` on coverage alone.                                                                                    | Accepted as pre-existing; thresholds are unchanged.                                                                                                                                            |
+| The 90% global branch-coverage threshold of the scripts suite already failed before revision 3 and still failed when it landed (about 85%), so a run with coverage enabled exits `1` on coverage alone.                                                  | Accepted as pre-existing; thresholds are unchanged.                                                                                                                                            |
 | The format/lint closure still runs on Execa and the legacy logger.                                                                                                                                                                                       | Accepted until the follow-up of section 20.                                                                                                                                                    |
 
 ---
@@ -958,4 +960,4 @@ Revision 3 is complete when:
 
 ---
 
-**Document Version**: 3.1.0 **Last Updated**: 2026-11-17 **Status**: Implemented
+**Document Version**: 3.1.0 **Last Updated**: 2026-12-30 **Status**: Implemented

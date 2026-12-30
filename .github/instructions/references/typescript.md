@@ -42,7 +42,8 @@ function readTitle(data: unknown): string {
 
 Domain-specific guards live beside the types they validate (for example `isAllergenAssessment` in
 `sites/arolariu.ro/src/types/invoices/Allergen.ts`), not in the shared `guards.ts` module. Add a new guard beside its type; do not grow the
-shared module with domain checks.
+shared module with domain checks. The category guards (`isInvoiceCategory`, `isMerchantCategory`, `isProductCategory`) are the exception:
+they live in `sites/arolariu.ro/src/lib/categories/categoryCatalog.ts` because they check membership in the bundled catalogs.
 
 ## Transport validation at the trust boundary
 
@@ -60,6 +61,8 @@ Design rules encoded in that module (read the file before adding a parser):
 - A field that is present but invalid always throws; a field that is absent may receive a safe default only when the type has a clear zero
   value and the backend legitimately omits it.
 - The GUID predicate reuses `validateStringIsGuidType` from `@/lib/utils.generic` — it does not introduce a second UUID regex.
+- Category updates go through `serializeCategoryUpdate`: an omitted category preserves the stored value and `null` becomes the API's `-1`
+  clear command. Responses still use `null` for "no category".
 
 ```ts
 // sites/arolariu.ro/src/types/invoices/transport.ts
@@ -99,10 +102,9 @@ the established pattern for converting an `asserts` function into a type predica
 contract (see `sites/arolariu.ro/src/lib/utils.server.ts`):
 
 ```ts
-export type ServerActionResult<T> = Promise<
-  | Readonly<{success: true; data: T; error?: never}>
-  | Readonly<{success: false; data?: never; error: {code: ServerActionErrorCode; message: string; status?: number}}>
->;
+type ServerActionFailure = Readonly<{success: false; data?: never; error: {code: ServerActionErrorCode; message: string; status?: number}}>;
+
+export type ServerActionResult<T> = Promise<Readonly<{success: true; data: T; error?: never}> | ServerActionFailure>;
 ```
 
 The `error?: never` / `data?: never` pair excludes incompatible payloads on the opposite branch. It does not prohibit reading the optional

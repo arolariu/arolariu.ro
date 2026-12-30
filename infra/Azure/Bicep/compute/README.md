@@ -16,10 +16,10 @@ This module provisions Linux-based Azure App Service Plans for production and de
 
 ## 🏗️ Resources Created
 
-| Resource Type    | Name Pattern           | SKU        | Purpose                      |
-| ---------------- | ---------------------- | ---------- | ---------------------------- |
-| App Service Plan | `{prefix}-production`  | B2 (Basic) | Production web applications  |
-| App Service Plan | `{prefix}-development` | B1 (Basic) | Development web applications |
+| Resource Type    | Name Pattern           | SKU        | Purpose                                                                                  |
+| ---------------- | ---------------------- | ---------- | ---------------------------------------------------------------------------------------- |
+| App Service Plan | `{prefix}-production`  | B2 (Basic) | Main website and API                                                                     |
+| App Service Plan | `{prefix}-development` | B1 (Basic) | Dev site and the exp configuration proxy, which the production website and API depend on |
 
 ## 📊 **Architecture**
 
@@ -30,8 +30,8 @@ graph TB
         ASP2[Development App Service Plan<br/>B1 - Basic, 1 instance]
     end
 
-    ASP1 --> WEB1[Production Web Apps]
-    ASP2 --> WEB2[Development Web Apps]
+    ASP1 --> WEB1[Main website, API]
+    ASP2 --> WEB2[Dev site, exp]
 ```
 
 ## 🔧 Parameters
@@ -82,7 +82,7 @@ module computeDeployment 'compute/deploymentFile.bicep' = {
 
 ## 🛠️ Maintenance
 
-- Integrates with Application Insights, Log Analytics, Azure Monitor
+- Plan CPU and memory metrics are available in Azure Monitor; the module deploys no diagnostic settings or alerts
 - Both plans run a single instance (capacity 1); Basic tier has no autoscale — upgrade to Standard (S1+) for automatic scaling and
   deployment slots
 
@@ -114,5 +114,5 @@ module computeDeployment 'compute/deploymentFile.bicep' = {
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

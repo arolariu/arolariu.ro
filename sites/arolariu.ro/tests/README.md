@@ -18,14 +18,15 @@ reserved for Playwright E2E.
 
 `npm run test:unit` runs three disjoint projects. `vitest.config.ts` uses file paths to select the `website-lean` and `server-http` suites.
 The `website-lean` project has no shared setup or legacy server aliases. Utilities, validators, parsers, and email rendering tests run in
-Node; export, navigation, and preferences tests opt into Happy DOM and supply only the boundaries they consume. The `server-http` project
-runs the real invoice actions, configuration, JWT signing, and transport. Its setup uses synthetic configuration, substitutes Clerk, and
-intercepts HTTP. The action tests run in Node; dialog and wizard tests select Happy DOM in the same project so they can exercise the real
-actions from the UI without legacy aliases. Tests that reach Next.js cache invalidation or routing substitute those framework boundaries.
-The `website` project still uses the legacy stubs for the remaining suites.
+Node; export, health-score, navigation, and preferences tests opt into Happy DOM and supply only the boundaries they consume. The
+`server-http` project runs the real invoice actions, configuration, JWT signing, and transport. Its setup uses synthetic configuration,
+substitutes Clerk, and intercepts HTTP. The action tests run in Node; dialog and wizard tests select Happy DOM in the same project so they
+can exercise the real actions from the UI without legacy aliases. Tests that reach Next.js cache invalidation or routing substitute those
+framework boundaries. The `website` project still uses the legacy stubs for the remaining suites.
 
-The scan action suites in `server-http` use the real configuration and storage adapter. `tests/setup/blob-sdk.ts` supplies only the Azure
-SDK boundary and a test-only storage endpoint response; the repository still chooses the container, maps metadata, and sends decoded bytes.
+The `server-http` suites that reach blob storage (the scan actions, `createInvoiceFromScans`, and the create-invoice retry test) use the
+real configuration and storage adapter. `tests/setup/blob-sdk.ts` supplies only the Azure SDK boundary and a test-only storage endpoint
+response; the repository still chooses the container, maps metadata, and sends decoded bytes.
 
 Prefer the real repository implementation for new tests. The legacy aliases below document existing migration debt, not seams to add to new
 tests.
@@ -42,7 +43,7 @@ tests.
 │  Use vi.fn(impl) — survives restoreMocks: true.         │
 ├─────────────────────────────────────────────────────────┤
 │  Tier 2: GLOBAL MOCKS  (vitest.setup.ts)                │
-│  vi.mock() calls applied to every test file.            │
+│  vi.mock() calls applied to every `website` test file.  │
 │  Browser APIs and SDK shims (next/navigation, Clerk).   │
 ├─────────────────────────────────────────────────────────┤
 │  Tier 3: PER-TEST MOCKS  (inline in test files)         │
@@ -54,7 +55,7 @@ tests.
 ### Resolution order
 
 1. **Alias resolution** (vitest.config.ts): `@/instrumentation.server` → `tests/stubs/instrumentation.server.ts`
-2. **Global mocks** (vitest.setup.ts): `vi.mock("next/navigation", ...)` applied to all tests
+2. **Global mocks** (vitest.setup.ts): `vi.mock("next/navigation", ...)` applied to every `website` project test
 3. **Per-test mocks** (test file): `vi.mock("resend", ...)` applied to that test only
 
 If a module has a stub, the stub IS the module — no `vi.mock()` needed in vitest.setup.ts. Tests should not inline-mock aliased stubs just
@@ -74,15 +75,18 @@ Stubs are for modules that **cannot be imported** in happy-dom because they:
 
 ### Stubbed Modules
 
-| Stub File                            | Replaces                            | Why                                     |
-| ------------------------------------ | ----------------------------------- | --------------------------------------- |
-| `server-only.ts`                     | `server-only`                       | No-op (build marker)                    |
-| `instrumentation.server.ts`          | `@/instrumentation.server`          | OTel SDKs crash in happy-dom            |
-| `lib/config/configProxy.ts`          | `@/lib/config/configProxy`          | Imports server-only + Azure credentials |
-| `lib/utils.server.ts`                | `@/lib/utils.server`                | Imports server-only + jose              |
-| `lib/azure/storageClient.ts`         | `@/lib/azure/storageClient`         | Imports server-only + Azure Blob SDK    |
-| `lib/actions/storage/fetchConfig.ts` | `@/lib/actions/storage/fetchConfig` | Server action                           |
-| `lib/actions/user/fetchUser.ts`      | `@/lib/actions/user/fetchUser`      | Server action (Clerk + JWT)             |
+The `server-only` and `client-only` markers are aliased in all three projects; the other stubs apply only to `website`.
+
+| Stub File                            | Replaces                            | Why                                                                                                    |
+| ------------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `server-only.ts`                     | `server-only`                       | No-op (build marker)                                                                                   |
+| `client-only.ts`                     | `client-only`                       | No-op (build marker)                                                                                   |
+| `instrumentation.server.ts`          | `@/instrumentation.server`          | OTel SDKs crash in happy-dom                                                                           |
+| `lib/config/configProxy.ts`          | `@/lib/config/configProxy`          | Imports server-only + Azure credentials                                                                |
+| `lib/utils.server.ts`                | `@/lib/utils.server`                | Mocks HTTP and JWT helpers; re-exports the real `createHttpErrorResult` and `mapHttpStatusToErrorCode` |
+| `lib/azure/storageClient.ts`         | `@/lib/azure/storageClient`         | Imports server-only + Azure Blob SDK                                                                   |
+| `lib/actions/storage/fetchConfig.ts` | `@/lib/actions/storage/fetchConfig` | `server-only` config reader                                                                            |
+| `lib/actions/user/fetchUser.ts`      | `@/lib/actions/user/fetchUser`      | Server action (Clerk + JWT)                                                                            |
 
 ### Key: `vi.fn(impl)` vs `vi.fn()`
 
@@ -209,8 +213,8 @@ expect(mockSendEmail).toHaveBeenCalledWith({to: "user@test.com", ...});
 
 ### Pattern C: Azure Blob storage (aliased stub)
 
-`@/lib/azure/storageClient` resolves to the Tier 1 stub, where Blob helpers such as `uploadBlobObject` are bare `vi.fn()`s. Import the
-helper the code under test calls and configure it in `beforeEach`; do not rebuild the Blob client chain:
+In the `website` project, `@/lib/azure/storageClient` resolves to the Tier 1 stub, where Blob helpers such as `uploadBlobObject` are bare
+`vi.fn()`s. Import the helper the code under test calls and configure it in `beforeEach`; do not rebuild the Blob client chain:
 
 ```typescript
 import {uploadBlobObject} from "@/lib/azure/storageClient";
@@ -222,8 +226,9 @@ beforeEach(() => {
 });
 ```
 
-Only `src/lib/azure/storageClient.test.ts` exercises `createBlobClient`: it calls `vi.unmock("@/lib/azure/storageClient")` and tests the
-real module against a mocked `@azure/storage-blob`.
+Within that project, only `src/lib/azure/storageClient.test.ts` exercises `createBlobClient`: it calls
+`vi.unmock("@/lib/azure/storageClient")` and tests the real module against a mocked `@azure/storage-blob`. The `server-http` suites reach
+the real adapter through `tests/setup/blob-sdk.ts`.
 
 ---
 
@@ -267,7 +272,7 @@ it("renders title", () => {
 
 ### `restoreMocks: true` in base config
 
-The root `vitest.config.ts` sets `mockReset: true`, `clearMocks: true`, `restoreMocks: true`. This means between tests:
+The root `vitest.config.ts` sets `mockReset: true` and `restoreMocks: true`. This means between tests:
 
 - All `mockImplementation()` calls are stripped
 - All `mockReturnValue()` / `mockResolvedValue()` calls are cleared
@@ -296,7 +301,8 @@ You cannot `await import()` inside `vi.hoisted()`. Only use it to create mock ob
 
 ## Coverage
 
-Thresholds (enforced in CI): **90%** for statements, branches, functions, and lines.
+Thresholds: **90%** for statements, branches, functions, and lines. Coverage is always enabled, so they apply to every run, local and
+single-file runs included.
 
 Effective exclusions are the union of the `coverage.exclude` arrays in the [root `vitest.config.ts`](../../../vitest.config.ts) and the
 [site `vitest.config.ts`](../vitest.config.ts). Besides build output, generated files, Storybook, `tests/`, test and spec files, config and
@@ -304,8 +310,7 @@ setup files, and the OTel bootstrap (`instrumentation.ts`, `instrumentation.serv
 
 - Type definitions: `**/*.d.ts`, `**/types/**/*.ts`
 - Side-effect infrastructure: `**/telemetry.ts`, `**/proxy.ts`
-- Presentational and template files: `**/emails/**/*.tsx`, `**/export/InvoicePDF.tsx`, `src/components/Navigation.tsx`,
-  `src/app/_components/PreferencesSubscriptions.tsx`, `**/*.stories.tsx`
+- Template and story files: `**/emails/**/*.tsx`, `**/export/InvoicePDF.tsx`, `**/*.stories.tsx`
 - Styles: `**/*.css`, `**/*.scss`, `**/*.module.scss`
 
 ---
@@ -316,7 +321,8 @@ setup files, and the OTel bootstrap (`instrumentation.ts`, `instrumentation.serv
 sites/arolariu.ro/
 ├── tests/
 │   ├── stubs/                 ← Tier 1: module alias stubs
-│   ├── helpers/               ← Shared Vitest utilities (renderWithProviders, invokeHookCallback, chart layout)
+│   ├── setup/                 ← server-http project setup and the Azure Blob SDK boundary
+│   ├── helpers/               ← Shared Vitest utilities (renderWithProviders, invokeHookCallback, chart layout, invoice fixtures)
 │   │   └── builders/          ← Test data builders (TestDataBuilder)
 │   ├── config/                ← Playwright environment, projects, and reporters
 │   ├── fixtures/              ← Playwright fixtures (a11y, base, navigation)
@@ -328,7 +334,7 @@ sites/arolariu.ro/
 │   ├── playwright-helpers.ts  ← Playwright navigation retry helpers
 │   └── README.md              ← This file
 ├── playwright.config.ts       ← Playwright E2E config
-├── vitest.config.ts           ← Alias resolution + coverage config
+├── vitest.config.ts           ← Vitest projects, alias resolution + coverage config
 ├── vitest.setup.ts            ← Tier 2: global mocks
 └── src/
     ├── **/*.test.ts(x)        ← Tier 3: Vitest tests colocated with source

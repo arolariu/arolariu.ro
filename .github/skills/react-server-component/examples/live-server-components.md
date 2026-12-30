@@ -58,8 +58,8 @@ interactive island.
 ### Inspect
 
 Derive the exact typed `metadata` selector branch from the neighboring route and verify all locales. `about/page.spec.tsx` is the current
-colocated route test; the privacy-policy route has no colocated spec, so do not claim that example proves route behavior beyond its live
-source.
+colocated route test; `(privacy-and-terms)/legal.spec.tsx` covers the privacy-policy page's load, structure, accessibility, and viewports.
+Neither asserts metadata.
 
 ## Server data with streaming client interaction
 
@@ -116,9 +116,9 @@ security behavior; inspect them for ownership only and never copy or change them
 
 ### Why representative
 
-Together they show the difference between the live Clerk matcher, a server-side redirect for an already authenticated visitor, and an
-interactive auth screen. The current route spec covers structure/accessibility but does not directly assert the authenticated redirect
-branch; treat that as a coverage gap rather than evidence the redirect is tested.
+Together they show the difference between the live Clerk middleware's admin-path check, a server-side redirect for an already authenticated
+visitor, and an interactive auth screen. The current route spec covers structure/accessibility but does not directly assert the
+authenticated redirect branch; treat that as a coverage gap rather than evidence the redirect is tested.
 
 ### Inspect
 

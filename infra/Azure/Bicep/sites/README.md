@@ -14,8 +14,8 @@ The sites module creates six web applications and static sites:
 - **CV Portfolio**: Personal CV/resume site (cv.arolariu.ro) - SvelteKit
 - **Documentation Portal**: Static documentation site (docs.arolariu.ro) - Docusaurus
 
-`status-arolariu-ro.bicep` (status.arolariu.ro, a Free Static Web App) is present but not wired (not deployed): `deploymentFile.bicep` does
-not reference it.
+`status-arolariu-ro.bicep` (status.arolariu.ro, a Free Static Web App) is present but not wired: `deploymentFile.bicep` does not reference
+it. `official-status-trigger.yml` deploys the live status site to a Static Web App that these templates do not create.
 
 ## 🏗️ **Resources Created**
 
@@ -31,16 +31,16 @@ not reference it.
 
 ## 📁 **Module Files**
 
-| File                       | Purpose                                                           |
-| -------------------------- | ----------------------------------------------------------------- |
-| `deploymentFile.bicep`     | Orchestrates all site deployments                                 |
-| `arolariu-ro.bicep`        | Main website (arolariu.ro)                                        |
-| `api-arolariu-ro.bicep`    | API backend service                                               |
-| `exp-arolariu-ro.bicep`    | Experimental config-proxy service with Easy Auth                  |
-| `dev-arolariu-ro.bicep`    | Development/staging site                                          |
-| `cv-arolariu-ro.bicep`     | CV portfolio Static Web App                                       |
-| `docs-arolariu-ro.bicep`   | Documentation Static Web App                                      |
-| `status-arolariu-ro.bicep` | Status page Static Web App — present but not wired (not deployed) |
+| File                       | Purpose                                                                    |
+| -------------------------- | -------------------------------------------------------------------------- |
+| `deploymentFile.bicep`     | Orchestrates all site deployments                                          |
+| `arolariu-ro.bicep`        | Main website (arolariu.ro)                                                 |
+| `api-arolariu-ro.bicep`    | API backend service                                                        |
+| `exp-arolariu-ro.bicep`    | Experimental config-proxy service with Easy Auth                           |
+| `dev-arolariu-ro.bicep`    | Development/staging site                                                   |
+| `cv-arolariu-ro.bicep`     | CV portfolio Static Web App                                                |
+| `docs-arolariu-ro.bicep`   | Documentation Static Web App                                               |
+| `status-arolariu-ro.bicep` | Status page Static Web App — present but not wired (not deployed by Bicep) |
 
 ## 📊 **Architecture**
 
@@ -92,6 +92,7 @@ graph TB
     CONFIG --> EXP
     EXP -->|config proxy| MAIN
     EXP -->|config proxy| API
+    EXP -->|config proxy| DEV
 
     MONITOR --> MAIN
     MONITOR --> API
@@ -109,8 +110,11 @@ graph TB
 ```
 
 Front Door fronts only the main website. The api, dev, cv and docs sites are reached directly through DNS records and custom-domain bindings
-created by the bindings module (see Custom Domains below). The main website and the API read configuration through the exp config proxy, and
-the dev site receives no Application Insights connection string.
+created by the bindings module (see Custom Domains below). The main website, the dev site and the API read configuration through the exp
+config proxy, and the dev site receives no Application Insights connection string.
+
+The `linuxFxVersion` values below are only starting points for the four App Services. The CI workflows replace them with images from the
+container registry, and every template deployment resets them, so run those workflows again after deploying the templates.
 
 ## 🔧 **Configuration**
 
@@ -212,7 +216,7 @@ module websiteDeployment 'sites/deploymentFile.bicep' = {
 
 **Specifications:**
 
-- **Platform**: Linux App Service
+- **Platform**: Linux container (`app,linux,container`)
 - **Runtime**: .NET 10 (`DOTNETCORE|10.0`)
 - **SSL**: HTTPS only (TLS 1.2 minimum)
 - **Authentication**: Managed Identity
@@ -223,7 +227,7 @@ module websiteDeployment 'sites/deploymentFile.bicep' = {
 - Request tracing enabled
 - HTTP logging enabled (50 MB limit)
 - WebSockets support
-- Key Vault integration via managed identity
+- Configuration from the exp proxy with the backend managed identity (the code does not read Key Vault directly)
 
 ### **Experimental Service (exp-arolariu-ro)**
 
@@ -260,6 +264,8 @@ module websiteDeployment 'sites/deploymentFile.bicep' = {
 | `EXP_CONFIG_REFRESH_INTERVAL_SECONDS`   | `300`                                        |
 | `EXP_ENTRA_APP_CLIENT_ID`               | `expEntraAppClientId`                        |
 | `AZURE_TENANT_ID`                       | Tenant ID of the deployment                  |
+
+`official-exp-trigger.yml` also sets `COMMIT_SHA`; a template deployment removes it.
 
 ### **Development Site (dev-arolariu-ro)**
 
@@ -314,7 +320,7 @@ The documentation portal (Docusaurus) and the CV portfolio (SvelteKit) share the
 - **Frontend Identity**: Used by main and dev sites
 - **Backend Identity**: Used by the API and exp services
 - **Infrastructure Identity**: Website Contributor on the main, API, dev and exp web apps (`../rbac/websites-rbac.bicep`) for CI/CD
-- **Key Vault Integration**: Secure configuration retrieval
+- **Key Vault**: Only exp resolves Key Vault references, if any are added to App Configuration
 
 ### **SSL/TLS Configuration**
 
@@ -329,8 +335,8 @@ The documentation portal (Docusaurus) and the CV portfolio (SvelteKit) share the
 | ----------- | ---------------- | ------------------------ |
 | Main Site   | Production (B2)  | Shared cost (~€12)       |
 | API Service | Production (B2)  | Shared cost (~€12)       |
-| Exp Service | Development (B1) | Shared cost (~€11)       |
-| Dev Site    | Development (B1) | Shared cost (~€11)       |
+| Exp Service | Development (B1) | Shared cost (~€6)        |
+| Dev Site    | Development (B1) | Shared cost (~€6)        |
 | CV Site     | Static Web App   | €0 (Free tier)           |
 | Docs Site   | Static Web App   | €0 (Free tier)           |
 
@@ -342,7 +348,7 @@ The documentation portal (Docusaurus) and the CV portfolio (SvelteKit) share the
 - **Free Static Web Apps**: Documentation and CV with no hosting costs
 - **Fixed capacity**: Basic plans run a single instance (no elastic scale-out)
 - **Always On disabled for exp**: The config proxy wakes on request
-- **Development Auto-Shutdown**: Can be configured for cost savings
+- **No development shutdown**: The development plan also hosts exp, which production needs, and a plan is billed while its apps are stopped
 
 ## 🔧 **Customization Options**
 
@@ -371,13 +377,14 @@ Custom domains are provisioned in Bicep:
 - **api.arolariu.ro and dev.arolariu.ro**: DNS CNAME and `asuid` TXT records, App Service hostname bindings and App Service managed
   certificates (SNI) ([`../bindings/`](../bindings/))
 - **cv.arolariu.ro and docs.arolariu.ro**: DNS CNAME records and Static Web App custom domains ([`../bindings/`](../bindings/))
-- **status.arolariu.ro**: `../bindings/status-arolariu-ro-bindings.bicep` is present but not wired (not deployed)
-- **exp.arolariu.ro**: Bicep defines no custom-domain binding or DNS record for exp.arolariu.ro
+- **status.arolariu.ro**: `../bindings/status-arolariu-ro-bindings.bicep` is present but not wired (not deployed by Bicep)
+- **exp.arolariu.ro**: Bicep defines no custom-domain binding or DNS record; create both manually, because the website and API call
+  `https://exp.arolariu.ro`
 
 ### **Environment Variables**
 
-Configuration lives in App Configuration; only exp reads it directly (`AZURE_APPCONFIG_ENDPOINT`), and the website and API obtain values
-through the exp config proxy. The dev site has no App Configuration wiring in Bicep.
+Configuration lives in App Configuration; only exp reads it directly (`AZURE_APPCONFIG_ENDPOINT`), and the main website, the dev site and
+the API obtain values through the exp config proxy.
 
 ## 🛠️ **Maintenance**
 
@@ -413,7 +420,7 @@ Applications integrate with:
 4. **Storage Module**: Ordering only (explicit `dependsOn` in `facade.bicep`; no inputs)
 5. **Observability Module**: Application Insights for monitoring
 
-The Network module consumes `mainWebsiteUrl` (the Front Door origin), and the Bindings module consumes the `*WebsiteName` outputs.
+The Network module consumes `mainWebsiteUrl` (the Front Door origin), and the Bindings and RBAC modules consume the `*WebsiteName` outputs.
 
 ### **Deployment Order**
 
@@ -451,7 +458,7 @@ graph LR
 | **Managed Identity errors**     | Authentication failures                  | Verify identity module and RBAC permissions                                                                               |
 | **Custom domain issues**        | SSL certificate errors                   | Check DNS configuration and certificate binding                                                                           |
 | **Static Web App not updating** | Old content served                       | Verify GitHub Actions workflow and repository connection                                                                  |
-| **CORS errors**                 | Frontend cannot connect to API           | Check CORS configuration in App Service settings                                                                          |
+| **CORS errors**                 | Frontend cannot connect to API           | Check the API's CORS policy in code (`AllowAllOrigins`); App Service CORS is set only on the main and dev sites           |
 | **exp rejects requests**        | 401 or 403 responses                     | Call from Azure (`AzureCloud`) with a token for the exp app registration from one of the three allowed managed identities |
 
 ### **Validation Commands**
@@ -485,14 +492,12 @@ az webapp log tail \
 # CPU and memory are App Service plan metrics (the production plan hosts the main website and the API)
 az monitor metrics list \
   --resource "/subscriptions/<subscription-id>/resourceGroups/arolariu-rg/providers/Microsoft.Web/serverfarms/<prefix>-production" \
-  --metric "CpuPercentage,MemoryPercentage" \
-  --start-time "2024-01-01T00:00:00Z"
+  --metric "CpuPercentage,MemoryPercentage"
 
 # Response time is a site metric
 az monitor metrics list \
   --resource "/subscriptions/<subscription-id>/resourceGroups/arolariu-rg/providers/Microsoft.Web/sites/www-arolariu-ro" \
-  --metric "HttpResponseTime" \
-  --start-time "2024-01-01T00:00:00Z"
+  --metric "HttpResponseTime"
 
 # Scale out the production plan: this scales the main website and the API together,
 # and the next Bicep deployment resets the capacity to 1
@@ -513,5 +518,5 @@ az appservice plan update \
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

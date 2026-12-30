@@ -21,6 +21,9 @@ const config = {
   preprocess: vitePreprocess(),
   kit: {
     adapter: adapter({pages: "build/static", assets: "build/static", strict: true}),
+    serviceWorker: {
+      files: (filename) => filename !== "staticwebapp.config.json" && !/\.DS_Store/.test(filename),
+    },
     alias: {"@/*": "src/*"},
   },
 };
@@ -155,8 +158,8 @@ though the HTML is fully pre-baked. If a new route genuinely cannot be prerender
 before introducing `export const prerender = false` anywhere.
 
 The dynamic `/rest/json` API is not a SvelteKit server route: `src/lib/api/cv-json.ts` owns its neutral handler, `api/src/cv-json.ts` adapts
-the HTTP transport, and `api/src/functions/cv-json.ts` registers the managed Function. `static/staticwebapp.config.json` owns compatibility
-rewrites. Vite development uses `scripts/cv-json-dev.ts`, while static preview and container output do not host the API. See the
+the HTTP transport, and `api/src/functions/cv-json.ts` registers the managed Function. `static/staticwebapp.config.json` owns the
+`/rest/json` rewrite. Vite development uses `scripts/cv-json-dev.ts`, while static preview and container output do not host the API. See the
 [site README](../../../sites/cv.arolariu.ro/README.md#deployment) for its independent build and upload contract; adding a `+server.ts` route
 does not deploy an API with the static adapter.
 
@@ -305,8 +308,9 @@ describe("ThemeToggle", () => {
 });
 ```
 
-Because `useTheme()` is a module-level singleton, every test that depends on its value explicitly resets it in `beforeEach` rather than
-assuming a fresh module per test — copy this pattern for any new singleton-backed component test instead of relying on module isolation.
+Because `useTheme()` is a module-level singleton, component tests that depend on its value set it explicitly (`ThemeToggle.test.ts` in
+`beforeEach`, `CommandPalette.test.ts` inside the test) rather than assuming a fresh module per test — copy this pattern for any new
+singleton-backed component test. Only `useTheme.svelte.test.ts` re-imports the module, after `vi.resetModules()`, to cover initialization.
 
 `vitest.config.ts` deliberately excludes `**/*.svelte` component files from coverage under `src/routes/**`, `src/lib/views/**`,
 `src/presentation/**`, and `src/components/**`, routing UI verification to Playwright instead:
@@ -327,30 +331,33 @@ New `.svelte` component logic still gets a colocated `.test.ts` for its exported
 `CommandPalette.test.ts`), but full render/interaction/a11y assurance for a new route belongs in `tests/*.spec.ts` via Playwright, following
 `accessibility.spec.ts`'s pattern of iterating a `CV_PAGES` list.
 
-### Edge case: SvelteKit module mocks required before import-time code runs
+### Edge case: browser APIs and SvelteKit modules required before import-time code runs
 
-`vitest.setup.ts` installs a `localStorage` mock at **module scope**, not inside `beforeEach`, with an explicit comment explaining why:
+Vitest runs `vitest.setup.ts` before it imports each test file, but `beforeEach` hooks fire only after that import has completed:
 
 ```ts
 // sites/cv.arolariu.ro/vitest.setup.ts
-// localStorage must be installed at MODULE scope, not inside `beforeEach`.
-// Vitest runs setup files before importing the test file, but `beforeEach`
-// hooks only fire after that import has completed. Modules that touch
-// localStorage during evaluation — e.g. src/hooks/useTheme.svelte.ts, which
-// instantiates its ThemeState singleton at import time — would otherwise throw
-// "Cannot read properties of undefined (reading 'getItem')" ...
+if (typeof document !== "undefined") {
+  await import("@testing-library/jest-dom/vitest");
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+}
 ```
 
-Any new module with import-time side effects that touch a browser API needs its mock installed the same way — at setup-file module scope —
-or the whole test file fails to collect, not just the affected test.
+`src/hooks/useTheme.svelte.ts` reads `localStorage` while it is evaluated, which works because Happy DOM supplies it; the setup file does
+not mock it. A new module with import-time side effects that touch a browser API Happy DOM lacks needs its stub at setup-file module scope,
+or the whole test file fails to collect, not just the affected test. Files marked `// @vitest-environment node` have no `document`, so this
+setup skips them.
 
-`vitest.config.ts` also aliases `$app/environment`, `$app/navigation`, `$app/state`, and `$app/stores` to files under `src/__mocks__/$app/`
+`vitest.config.ts` also aliases `$app/environment`, `$app/navigation`, `$app/state`, and `$service-worker` to files under `src/__mocks__/`
 so SvelteKit's virtual modules resolve in the Vitest/Node environment; add a new mock there (matching the real module's exported shape)
 before importing an unmocked `$app/*` module in a unit test.
 
 ## Live source pointers
 
-- `sites/cv.arolariu.ro/svelte.config.js` — official static adapter, `@/*` alias.
+- `sites/cv.arolariu.ro/svelte.config.js` — official static adapter, service-worker file filter, `@/*` alias.
 - `sites/cv.arolariu.ro/src/routes/+layout.ts` — site-wide prerender/ssr/csr page options.
 - `sites/cv.arolariu.ro/src/lib/api/cv-json.ts` — shared public JSON behavior.
 - `sites/cv.arolariu.ro/api/src/functions/cv-json.ts` — managed-Function registration.
@@ -361,4 +368,4 @@ before importing an unmocked `$app/*` module in a unit test.
 - `sites/cv.arolariu.ro/src/components/ThemeToggle.svelte` / `ThemeToggle.test.ts` — accessible icon-only control and its test.
 - `sites/cv.arolariu.ro/src/styles/_tokens.scss`, `_breakpoints.scss`, `_effects.scss`, `global.scss` — shared design tokens.
 - `sites/cv.arolariu.ro/tests/accessibility.spec.ts` — WCAG 2.1 AA Playwright coverage and the `CV_PAGES` route list.
-- `sites/cv.arolariu.ro/vitest.config.ts`, `vitest.setup.ts` — coverage exclusions and `$app/*`/browser-API mocks.
+- `sites/cv.arolariu.ro/vitest.config.ts`, `vitest.setup.ts` — coverage exclusions, `$app/*`/`$service-worker` mock aliases, and DOM setup.

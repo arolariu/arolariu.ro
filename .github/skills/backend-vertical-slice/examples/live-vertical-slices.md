@@ -27,7 +27,8 @@ handler -> Management.ReadInvoice -> Processing.ReadInvoice
 **Inspect guidance**
 
 - Locate `RetrieveSpecificInvoiceAsync` and follow the exact argument and cancellation token through every signature.
-- Compare missing, forbidden, owner, shared, and public outcomes with endpoint tests.
+- Compare the missing, forbidden, and owner outcomes with endpoint tests. The shared, public, and guest branches have no endpoint test yet,
+  so read them in the handler and add coverage when changing them.
 - Inspect the Broker's partition branch; do not infer null-partition semantics from a higher layer.
 - Choose another sibling when the change is a collection operation, a write, or does not share this visibility contract.
 

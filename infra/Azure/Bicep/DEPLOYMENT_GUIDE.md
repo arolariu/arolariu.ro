@@ -32,7 +32,7 @@ A comprehensive guide for deploying the Azure Bicep infrastructure, from prerequ
 
 | Tool       | Version                     | Purpose                                                                       |
 | ---------- | --------------------------- | ----------------------------------------------------------------------------- |
-| Azure CLI  | ≥2.50.0                     | Azure resource management                                                     |
+| Azure CLI  | ≥2.53.0                     | Azure resource management (minimum for deploying `.bicepparam` files)         |
 | Bicep CLI  | latest (`az bicep upgrade`) | Template compilation and deployment (Graph extension, user-defined functions) |
 | PowerShell | ≥7.0                        | Script execution (optional)                                                   |
 | Git        | ≥2.30.0                     | Source code management                                                        |
@@ -48,12 +48,13 @@ A comprehensive guide for deploying the Azure Bicep infrastructure, from prerequ
 
 The deploying identity needs the following capabilities. The built-in roles are examples only.
 
-| Scope                                              | Capability needed                                                                                                   | Example built-in roles                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Subscription                                       | Create the resource group, deploy resources and register resource providers                                         | For example, Owner or Contributor                                                          |
-| Subscription (inherited by the deployed resources) | Create role assignments (`Microsoft.Authorization/roleAssignments/write`) on the resources the deployment creates   | For example, Owner, or Contributor plus Role Based Access Control Administrator            |
-| Microsoft Entra ID                                 | Create the `arolariu-JIT-Users` and `arolariu-JIT-Apps` security groups through the Microsoft Graph Bicep extension | For example, Groups Administrator, unless tenant settings let users create security groups |
-| Key Vault (after deployment)                       | Replace the placeholder secret values (the vault uses RBAC authorization)                                           | For example, Key Vault Secrets Officer                                                     |
+| Scope                                              | Capability needed                                                                                                   | Example built-in roles                                                                      |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Subscription                                       | Create the resource group, deploy resources and register resource providers                                         | For example, Owner or Contributor                                                           |
+| Subscription (inherited by the deployed resources) | Create role assignments (`Microsoft.Authorization/roleAssignments/write`) on the resources the deployment creates   | For example, Owner, or Contributor plus Role Based Access Control Administrator             |
+| Microsoft Entra ID                                 | Create the `arolariu-JIT-Users` and `arolariu-JIT-Apps` security groups through the Microsoft Graph Bicep extension | For example, Groups Administrator, unless tenant settings let users create security groups  |
+| App Configuration (during deployment)              | Write the seeded key-values: the store uses pass-through authentication with local authentication disabled          | For example, App Configuration Data Owner, assigned at subscription or resource group scope |
+| Key Vault (after deployment)                       | Replace the placeholder secret values (the vault uses RBAC authorization)                                           | For example, Key Vault Secrets Officer                                                      |
 
 ## 🔧 **Pre-Deployment Setup**
 
@@ -144,6 +145,10 @@ az deployment sub create \
   --name "arolariu-infra-$(date +%Y%m%d-%H%M%S)"
 ```
 
+Without a fixed `resourceDeploymentDate` this command creates a new set of prefixed resources. To update an existing environment, add
+`--parameters resourceDeploymentDate="<value>"` with the value of the resource group's `deploymentDate` tag, which reproduces the prefix
+used by the last deployment.
+
 #### **Custom Parameters**
 
 ```bash
@@ -196,8 +201,9 @@ New-AzSubscriptionDeployment `
 ### **Method 3: GitHub Actions (CI/CD)**
 
 No infrastructure deployment workflow exists in this repository; infrastructure is deployed manually. The following is an illustrative
-template only. It follows the repository's workflow conventions (OIDC authentication instead of stored credentials) and deploys
-`main.bicepparam`, so set `expEntraAppClientId` in that file first.
+template only. It uses OIDC authentication instead of stored credentials and deploys `main.bicepparam`, so set `expEntraAppClientId` in that
+file first. The infrastructure identity has no role that allows this deployment, so it would first need the permissions listed above. The
+live workflows also pin every action to a full commit SHA.
 
 ```yaml
 name: Deploy Azure Infrastructure
@@ -219,6 +225,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production # Must match a federated credential subject
     steps:
       - uses: actions/checkout@v7
 
@@ -250,7 +257,7 @@ az deployment sub list \
 # Get deployment details
 az deployment sub show \
   --name "your-deployment-name" \
-  --query "properties.{State:provisioningState, Duration:duration, Outputs:outputs}"
+  --query "properties.{State:provisioningState, Duration:duration}"
 ```
 
 ### **2. Validate Resources**
@@ -274,19 +281,24 @@ az webapp list \
 ### **3. Test Connectivity**
 
 ```bash
-# Test web application endpoints
-curl -I https://your-webapp-name.azurewebsites.net
+# Test web application endpoints (www-arolariu-ro and exp-arolariu-ro reject direct requests from outside Azure)
+curl -I https://api-arolariu-ro.azurewebsites.net/health
+curl -I https://arolariu.ro
 
 # Check SSL certificate
-openssl s_client -connect your-webapp-name.azurewebsites.net:443 -servername your-webapp-name.azurewebsites.net
+openssl s_client -connect api-arolariu-ro.azurewebsites.net:443 -servername api-arolariu-ro.azurewebsites.net
 ```
 
 ## 🔄 **Post-Deployment Configuration**
 
 ### **1. DNS Configuration**
 
-Custom domains and managed certificates are provisioned by `bindings/` (api, dev, cv, docs) and `network/azureFrontDoor.bicep` (apex, www);
-only verify DNS propagation.
+Custom domains and managed certificates are provisioned by `bindings/` (api, dev, cv, docs) and `network/azureFrontDoor.bicep` (apex, www).
+These steps are manual:
+
+- Delegate `arolariu.ro` to the zone's name servers at the registrar, and add the zone's DS record there to complete DNSSEC
+- Replace the `<your-…>` Clerk and Resend placeholders in `network/dnsZone.bicep` before deploying; a deployment writes them to the zone
+- Create the DNS record and hostname binding for `exp.arolariu.ro`; Bicep defines neither, and the website and API call that hostname
 
 ```bash
 # List the records in the arolariu.ro DNS zone
@@ -300,7 +312,8 @@ az network dns record-set list \
 
 Each web app's settings are defined in `sites/*.bicep`, including `APPLICATIONINSIGHTS_CONNECTION_STRING` for the www, api and exp apps. A
 template deployment replaces the app settings, so settings added manually are overwritten on redeploy; add persistent settings to the site's
-Bicep module instead.
+Bicep module instead. It also resets each app's `linuxFxVersion`, which holds the deployed container image, so run the website release, API
+and exp workflows again afterwards.
 
 ```bash
 # Configure application settings (overwritten by the next template deployment)
@@ -332,11 +345,10 @@ az monitor autoscale create \
 ### **1. Configure Alerts**
 
 ```bash
-# Create resource health alert
+# Create resource health alert for the resource group
 az monitor activity-log alert create \
   --resource-group "arolariu-rg" \
   --name "webapp-health-alert" \
-  --scopes "/subscriptions/your-sub-id/resourceGroups/arolariu-rg" \
   --condition category=ResourceHealth
 
 # Create metric alert for high CPU
@@ -407,7 +419,7 @@ az deployment sub show \
 # Check activity log
 az monitor activity-log list \
   --resource-group "arolariu-rg" \
-  --start-time "2024-01-01T00:00:00Z" \
+  --offset 7d \
   --query "[?level=='Error']"
 
 # Validate specific resource
@@ -423,9 +435,7 @@ az resource show \
 # Check App Service Plan metrics
 az monitor metrics list \
   --resource "/subscriptions/your-sub-id/resourceGroups/arolariu-rg/providers/Microsoft.Web/serverfarms/your-plan" \
-  --metric "CpuPercentage" \
-  --start-time "2024-01-01T00:00:00Z" \
-  --end-time "2024-01-01T23:59:59Z"
+  --metric "CpuPercentage"
 
 # View application logs
 az webapp log tail \
@@ -438,13 +448,14 @@ az webapp log tail \
 If deployment fails or causes issues:
 
 ```bash
-# Delete the resource group (complete rollback)
+# Delete the resource group: this removes every resource and all SQL, Cosmos DB and storage data.
+# The purge-protected Key Vault name stays reserved for 90 days.
 az group delete \
   --name "arolariu-rg" \
   --yes \
   --no-wait
 
-# Redeploy previous version
+# Redeploy previous version (new resource names unless resourceDeploymentDate is fixed)
 git checkout previous-commit
 az deployment sub create \
   --location francecentral \
@@ -471,6 +482,6 @@ az deployment sub create \
 
 ---
 
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Version**: 2.1.0  
 **Maintainer**: Alexandru-Razvan Olariu

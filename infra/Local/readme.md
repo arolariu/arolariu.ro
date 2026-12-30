@@ -17,7 +17,9 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Infrastructure**: SQL Server, the Cosmos Linux vNext emulator, Azurite, and Redis are spawned through Aspire integrations
   (`AddSqlServer`, `AddAzureCosmosDB().RunAsEmulator()`, and related resources) on the selected Rancher Desktop or Podman Desktop engine.
 - **Configuration overlay**: Aspire copies the developer-owned `sites/exp.arolariu.ro/config.docker.json` into ignored `config.aspire.json`,
-  then overlays Aspire-specific endpoints and credentials. Selfhost and Aspire do not rely on identical injected values.
+  then overlays Aspire-specific endpoints and credentials. Selfhost and Aspire do not rely on identical injected values. The AppHost fails
+  before startup when the source file is missing: create it from `config.template.json` and fill in the Clerk and JWT values, which the
+  overlay keeps.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
   download/run certificate tooling and install a local CA; confirm that trust-store change before starting. Next.js replaces
   `NODE_EXTRA_CA_CERTS` with the mkcert root in its server process, so the AppHost sets `NODE_USE_SYSTEM_CA=1`: the website's server then
@@ -25,8 +27,8 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Website certificate renewal**: right before the website starts, the AppHost issues `sites/arolariu.ro/certificates/localhost.pem` and
   its key from the already-trusted local mkcert CA (`CAROOT`, by default `%LOCALAPPDATA%\mkcert` on Windows) when the certificate is missing
   or within 14 days of expiry. The new pair is written before the old one is replaced, and no trust store is touched (unlike
-  `mkcert -install`, which also targets the Java store). If renewal is due but the CA is missing or untrusted, nothing changes and the
-  website fails to start with the reason in its console log.
+  `mkcert -install`, which also targets the Java store). If an existing certificate is due for renewal but the CA is missing or untrusted,
+  nothing changes and the website fails to start with the reason in its console log.
 - **Apps as native processes**: exp (Python uvicorn via `AddUvicornApp`), API (.NET via `AddProject`), Website (Next.js via `AddNextJsApp`),
   CV/status (SvelteKit via `AddViteApp`), docs (Docusaurus via `AddJavaScriptApp`). Hot reload preserved.
 - **Startup order**: containers → `local-bootstrap` (must exit 0) → exp → `local-identities` → api → website. cv, docs, and status start
@@ -65,7 +67,8 @@ tax amounts are arithmetically reconciled development examples, not a historical
 
 The dataset keeps Dmitryi's owner aligned with the website's UUIDv5(DNS, email) contract, bounds day-zero checkout times at midnight for
 deterministic retries, and supplies three readable synthetic PNG receipt previews linked to their actual invoice baskets and totals.
-Category values must be numeric members of the corresponding invoice, merchant, or product enum.
+Category values must be numeric members of the corresponding invoice, merchant, or product enum; invoice and product categories may also be
+`null`.
 
 Existing `v1`, `v2`, and `v3` initialization receipts are deliberately not upgraded automatically. Export data you need, then use the
 existing confirmed **Reset local data** action if you intend to erase the owned local Cosmos, storage, and SQL user data and adopt `v4`.
@@ -97,10 +100,11 @@ ordinary startup will not recreate seed scans or copy custom blobs from the old 
 the confirmed **Reset local data** command only if clearing the current Cosmos/SQL/storage user data and restoring the complete scenario is
 intentional. No automatic reset or migration resolves this mixed-store state.
 
-The older initialized emulator state was readable with the May image but failed with the October image's queries and feeds
-(`500 unknown type of jsonb container`). Fresh October storage works and persists across container recreation. Rebuilding only the logical
-Cosmos database did not repair that engine-state incompatibility. An image upgrade therefore requires a deliberate compatibility and
-data-preservation decision; do not silently reuse an incompatible volume, rotate to empty storage, or delete an old volume.
+When the October image was pinned (2026-11-04), the older initialized emulator state was readable with the May image but failed with the
+October image's queries and feeds (`500 unknown type of jsonb container`). Fresh October storage worked and persisted across container
+recreation. Rebuilding only the logical Cosmos database did not repair that engine-state incompatibility. An image upgrade therefore
+requires a deliberate compatibility and data-preservation decision; do not silently reuse an incompatible volume, rotate to empty storage,
+or delete an old volume.
 
 On first use, Bootstrap stores an initialization receipt in `primary/local-development`, partitioned by `/id`. Its `invoice-scenario` record
 keeps the manifest version, original UTC anchor date, and completion state. Missing seed items/scans are created without overwriting
@@ -249,10 +253,9 @@ behavior; application containers do not embed the environment-specific values in
 - **Git** (to clone the repository)
 - `MSSQL_SA_PASSWORD` environment variable for the local SQL Server container. Keep it in your shell/session environment only; do not commit
   it to `.env` files, launch profiles, or source control.
-- 4GB+ RAM available for containers
-- 10GB+ of free disk space
-- _(Optional)_ **mkcert** installed separately for browser-trusted selfhost HTTPS. Without it, startup continues with Traefik's default
-  self-signed certificate.
+- Enough free memory and disk for the containers; `npm run doctor` warns below 1 GiB of available memory or 5 GiB of free disk
+- _(Optional)_ **mkcert** for browser-trusted selfhost HTTPS; `npm run setup` can install it with your consent. Without it, startup
+  continues with Traefik's default self-signed certificate.
 
 ## Getting Started
 
@@ -272,7 +275,8 @@ acknowledge that security-sensitive effect before the first run.
 
 - **With mkcert installed and approved**: the local CA and certificates are created, then reused from `Management/certs/`.
 - **Without mkcert**: startup continues and Traefik uses its default self-signed certificate.
-- **To install mkcert**: follow its upstream installation guide separately; dependency installation is not part of repository startup.
+- **To install mkcert**: accept the prompts of `npm run setup`, which installs it, trusts its CA, and generates these certificates, or
+  follow its upstream installation guide. Repository startup never installs it.
 
 Certificates in `Management/certs/` are gitignored.
 
@@ -283,10 +287,12 @@ The exp service needs a local config file with your secrets:
 ```bash
 cd sites/exp.arolariu.ro
 cp config.template.json config.docker.json
-# Edit config.docker.json with your real values (Clerk keys, etc.)
+# Replace every placeholder. Containers need Compose host names in the Endpoints:* values, not the template's localhost ones:
+# for example Server=mssql,1433 with your MSSQL_SA_PASSWORD, and http://cosmosdb:8081/ for Cosmos.
 ```
 
-The frontend needs Clerk keys for Docker Compose:
+Compose starts the frontend with fabricated Clerk keys unless you override them. At startup the website replaces the secret key with
+`Auth:Clerk:SecretKey` from `config.docker.json`, so use one matching pair everywhere:
 
 ```bash
 cd infra/Local/Frontend
@@ -295,7 +301,8 @@ echo 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_YOUR_KEY' > .env
 echo 'CLERK_SECRET_KEY=sk_test_YOUR_KEY' >> .env
 ```
 
-The frontend image build also reads `sites/arolariu.ro/.env` as the `website_env` build secret. Create it with `npm run setup`.
+The frontend image build also reads `sites/arolariu.ro/.env` as the `website_env` build secret and inlines its `NEXT_PUBLIC_*` values,
+including the publishable key. Create it with `npm run setup`.
 
 These files are gitignored — they will never be committed. `npm run dev:selfhost` checks that `config.docker.json` and
 `sites/arolariu.ro/.env` exist as files before starting any stack. Otherwise Docker Compose and podman-compose would create the missing exp
@@ -362,16 +369,17 @@ existence alone is not sufficient.
 
 1. **exp** loads `config.docker.json` at startup (contains all config keys)
 2. **API** fetches its indexed configuration values from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
-3. **Website** fetches config keys on demand from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
-4. **Ordinary website config values** use the server-declared refresh interval in the process-local cache, with stale fallback while its
-   circuit breaker is open
-5. **Feature flags** invalidate their config cache before each read and fall back to their defined defaults when exp is unavailable
-6. Changes via the **admin UI** become visible after the affected consumer refreshes or invalidates its cache
+3. **Website** loads `http://exp:8080/api/v1/run-time?for=website` at startup and fetches any other key on demand from `/api/v1/config`,
+   both through `EXP_PROXY_URL`
+4. **Website values loaded at startup** stay fixed until it restarts; keys fetched on demand use the server-declared refresh interval in the
+   process-local cache, with stale fallback while its circuit breaker is open
+5. Changes via the **admin UI** reach a consumer only when it next fetches the key
 
 ### Changing config at runtime
 
-Open http://localhost:5002/admin to view and edit config values. Changes are ephemeral (reset on container restart). Consumers may retain a
-value until its current refresh interval expires; feature-flag reads refresh on each request.
+Open http://localhost:5002/admin to view and edit config values. Changes are ephemeral: exp drops them when it reloads `config.docker.json`,
+after its 300-second refresh interval or on restart. The API fetches its keys again every 300 seconds; the website keeps the values it
+loaded at startup until it restarts. For a lasting change, edit `config.docker.json`.
 
 ## Container runtime engines
 
@@ -497,7 +505,7 @@ Browser ──HTTPS──▸ Traefik (:443) ──HTTP──▸ website (:3000)
 3. Traefik's **file provider** loads the cert via `traefik/dynamic/tls.yml`
 4. `npm run dev:selfhost` generates the HTTPS routers into `traefik/dynamic/selfhost-services.yml` (each with `tls: {}`) and the stop action
    removes the file; Traefik presents the mkcert cert. Compose `traefik.*` labels are not read because there is no Docker provider
-5. HTTP→HTTPS redirect is enabled on the `:80` entrypoint
+5. Every generated router listens only on the HTTPS entrypoint (`:443`), so use the `https://` URLs
 
 ### Available HTTPS routes
 
@@ -548,7 +556,7 @@ npm run dev:selfhost -- --engine rancher
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Port conflicts          | Ensure ports 80, 443, 8080, 1234, 3000, 5000, 5002, 6379, 8081, 8082, and 10000–10002 are free                                        |
 | `exp` not starting      | Check `config.docker.json` exists and is valid JSON                                                                                   |
-| Clerk auth errors       | Verify Clerk keys in `Frontend/.env` match your Clerk dashboard                                                                       |
+| Clerk auth errors       | Use one matching Clerk pair in `Frontend/.env`, `config.docker.json`, and `sites/arolariu.ro/.env`, then rebuild the frontend image   |
 | Scan images not loading | Ensure the current selfhost bootstrap configured Azurite CORS and the required container                                              |
 | Invoice creation fails  | Check CosmosDB containers exist with correct partition keys                                                                           |
 | API health unhealthy    | Use the root application logs first, then inspect the owning Storage or Management Compose project for the first unhealthy dependency |

@@ -65,16 +65,17 @@ orchestration spans.
 
 ## Activity sources
 
-| Source                             | Boundary                                         |
-| ---------------------------------- | ------------------------------------------------ |
-| `arolariu.Backend.Common`          | Shared infrastructure                            |
-| `arolariu.Backend.Core`            | Host/runtime                                     |
-| `arolariu.Backend.Auth`            | Core.Auth                                        |
-| `arolariu.Backend.Domain.Invoices` | Invoices endpoint and service graph              |
-| `Azure.Cosmos.Operation`           | Cosmos DB SDK operations (registered explicitly) |
+| Source                             | Boundary                                                          |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `arolariu.Backend.Common`          | Shared infrastructure                                             |
+| `arolariu.Backend.Core`            | Host/runtime (registered, but no code starts an Activity from it) |
+| `arolariu.Backend.Auth`            | Core.Auth (registered, but no code starts an Activity from it)    |
+| `arolariu.Backend.Domain.Invoices` | Invoices endpoint and service graph                               |
+| `Azure.Cosmos.Operation`           | Cosmos DB SDK operations (registered explicitly)                  |
 
-The actual registrations are owned by `src/Common/Telemetry/Tracing/TracingExtensions.cs`. Provider SDKs may register additional sources;
-inspect current configuration before depending on one.
+The actual registrations are owned by `src/Common/Telemetry/Tracing/TracingExtensions.cs`. The generative chat client emits telemetry as
+`arolariu.Backend.Domain.Invoices.Analysis`, but that name is not registered, so it is not exported. Provider SDKs may register additional
+sources; inspect current configuration before depending on one.
 
 ## Safe correlation context
 
@@ -114,8 +115,8 @@ union requests, dependencies, traces
 ```
 
 Only the Invoices endpoint handlers and the Cosmos DB and configuration-proxy brokers set `service.layer`, and the Cosmos DB broker leaves
-`operation.type` empty. Service-layer Activities (Management through Foundation) carry only their method name; inspect them through the span
-hierarchy (`operation_ParentId`) rather than `service.layer`.
+`operation.type` empty. Service-layer Activities (Management through Foundation) carry their method name and, in a few places, `analysis.*`,
+identifier, or result tags; inspect them through the span hierarchy (`operation_ParentId`) rather than `service.layer`.
 
 Inspect Cosmos request charge only when the exporter emits the configured numeric attribute:
 

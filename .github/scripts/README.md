@@ -30,6 +30,7 @@ See the [helper guide](helpers/README.md).
 | Reporting policy constants (comment markers, report limits; other values are legacy hints) | `lib/workflow-constants.ts`                             |
 | Live and unit report applications                                                          | `lib/live-tests/`, `lib/unit-tests/`                    |
 | Compatible shared type re-exports                                                          | `types/`                                                |
+| Deployment revision validation and checkout for API, EXP, CV, and status (Bash)            | `resolve-deploy-revision.sh`                            |
 
 Importing either `runLiveTestAction.ts` or `runUnitTestAction.ts` does not run it. Their default functions retain the existing workflow
 invocation style:
@@ -60,11 +61,12 @@ does **not** measure production bundles, compressed downloads, or deployed artif
 the net change across measured folders, while details retain per-folder deltas and exact bytes. This baseline is independent of the PR
 target.
 
-Affected mode checks changed supported existing files first. Tests select owners and reverse graph consumers: a component change includes
-website tests. Renames retain both owners; deleted paths still affect tests but are not passed to path-based tools. CI scripts and root
-tooling are explicit suites. The planner reads shared inputs from the live `nx.json`, not a copied root list. Unknown
-diff/graph/shared-input evidence broadens scope with diagnostics. Manual dispatch exposes `scope: affected | full`, defaulting to
-`affected`.
+Affected mode checks changed supported existing files first. Tests select owners and reverse consumers from the live Nx graph. The website
+installs the published `@arolariu/components` package, so a component-only change selects the `components` and `tooling` suites, not
+`website`. Renames retain both owners; deleted paths still affect tests but are not passed to path-based tools. CI scripts and root tooling
+are explicit suites. The planner reads shared inputs from the live `nx.json`, not a copied root list. Unknown diff/graph/shared-input
+evidence broadens scope with diagnostics. So does a changed non-documentation path that no project or suite owns, such as a workflow or
+action file. Manual dispatch exposes `scope: affected | full`, defaulting to `affected`.
 
 These native commands run with valid Actions metadata:
 
@@ -89,13 +91,13 @@ assertions passed.
 
 Outcome downloads retain artifact directories. Loading validates envelopes, payloads, findings, policy, and required identities before
 aggregation. Same-run/commit/plan earlier-attempt records may be reused; the newest compatible attempt wins. Future, duplicate,
-incompatible, malformed, and missing records remain explicit errors, not silently filtered successes. A known-empty diff passes only after
-six explicit skips.
+incompatible, malformed, and missing records remain explicit errors, not silently filtered successes. If the outcome download fails, the
+gate ignores every extracted file and reports `outcome-download-failed`. A known-empty diff passes only after six explicit skips.
 
 The aggregate remains report version `"3"`, with additive plan/provenance/issues. `artifacts/hygiene/hygiene-report.json` is required
 publication. PR comments, step summaries, and existing `hygiene/<provider>` checks are independent: synchronous or asynchronous notification
-failure cannot starve required JSON. Created check IDs remain available; deferred annotations are not enabled. Only entrypoints map final
-action/exit status after awaited persistence.
+failure cannot starve required JSON. A required provider without verified evidence still gets a failed check. Created check IDs remain
+available; deferred annotations are not enabled. Only entrypoints map final action/exit status after awaited persistence.
 
 TypeScript suites run sequentially with their own processes and JSON report files; JSON-only hygiene runs disable coverage. Root tooling
 uses `scripts/vitest.config.ts` with bounded fork workers. Typed ESLint projects remain sequential, retaining the existing heap budget and
@@ -120,7 +122,7 @@ From the repository root:
 npm --prefix .github\scripts test -- --reporter=dot
 npm --prefix .github\scripts run typecheck
 npm --prefix .github\scripts run test:coverage -- --reporter=dot
-npx --no-install vitest run --config scripts\vitest.config.ts --coverage.enabled=false --pool=forks --maxWorkers=4 scripts\ci-scripts-architecture.test.ts scripts\architecture.test.ts scripts\inspection\workspace-facts.worker.test.ts scripts\inspection\workspace.test.ts
+npx --no-install vitest run --config scripts\vitest.config.ts --coverage.enabled=false --pool=forks --maxWorkers=4 scripts\ci-scripts-architecture.test.ts scripts\release-workflows.test.ts scripts\architecture.test.ts scripts\inspection\workspace-facts.worker.test.ts scripts\inspection\workspace.test.ts
 ```
 
 Coverage includes helpers and `lib`, excluding tests/fixtures. Coverage requires a compatible already-installed provider; do not silently

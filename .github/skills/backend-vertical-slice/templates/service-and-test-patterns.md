@@ -221,6 +221,7 @@ Do not use when the behavior requires the real HTTP mapper, provider serializati
 external boundary; choose the matching live test category instead.
 
 Use the [MSTest service pattern](../../code-unit-test/templates/stable-test-patterns.md#mstest-service-pattern) and select its classifier
-variant for the exact method. Name the injected dependency exception separately from the expected retained cause: ordinary Processing
-classification unwraps its dependency exception, while other paths retain it. Assert the appropriate reference identity and exact types; do
-not change production classification to fit a generic test template.
+variant for the exact method. Name the injected dependency exception separately from the expected retained cause: Orchestration and ordinary
+Processing classification unwrap their dependency exception, while Foundation, Processing `ClassifyAnalysis`, and Management retain the
+exception they caught. Assert the appropriate reference identity and exact types; do not change production classification to fit a generic
+test template.

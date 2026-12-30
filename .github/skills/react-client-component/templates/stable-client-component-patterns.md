@@ -4,9 +4,8 @@ Use only after a same-scope live sibling confirms the pattern.
 
 ## Provenance
 
-- Readonly route component and behavior test:
-  `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.tsx` and
-  `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.test.tsx`
+- Readonly route component and behavior test: `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.tsx` and
+  `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.test.tsx`
 - Website CSS Module usage: `sites/arolariu.ro/src/app/about/_components/Hero.tsx` and
   `sites/arolariu.ro/src/app/about/_components/Hero.module.scss`
 - Shared ref/composition behavior: `packages/components/src/components/ui/button.tsx` and

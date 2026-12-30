@@ -7,8 +7,8 @@ This guide explains how to debug the arolariu.ro Next.js application with full s
 ### Running Development Server
 
 Run the `npm run` commands in this guide from `sites/arolariu.ro`; from the repository root, `npm run dev:website` starts the website alone.
-The root `npm run dev -- --engine <rancher|podman>` starts the full Aspire stack, which runs the website's `dev` script; attach to it with
-**"🪡 Attach to Next.js (Aspire)"** (see [Method 1](#method-1-vs-code-integrated-debugging-recommended)).
+The root `npm run dev -- --engine <rancher|podman>` starts the full Aspire stack. To debug it, attach **"🪡 Attach to Next.js (Aspire)"** to
+the website inspector on port 9229 (see [Method 1](#method-1-vs-code-integrated-debugging-recommended)).
 
 ```bash
 # Development server with full debugging support: runs `npm run clean`, then `next dev --inspect --experimental-https`
@@ -24,7 +24,7 @@ npm run start:debug
 
 `npm run dev` automatically:
 
-- ✅ Clear the `.next` cache first (`npm run clean`)
+- ✅ Delete the `.next` and `storybook-static` output first (`npm run clean`)
 - ✅ Serve HTTPS at `https://localhost:3000` (`--experimental-https`)
 - ✅ Enable Node.js inspector on port 9229
 - ✅ Generate full source maps (client & server)
@@ -104,9 +104,9 @@ The launch configurations live in the root `.vscode/launch.json`; [`.vscode/READ
 
 #### Full-Stack Debugging
 
-1. Select **"🚀 Full stack (Aspire)"**, the `F5` default
+1. Select **"🚀 Full stack (Aspire)"**
 2. Press `F5`
-3. Aspire starts the AppHost, its containers, the API, and the website with the debugger attached
+3. The Aspire extension runs `tooling/src/AppHost` and attaches debuggers to the AppHost, .NET, Node.js, and Python resources
 4. For client-side breakpoints, also start **"🧭 Next.js: Debug Client-Side (Edge)"**; no compound configuration launches both
 
 ### Method 2: Chrome DevTools
@@ -124,7 +124,6 @@ The launch configurations live in the root `.vscode/launch.json`; [`.vscode/READ
 **Finding files:**
 
 - Press `Ctrl+P` (Windows/Linux) or `⌘+P` (macOS)
-- Source files have paths like: `webpack://{app-name}/./src/...`
 - Search for your filename (e.g., `page.tsx`)
 
 #### Client-Side Code
@@ -133,8 +132,7 @@ The launch configurations live in the root `.vscode/launch.json`; [`.vscode/READ
 2. Open `https://localhost:3000` in Chrome
 3. Press `F12` or `Ctrl+Shift+J` to open DevTools
 4. Go to **Sources** tab
-5. Press `Ctrl+P` / `⌘+P` to search files
-6. Files appear as: `webpack://_N_E/./src/...`
+5. Press `Ctrl+P` / `⌘+P` to search files by name
 
 ### Method 3: Firefox DevTools
 
@@ -160,7 +158,7 @@ The launch configurations live in the root `.vscode/launch.json`; [`.vscode/READ
 ```
 Your TypeScript/JSX Code (src/app/page.tsx)
     ↓
-Turbopack/Webpack Compilation
+Turbopack Compilation
     ↓
 JavaScript + Source Map (.map file)
     ↓
@@ -171,7 +169,7 @@ Debugger Maps Back to Original Code
 
 1. **In Browser DevTools:**
    - Open Sources tab
-   - Look for files under `webpack://_N_E/./src/`
+   - Search for a source file such as `page.tsx`
    - If you see your original `.tsx` files → ✅ Source maps working
    - If you only see minified `.js` files → ❌ Source maps not working
 
@@ -194,7 +192,7 @@ Debugger Maps Back to Original Code
 ### Server Components
 
 ```typescript
-// src/app/page.tsx
+// a Server Component page
 export default async function Page() {
   const data = await fetchData(); // ← Set breakpoint here
   return <div>{data}</div>;
@@ -300,7 +298,8 @@ npm run dev
 
 - This is normal for `node_modules` packages
 - Your own code should still have source maps
-- Use `skipFiles: ["<node_internals>/**", "node_modules/**"]` in launch config
+- The Aspire and attach configurations in `.vscode/launch.json` already skip `<node_internals>/**`; add a `node_modules` pattern to
+  `skipFiles` to skip packages too
 
 ### Issue: Debugger Attaching Slowly
 
@@ -318,12 +317,8 @@ Development mode optimizations are **intentionally disabled** for debugging:
 | ------------------- | ---------- | ----------- | -------------------- |
 | Minification        | ✅ On      | ❌ Off      | Readable code        |
 | Source Maps         | ❌ Off     | ✅ On       | Map to source        |
-| React Optimization  | ✅ On      | ❌ Off      | Preserve hooks       |
-| Server Minification | ✅ On      | ❌ Off      | Readable server logs |
-
-**Startup time in dev:** ~3-5 seconds longer due to source map generation
-
-**Hot Reload:** Unaffected, Turbopack HMR remains fast
+| React Optimization  | ✅ On      | ❌ Off      | Readable React code  |
+| Server Minification | ✅ On      | ❌ Off      | Readable server code |
 
 ## 🎓 Best Practices
 

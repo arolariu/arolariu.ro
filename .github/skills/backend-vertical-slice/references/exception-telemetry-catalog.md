@@ -29,14 +29,14 @@ must survive.
 
 Common marker contracts live under `sites/api.arolariu.ro/src/Common/Exceptions/`.
 
-| Marker family                                                                                                 | Meaning to preserve                                                                              | Review question                                                         |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `IValidationException`                                                                                        | The current caller supplied invalid input                                                        | Is this layer validating something it owns?                             |
-| `IDependencyValidationException` and its not-found, conflict, locked, unauthorized, and forbidden refinements | A dependency rejected, could not find, conflicted with, locked, or denied the requested resource | Does the inner refinement need to survive through wrappers?             |
-| `IRateLimitedException`                                                                                       | A dependency asked the caller to retry later and supplied an optional retry hint                 | Does the retry refinement and hint survive the wrapper chain?           |
-| `IDependencyException`                                                                                        | A direct downstream capability is unavailable or failed                                          | Is this truly a dependency failure rather than invalid provider output? |
-| `ITimeoutException`                                                                                           | A server-side operation timed out                                                                | Can it be distinguished from caller cancellation?                       |
-| `IServiceException`                                                                                           | An unexpected internal failure occurred                                                          | Was every known direct-dependency case handled first?                   |
+| Marker family                                                                                                 | Meaning to preserve                                                                              | Review question                                                             |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `IValidationException`                                                                                        | The current caller supplied invalid input                                                        | Is this layer validating something it owns?                                 |
+| `IDependencyValidationException` and its not-found, conflict, locked, unauthorized, and forbidden refinements | A dependency rejected, could not find, conflicted with, locked, or denied the requested resource | Does the inner refinement need to survive through wrappers?                 |
+| `IRateLimitedException`                                                                                       | A dependency asked the caller to retry later and supplied an optional retry hint                 | Does the retry refinement and hint survive the wrapper chain?               |
+| `IDependencyException`                                                                                        | A direct downstream capability is unavailable or failed                                          | Does the inner type still separate an outage from unusable provider output? |
+| `ITimeoutException`                                                                                           | A server-side operation timed out                                                                | Can it be distinguished from caller cancellation?                           |
+| `IServiceException`                                                                                           | An unexpected internal failure occurred                                                          | Was every known direct-dependency case handled first?                       |
 
 The current HTTP outcome is owned by `sites/api.arolariu.ro/src/Common/Http/ExceptionToHttpResultMapper.cs`. Inspect that mapper rather than
 reproducing its status table. It walks the inner exception chain, chooses the deepest classifiable exception, emits safe details, and adds
@@ -62,7 +62,7 @@ Endpoint handlers:
 
 - catch `OperationCanceledException` before general exceptions;
 - classify timeout versus client disconnect with the shared cancellation helper;
-- record non-cancellation failures on the current Activity;
+- record non-cancellation failures on the current Activity (the analyze handlers set only the bounded `analysis_failure` status);
 - pass all other exceptions to `ExceptionToHttpResultMapper`.
 
 `ExceptionMappingHandler` is the defense-in-depth path for failures thrown before or around a handler and follows the same mapper contract.

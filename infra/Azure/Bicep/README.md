@@ -107,7 +107,7 @@ details.
 
 **Allowed Regions**: `francecentral`, `northeurope`, `westeurope`, `swedencentral`
 
-The AI Foundry account is always deployed to `swedencentral`, regardless of `resourceGroupLocation`.
+The AI Foundry account is always deployed to `swedencentral` and the Static Web Apps to `westeurope`, regardless of `resourceGroupLocation`.
 
 ## 📁 **Module Structure**
 
@@ -174,7 +174,7 @@ The `bicepconfig.json` file provides:
 - ✅ **31 linting rules** for code quality
 - ✅ **Experimental features** (compileTimeImports, userDefinedConstraints, symbolicNameCodegen, sourceMapping)
 - ✅ **Standardized formatting** (2-space indentation)
-- ✅ **Security rules** (no hardcoded values)
+- ✅ **Security rules** (secure parameters, no secrets in outputs, no hardcoded URLs or locations)
 
 ### **Naming Convention**
 
@@ -288,5 +288,5 @@ Each module contains detailed documentation:
 **Author**: Alexandru-Razvan Olariu (<admin@arolariu.ro>)  
 **License**: MIT  
 **Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Status**: Production Ready 🚀

@@ -4,14 +4,14 @@ Use before proposing or implementing auth behavior.
 
 ## Enforcement ownership
 
-| Boundary                     | Owns                                                                                        | Does not prove                                  |
-| ---------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `src/proxy.ts` Clerk matcher | Coarse request authentication for matched routes                                            | Resource ownership or safety of a Server Action |
-| Server page/layout           | Redirect/render/not-found decision for that request                                         | Authorization of later browser RPC calls        |
-| Route Handler                | Signature/session/input/resource checks for that HTTP endpoint                              | Safety of another handler/action                |
-| Server Action                | Independent authentication, authorization, input validation, and resource check for its RPC | Safety inferred from the calling component      |
-| Downstream API               | Domain/resource enforcement and defense in depth                                            | Permission to omit website boundary checks      |
-| Client Component             | Presentation after server authorization                                                     | Data or mutation protection                     |
+| Boundary                  | Owns                                                                                        | Does not prove                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `src/proxy.ts` middleware | Coarse request authentication for the admin path                                            | Resource ownership or safety of a Server Action |
+| Server page/layout        | Redirect/render/not-found decision for that request                                         | Authorization of later browser RPC calls        |
+| Route Handler             | Signature/session/input/resource checks for that HTTP endpoint                              | Safety of another handler/action                |
+| Server Action             | Independent authentication, authorization, input validation, and resource check for its RPC | Safety inferred from the calling component      |
+| Downstream API            | Domain/resource enforcement and defense in depth                                            | Permission to omit website boundary checks      |
+| Client Component          | Presentation after server authorization                                                     | Data or mutation protection                     |
 
 ## Policy questions
 

@@ -40,8 +40,10 @@ repository's separate write-scope policy described below.
 
 ## Request and response mapping
 
-Map transport DTOs into domain inputs before calling Management, then project domain results into caller-safe response DTOs. Never return
-provider records, lower-layer exceptions, or internal ownership fields.
+Map transport DTOs into domain inputs before calling Management, then project domain results into caller-safe response DTOs. The
+product-update and analysis request DTOs are live exceptions: they pass through Management and Processing maps them. Never return provider
+records, lower-layer exceptions, or new internal ownership fields. `MerchantResponseDto.FromMerchantForCaller` hides other users' audit
+identifiers; invoice responses still include `userIdentifier`, `sharedWith`, and audit identifiers.
 
 Use typed results that match the observable contract:
 
@@ -49,7 +51,7 @@ Use typed results that match the observable contract:
 - `Accepted` represents queued or accepted work and its response body/location must remain compatible with consumers;
 - `Ok`, `NoContent`, `NotFound`, `Forbid`, and `Conflict` remain distinct;
 - an empty collection is not automatically a missing single resource;
-- owner/superuser projections must not leak fields unavailable to the caller.
+- caller-scoped projections must not leak fields unavailable to the caller.
 
 Some current handlers coordinate more than one Management call. Treat that as live behavior to preserve, not a template for new
 endpoint-owned business sequencing.
@@ -87,8 +89,8 @@ routes/handlers still use CRUD policy/budget values. This is live drift, not a p
   mapper or cancellation handler can produce.
 - Several Swagger descriptions use authorization wording for 401 and unauthenticated wording for 403, opposite the shared mapper's current
   meanings. Verify status semantics from live code rather than copying text.
-- `IsPrincipalSuperUser` currently returns `true` as an explicitly documented placeholder. Never use it as an authorization exemplar or
-  expose new admin-tier behavior through it; changing it is security work.
+- `IsPrincipalSuperUser` returns `true` as an explicitly documented placeholder and has no callers. Never use it as an authorization
+  exemplar or expose new admin-tier behavior through it; changing it is security work.
 - Some existing handlers coordinate multiple Management calls. Preserve established behavior when touched, but do not make endpoint-owned
   business sequencing the default for new work.
 
