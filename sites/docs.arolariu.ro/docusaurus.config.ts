@@ -48,6 +48,8 @@ const referencePlugins: NonNullable<Config["plugins"]> = [
       path: "_generated/ts-reference",
       routeBasePath: "reference/typescript",
       sidebarPath: "./sidebars/ts-reference.ts",
+      // Docusaurus excludes `_`-prefixed paths by default, but public pages link to the library's `_`-prefixed modules.
+      exclude: [],
     },
   ],
   [
