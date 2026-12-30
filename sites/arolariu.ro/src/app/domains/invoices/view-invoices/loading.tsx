@@ -89,7 +89,6 @@ const TABLE_ROW_COUNT = 6;
  * @see {@link Skeleton} - Shared skeleton component from @arolariu/components
  * @see {@link ViewInvoicesPage} - Target page triggering this loading state
  * @see {@link RenderViewInvoicesScreen} - Client island with actual invoice table
- * @see RFC 1001 - OpenTelemetry observability (loading states traced)
  * @see {@link https://nextjs.org/docs/app/building-your-application/routing/loading-ui-and-streaming}
  */
 export default function Loading(): React.JSX.Element {

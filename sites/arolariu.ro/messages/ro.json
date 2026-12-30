@@ -1427,20 +1427,6 @@
           "fast": "Rapid"
         }
       },
-      "merchantAnalysisControls": {
-        "capabilitiesLabel": "Capabilități",
-        "customLabel": "Personalizat",
-        "profilesLabel": "Profil de analiză",
-        "capabilities": {
-          "descriptionGeneration": "Generare descriere",
-          "merchantClassification": "Clasificare comerciant"
-        },
-        "profiles": {
-          "balanced": "Echilibrat",
-          "comprehensive": "Complet",
-          "fast": "Rapid"
-        }
-      },
       "queuedAnalysisNotice": {
         "description": "Solicitarea dvs. de analiză a fost pusă în coadă și va fi procesată în scurt timp.",
         "messageIdLabel": "ID mesaj:",
@@ -2482,30 +2468,6 @@
     },
     "invoices": {
       "editInvoice": {
-        "changeHistory": {
-          "changes": {
-            "categoryUpdated": "Categorie actualizată",
-            "descriptionChanged": "Descriere modificată",
-            "importanceChanged": "Importanță modificată",
-            "markedImportant": "Marcat ca important",
-            "nameChanged": "Nume modificat",
-            "paymentTypeChanged": "Tip plată modificat",
-            "transactionDateChanged": "Data tranzacției modificată",
-            "unmarkedImportant": "Demarcat ca important"
-          },
-          "created": "Factură creată",
-          "modified": "Ultima modificare",
-          "pending": "În așteptare",
-          "time": {
-            "daysAgo": "acum {days} zile",
-            "hoursAgo": "acum {hours} ore",
-            "justNow": "Acum",
-            "minutesAgo": "acum {minutes} minute",
-            "secondsAgo": "acum {seconds} secunde"
-          },
-          "title": "Istoric Modificări",
-          "unsavedChanges": "Modificări nesalvate"
-        },
         "editInvoiceContext": {
           "console": {
             "saveFailed": "Salvarea facturii a eșuat:"
@@ -2671,52 +2633,6 @@
           "tooltips": {
             "createRecipeWithIngredients": "Creează o rețetă nouă cu aceste ingrediente",
             "generateRecipeUsingAi": "Generează o rețetă cu IA!"
-          }
-        },
-        "triviaTips": {
-          "banner": {
-            "hint": "Aplică aceste sfaturi pentru a economisi la următoarea vizită la {merchantName}",
-            "potentialSavingsLabel": "Economii potențiale"
-          },
-          "buttons": {
-            "viewMoreSavingsTips": "Vezi mai multe sfaturi de economisire"
-          },
-          "completeLabel": "Factura este complet completă!",
-          "completeness": "Factura este completă în proporție de {percentage}%",
-          "contextActions": {
-            "addDescription": "Adaugă Descriere",
-            "analyze": "Rulează Analiza",
-            "setCategory": "Setează Categoria"
-          },
-          "contextTips": {
-            "defaultCategory": "Schimbă categoria din 'Necategorizat' pentru o urmărire mai bună",
-            "noCategory": "Setează o categorie pentru a urmări modelele de cheltuieli",
-            "noDescription": "Adaugă o descriere pentru a-ți aminti această achiziție",
-            "noItems": "Rulează analiza AI pentru a extrage articolele din bon",
-            "noRecipes": "AI poate sugera rețete bazate pe articolele tale alimentare"
-          },
-          "difficulty": {
-            "easy": "Ușor",
-            "medium": "Mediu"
-          },
-          "disclaimer": "Economiile sunt estimări bazate pe prețuri și promoții medii",
-          "tips": {
-            "bulkPurchase": {
-              "description": "Cumpără produse neperisabile la vrac pentru a reduce costul per unitate.",
-              "title": "Cumpără la vrac"
-            },
-            "digitalCoupons": {
-              "description": "Verifică aplicația {merchantName} pentru cupoane digitale înainte de cumpărături.",
-              "title": "Folosește cupoane digitale"
-            },
-            "loyaltyProgram": {
-              "description": "Înscrie-te în programul de loialitate {merchantName} pentru a câștiga puncte la fiecare achiziție.",
-              "title": "Înscrie-te în programul de loialitate"
-            }
-          },
-          "title": "Sfaturi de economisire",
-          "tooltips": {
-            "estimatedSavings": "Economii estimate cu acest sfat"
           }
         }
       },
@@ -3401,12 +3317,6 @@
           "step3Title": "Creați facturi",
           "title": "Nicio scanare încă",
           "uploadButton": "Încărcați Prima Scanare"
-        },
-        "groupBanner": {
-          "createInvoice": "Creează Factură",
-          "dismiss": "Renunță",
-          "subtitle": "Creați o factură din aceste scanări?",
-          "title": "Aceste {count} scanări au fost încărcate împreună"
         },
         "header": {
           "invoices": "Facturi",
@@ -5179,27 +5089,6 @@
             "description": "Fă o fotografie sau încarcă un PDF al chitanței tale. Sistemul nostru acceptă multiple formate și poate procesa loturi de chitanțe deodată.",
             "title": "Încarcă Chitanțele Tale"
           }
-        }
-      },
-      "preferences": {
-        "currency": "Monedă",
-        "defaultView": "Vizualizare Implicită",
-        "pageSize": "Elemente pe Pagină",
-        "save": "Salvează Preferințele",
-        "saved": "Preferințele au fost salvate cu succes",
-        "showStats": "Afișează statistici pe pagina principală",
-        "sortBy": "Sortează După",
-        "sortOptions": {
-          "amountAsc": "Sumă (Mic la Mare)",
-          "amountDesc": "Sumă (Mare la Mic)",
-          "dateAsc": "Dată (Cele mai Vechi)",
-          "dateDesc": "Dată (Cele mai Recente)",
-          "nameAsc": "Nume (A la Z)"
-        },
-        "title": "Preferințe Facturi",
-        "views": {
-          "grid": "Vizualizare Grilă",
-          "table": "Vizualizare Tabel"
         }
       },
       "shortcuts": {

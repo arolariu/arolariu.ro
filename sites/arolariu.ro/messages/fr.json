@@ -1427,20 +1427,6 @@
           "fast": "Rapide"
         }
       },
-      "merchantAnalysisControls": {
-        "capabilitiesLabel": "Capacités",
-        "customLabel": "Personnalisé",
-        "profilesLabel": "Profil d'analyse",
-        "capabilities": {
-          "descriptionGeneration": "Génération de description",
-          "merchantClassification": "Classification du marchand"
-        },
-        "profiles": {
-          "balanced": "Équilibré",
-          "comprehensive": "Complet",
-          "fast": "Rapide"
-        }
-      },
       "queuedAnalysisNotice": {
         "description": "Votre demande d'analyse a été mise en file d'attente et sera traitée sous peu.",
         "messageIdLabel": "ID du message :",
@@ -2482,30 +2468,6 @@
     },
     "invoices": {
       "editInvoice": {
-        "changeHistory": {
-          "changes": {
-            "categoryUpdated": "Catégorie mise à jour",
-            "descriptionChanged": "Description modifiée",
-            "importanceChanged": "Importance modifiée",
-            "markedImportant": "Marqué comme important",
-            "nameChanged": "Nom modifié",
-            "paymentTypeChanged": "Type de paiement modifié",
-            "transactionDateChanged": "Date de transaction modifiée",
-            "unmarkedImportant": "Retiré des favoris"
-          },
-          "created": "Facture créée",
-          "modified": "Dernière modification",
-          "pending": "En attente",
-          "time": {
-            "daysAgo": "il y a {days} jours",
-            "hoursAgo": "il y a {hours} heures",
-            "justNow": "À l'instant",
-            "minutesAgo": "il y a {minutes} minutes",
-            "secondsAgo": "il y a {seconds} secondes"
-          },
-          "title": "Historique des modifications",
-          "unsavedChanges": "Modifications non enregistrées"
-        },
         "editInvoiceContext": {
           "console": {
             "saveFailed": "Échec de l’enregistrement de la facture :"
@@ -2671,52 +2633,6 @@
           "tooltips": {
             "createRecipeWithIngredients": "Créer une nouvelle recette avec ces ingrédients",
             "generateRecipeUsingAi": "Générer une recette avec l'IA !"
-          }
-        },
-        "triviaTips": {
-          "banner": {
-            "hint": "Appliquez ces astuces pour économiser lors de votre prochaine visite chez {merchantName}",
-            "potentialSavingsLabel": "Économies potentielles"
-          },
-          "buttons": {
-            "viewMoreSavingsTips": "Voir plus d'astuces économies"
-          },
-          "completeLabel": "La facture est entièrement complète !",
-          "completeness": "La facture est complète à {percentage}%",
-          "contextActions": {
-            "addDescription": "Ajouter une description",
-            "analyze": "Lancer l'analyse",
-            "setCategory": "Définir la catégorie"
-          },
-          "contextTips": {
-            "defaultCategory": "Changez la catégorie de « Non catégorisé » pour un meilleur suivi",
-            "noCategory": "Définissez une catégorie pour suivre vos habitudes de dépenses",
-            "noDescription": "Ajoutez une description pour vous souvenir de cet achat",
-            "noItems": "Lancez l'analyse IA pour extraire les articles de votre reçu",
-            "noRecipes": "L'IA peut suggérer des recettes basées sur vos articles d'épicerie"
-          },
-          "difficulty": {
-            "easy": "Facile",
-            "medium": "Moyen"
-          },
-          "disclaimer": "Les économies sont des estimations basées sur les prix et promotions moyens",
-          "tips": {
-            "bulkPurchase": {
-              "description": "Achetez les produits non périssables en gros pour réduire le coût unitaire.",
-              "title": "Acheter en gros"
-            },
-            "digitalCoupons": {
-              "description": "Consultez l'application de {merchantName} pour des coupons numériques avant vos achats.",
-              "title": "Utiliser des coupons numériques"
-            },
-            "loyaltyProgram": {
-              "description": "Inscrivez-vous au programme fidélité de {merchantName} pour gagner des points à chaque achat.",
-              "title": "Rejoindre le programme fidélité"
-            }
-          },
-          "title": "Astuces économies",
-          "tooltips": {
-            "estimatedSavings": "Économies estimées avec cette astuce"
           }
         }
       },
@@ -3401,12 +3317,6 @@
           "step3Title": "Créez des factures",
           "title": "Pas encore de scans",
           "uploadButton": "Télécharger Votre Premier Scan"
-        },
-        "groupBanner": {
-          "createInvoice": "Créer une facture",
-          "dismiss": "Fermer",
-          "subtitle": "Créer une facture à partir de ces numérisations ?",
-          "title": "{count} scans uploaded together — combine?"
         },
         "header": {
           "invoices": "Factures",
@@ -5179,27 +5089,6 @@
             "description": "Prenez une photo ou téléchargez un PDF de votre reçu. Notre système prend en charge plusieurs formats et peut traiter des lots de reçus en même temps.",
             "title": "Téléchargez vos reçus"
           }
-        }
-      },
-      "preferences": {
-        "currency": "Devise",
-        "defaultView": "Vue par défaut",
-        "pageSize": "Éléments par page",
-        "save": "Enregistrer les préférences",
-        "saved": "Préférences enregistrées avec succès",
-        "showStats": "Afficher les statistiques sur l'accueil",
-        "sortBy": "Trier par",
-        "sortOptions": {
-          "amountAsc": "Montant (croissant)",
-          "amountDesc": "Montant (décroissant)",
-          "dateAsc": "Date (plus ancienne)",
-          "dateDesc": "Date (plus récente)",
-          "nameAsc": "Nom (A à Z)"
-        },
-        "title": "Préférences de facturation",
-        "views": {
-          "grid": "Vue grille",
-          "table": "Vue tableau"
         }
       },
       "shortcuts": {
