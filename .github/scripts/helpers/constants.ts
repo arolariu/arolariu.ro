@@ -8,12 +8,6 @@
  */
 
 /**
- * Default number of lines to read from the end of log files
- * Used for tail operations when displaying log excerpts in issues/comments
- */
-export const DEFAULT_LOG_TAIL_LENGTH = 50;
-
-/**
  * Default GitHub server URL
  * Used for constructing GitHub resource URLs (commits, PRs, workflows)
  */
@@ -30,12 +24,6 @@ export const DEFAULT_ARTIFACTS_DIR = "logs";
  * Expected filename for backend health check data in artifacts
  */
 export const HEALTH_CHECK_FILENAME = "backend-health.json";
-
-/**
- * Bundle size analysis target folders
- * Folders to analyze for bundle size changes between branches
- */
-export const BUNDLE_TARGET_FOLDERS: readonly string[] = ["sites/arolariu.ro", "sites/api.arolariu.ro", "sites/docs.arolariu.ro"] as const;
 
 /**
  * Status emoji mapping for workflow states
@@ -71,9 +59,3 @@ export const STATUS_EMOJI_UNIT_TESTS = {
  * Applied to issues created by automated test failure detection
  */
 export const AUTOMATED_TEST_FAILURE_LABELS: readonly string[] = ["bug", "automated-test-failure"] as const;
-
-/**
- * Comment identifier for hygiene check comments
- * Hidden HTML comment used to identify and update existing hygiene check comments
- */
-export const HYGIENE_CHECK_COMMENT_IDENTIFIER = "arolariu-hygiene-check-comment";

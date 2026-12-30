@@ -60,20 +60,6 @@ export interface GitCommit {
 }
 
 /**
- * Git file information
- */
-export interface GitFile {
-  /** File path */
-  readonly path: string;
-  /** File size in bytes */
-  readonly size: number;
-  /** Git object type (blob, tree, etc.) */
-  readonly type: string;
-  /** Git object hash */
-  readonly hash: string;
-}
-
-/**
  * Git branch information
  */
 export interface GitBranch {

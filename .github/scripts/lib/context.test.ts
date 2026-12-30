@@ -59,6 +59,10 @@ describe("workflow context", () => {
     expect(() => build({...variables, GITHUB_RUN_ATTEMPT: attempt})).toThrow(/ATTEMPT|attempt/);
   });
 
+  it("rejects a pull request number that is not an integer", () => {
+    expect(() => build({...variables, PR_NUMBER: "not-an-integer"})).toThrow(/PR_NUMBER/);
+  });
+
   it("rejects malformed repository identity", () => {
     expect(() => build({...variables, GITHUB_REPOSITORY: "owner/repository/extra"})).toThrow(/repository|GITHUB_REPOSITORY/);
   });
