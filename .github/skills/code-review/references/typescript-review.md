@@ -1,52 +1,44 @@
 # TypeScript, React, Svelte, and Node Review
 
-Use after the changed boundary is known to execute as TypeScript, React, Svelte, browser-worker, or Node code. Read the nearest project
-guide and matching instructions; this resource adds review-specific failure modes rather than implementation procedure.
+Use this once the changed code is known to run as TypeScript, React, Svelte, a browser worker, or Node. Read the nearest project guide and
+the matching instructions.
 
-## Trust and contract boundaries
+## Flag: Trust and Contracts
 
-- Unknown HTTP/provider/storage data must pass through the real runtime parser before domain state. A cast or partial object fallback can
-  turn contract drift into later UI corruption.
-- Browser-callable Server Actions require input validation, established authentication/authorization, shared transport/error mapping, and a
-  stable discriminated result.
-- Public package barrels, default exports required by frameworks/workers, and literal/discriminated TypeScript shapes are runtime or
-  consumer contracts, not import-style preferences.
-- A client graph must not receive `server-only` imports, secrets, provider clients, request objects, or non-serializable RSC props.
+- HTTP, provider, or stored data that reaches domain state through a cast or a partial fallback instead of the real parser.
+- A Server Action without input validation, server-derived identity, authorization, shared error mapping, or a stable result. The
+  [RPC boundary decisions](../../react-server-action/references/rpc-boundary-decisions.md) own these rules.
+- A changed package export, required default export, or discriminated type that a consumer or framework relies on.
+- `server-only` code, secrets, provider clients, request objects, or non-serializable props in the client graph.
 
-## React client and server failures
+## Flag: React
 
-Review directives plus the transitive import graph, not filenames:
+Review directives and the transitive import graph, not filenames.
 
-- a Server Component moved client-side can expose server dependencies or broaden shipped code;
-- a directive-free component imported by a client must remain client-safe;
-- effect cleanup must release the owned generation and prevent stale or post-unmount commits;
-- Strict Mode replay must not duplicate listeners, timers, workers, requests, or user-visible errors;
-- hydration must distinguish server output, first client render, and settled persisted/browser state;
-- a stable callback/latest-ref pattern must preserve both callback identity and current payload;
-- accessibility is a correctness finding only when role/name, keyboard, focus, disabled behavior, or announcements materially regress.
+- A Server Component moved to the client that exposes server code or ships much more JavaScript.
+- A component without a directive that a client imports but that is not client-safe.
+- Cleanup that lets stale or post-unmount work commit, or Strict Mode replay that duplicates listeners, timers, workers, or requests.
+- Hydration that treats the server output or the first client render as settled state.
+- A stable callback that loses the latest payload, or a latest-value fix that loses the stable identity.
+- A new global or persisted owner that changes behavior or leaks stale data.
+- A material regression of role, name, keyboard, focus, disabled behavior, or announcements.
 
-State changes need the right lifetime. Flag a new global/persisted owner that changes behavior or leaks stale data, not merely a different
-hook arrangement.
+## Flag: Svelte and Standalone Sites
 
-## Svelte and standalone sites
+- Browser work while a module loads, which breaks server rendering or test collection.
+- A changed rune dependency, singleton lifetime, or global listener owner.
+- A dependency on the website or the component library.
+- Timer, animation-frame, or observer cleanup, or reduced motion, that changed without deterministic evidence.
 
-- Browser-only work at module evaluation can break SSR or test collection.
-- Rune dependencies, singleton lifetime, and global listener ownership must survive mount/unmount and prerender behavior.
-- A standalone Svelte site must not gain an unsupported website/package dependency.
-- Timer/RAF/observer cleanup and reduced-motion behavior need deterministic evidence when changed.
+## Flag: Workers and Tooling
 
-## Workers and Node tooling
+- Input or results that are not structured-cloneable.
+- A changed worker export shape, module URL, working directory, configuration lookup, step order, or cancellation.
+- Command or path construction that allows injection or leaves the repository.
+- Unbounded loops, queues, output, or repeated process and network work on a reachable path.
 
-- Inputs/results crossing worker boundaries must remain structured-cloneable.
-- Preserve worker entry export shape, module URL, working directory, config resolution, fail-fast order, cancellation, and cleanup.
-- Command/path construction must not permit injection or escape an intended repository boundary.
-- Flag unbounded loops, queues, output accumulation, repeated process/network work, or resource leaks on reachable hot paths.
+## Accept as Proof
 
-## Test evidence
-
-Tests must execute the repository owner of the behavior. Module aliases, repository fakes, or mocks that replace the
-parser/store/action/component being reviewed cannot prove it. Check changed branches, negative outcomes, cleanup, and transport/public
-shape - not private implementation details.
-
-Live authorities include the TypeScript, React, frontend, component, Svelte, and local project instructions plus the matching `code-*` and
-React skills.
+The test must run the repository code that owns the behavior. The
+[mock-boundary catalog](../../code-unit-test/references/mock-boundary-catalog.md) lists what a double may replace. Look for changed
+branches, negative outcomes, cleanup, and the public shape, not private details.

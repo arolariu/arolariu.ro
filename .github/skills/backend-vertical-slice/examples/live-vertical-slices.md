@@ -1,117 +1,57 @@
 # Live Backend Vertical Slices
 
-These are dynamic examples. Read the current files rather than copying their implementations; the excerpts show only the invariant to trace.
+Choose the slice whose contract matches the change and trace it in the current files. Service files are under
+`sites/api.arolariu.ro/src/Invoices/`, and tests are under `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/`.
 
 ## Owner-Aware Invoice Read
 
-**Live source**
-
-- `sites/api.arolariu.ro/src/Invoices/Endpoints/InvoiceEndpoints.Handlers.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Processing/InvoiceProcessingService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Orchestration/InvoiceService/InvoiceOrchestrationService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Foundation/InvoiceStorage/InvoiceStorageFoundationService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Brokers/DatabaseBroker/CosmosDatabaseBroker.Invoices.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/InvoiceEndpointsStatusCodeTests.cs`
-
-**Why representative**
-
-It demonstrates an adapter consuming Management, partition information flowing through the service path, a Broker choosing scoped versus
-deliberate cross-partition access, and the endpoint making protocol-level visibility and result decisions.
-
 ```text
-handler -> Management.ReadInvoice -> Processing.ReadInvoice
-        -> Invoice Orchestration -> Invoice Storage Foundation -> Database Broker
+RetrieveSpecificInvoiceAsync -> Management.ReadInvoice -> Processing.ReadInvoice
+  -> InvoiceOrchestrationService -> InvoiceStorageFoundationService -> CosmosDatabaseBroker.Invoices.cs
 ```
 
-**Inspect guidance**
+Use it when partition information must travel through the services and the endpoint decides visibility.
 
-- Locate `RetrieveSpecificInvoiceAsync` and follow the exact argument and cancellation token through every signature.
-- Compare the missing, forbidden, and owner outcomes with endpoint tests. The shared, public, and guest branches have no endpoint test yet,
-  so read them in the handler and add coverage when changing them.
-- Inspect the Broker's partition branch; do not infer null-partition semantics from a higher layer.
-- Choose another sibling when the change is a collection operation, a write, or does not share this visibility contract.
+- Follow the owner argument and the cancellation token through every signature.
+- Read the Broker's partition branch. Do not guess from a higher layer what a null partition means.
+- Test every visibility outcome you change. `Integration/InvoiceEndpointsStatusCodeTests.cs` calls the real handler with a Management
+  double.
+
+Choose another sibling for a collection, a write, or a different visibility contract.
 
 ## Durable Invoice Analysis
 
-**Live source**
-
-- `sites/api.arolariu.ro/src/Invoices/Endpoints/InvoiceEndpoints.Handlers.cs`
-- `sites/api.arolariu.ro/src/Invoices/Workers/AnalysisWorker.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Processing/InvoiceProcessingService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Orchestration/AnalysisService/AnalysisOrchestrationService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Foundation/AnalysisQueue/AnalysisQueueFoundationService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Brokers/QueueBroker/AzureStorageQueueBroker.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Processing/InvoiceProcessingServiceCurrentArchitectureTests.cs`
-
-**Why representative**
-
-It shows both HTTP and worker adapters using the same Management boundary while Processing owns durable ordering, visibility ownership,
-partial persistence, replacement policy, and consumer trace continuation.
-
 ```text
-endpoint -> Management -> Processing -> queue Orchestration -> Foundation -> Broker
-worker   -> Management -> Processing -> analysis/resource Orchestrations
+endpoint       -> Management -> Processing -> AnalysisOrchestrationService -> AnalysisQueueFoundationService -> AzureStorageQueueBroker
+AnalysisWorker -> Management -> Processing -> analysis, invoice, and merchant Orchestrations
 ```
 
-**Inspect guidance**
+Use it for queued work. The HTTP and worker adapters share Management, and Processing owns the queue policy.
 
-- Trace queue acceptance separately from worker execution.
-- Inspect where target visibility is verified, where trace context is created and consumed, and where receipt ownership is renewed.
-- Read operation-order tests before changing persistence, deletion, replacement, or terminal-failure behavior.
-- Choose another sibling for non-durable work or when no replacement/partial failure policy exists.
+- Trace accepting a message separately from executing it.
+- Read the sequence in [Durable Queue Work](../references/backend-edge-cases.md#durable-queue-work) and the order tests in
+  `Invoices/Services/Processing/InvoiceProcessingServiceCurrentArchitectureTests.cs` before changing storage, deletion, or replacement.
 
 ## Best-Effort Analysis Composition
 
-**Live source**
-
-- `sites/api.arolariu.ro/src/Invoices/Services/Orchestration/AnalysisService/AnalysisOrchestrationService.Internals.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Foundation/Analysis/AnalysisFoundationService.cs`
-- `sites/api.arolariu.ro/src/Invoices/Services/Foundation/Analysis/AnalysisFoundationService.Exceptions.cs`
-- `sites/api.arolariu.ro/src/Invoices/Brokers/GenerativeAnalysisBroker/AzureFoundryBroker.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Orchestration/AnalysisOrchestrationCurrentArchitectureTests.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Telemetry/AnalysisTelemetryTests.cs`
-
-**Why representative**
-
-It separates provider calls from Foundation validation/resilience and Orchestration composition. Independent capabilities may run safely
-together, dependent capabilities become explicitly blocked, and only bounded outcome metadata reaches telemetry.
-
 ```text
-Orchestration composition -> capability Foundation -> provider-neutral Broker
+AnalysisOrchestrationService.Internals.cs -> AnalysisFoundationService -> AzureFoundryBroker
 ```
 
-**Inspect guidance**
+Use it when independent capabilities may fail without failing the whole request.
 
-- Identify which capabilities are independent, dependent, or supplied by persisted aggregate state.
-- Follow one provider failure through Foundation classification, Orchestration best-effort capture, and Processing retry policy.
-- Verify cancellation escapes best-effort handling and that payload content is absent from telemetry.
-- Choose another sibling when the capability must fail atomically or the direct dependency is not an external provider.
+- Work out which capabilities are independent, which depend on another result, and which use stored data.
+- Follow one provider failure from Foundation classification to Processing's retry decision.
+- `Invoices/Services/Orchestration/AnalysisOrchestrationCurrentArchitectureTests.cs` proves that cancellation escapes, and
+  `Invoices/Telemetry/AnalysisTelemetryTests.cs` proves that no payload reaches telemetry.
+
+Choose another sibling when the capability must fail atomically.
 
 ## Exception-to-HTTP Boundary
 
-**Live source**
-
-- `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.Exceptions.cs`
-- `sites/api.arolariu.ro/src/Common/Exceptions/`
-- `sites/api.arolariu.ro/src/Common/Http/ExceptionToHttpResultMapper.cs`
-- `sites/api.arolariu.ro/src/Common/Http/ExceptionMappingHandler.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Core.Tests/Common/Http/ExceptionToHttpResultMapperTests.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/EndpointCancellationTests.cs`
-
-**Why representative**
-
-It demonstrates nested marker preservation, Management wrapping, one shared ProblemDetails boundary, safe response details, and cancellation
-as a distinct protocol path.
-
 ```text
-typed inner failure -> layer wrappers -> Management wrapper
-                    -> shared mapper -> protocol result
+typed inner failure -> layer wrappers -> Management -> ExceptionToHttpResultMapper -> protocol result
 ```
 
-**Inspect guidance**
-
-- Follow the deepest classifiable inner exception rather than only the outer type.
-- Compare validation, dependency-validation refinement, dependency, service, timeout, and cancellation cases.
-- Choose another sibling when the adapter uses a non-HTTP protocol, while still preserving Management as its application boundary.
+Use it when a failure must reach the caller as a specific status. The [exception catalog](../references/exception-telemetry-catalog.md) owns
+the rules, and `ExceptionToHttpResultMapperTests.cs` in the Core test project covers the mapper.

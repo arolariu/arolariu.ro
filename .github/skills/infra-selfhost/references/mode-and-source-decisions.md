@@ -1,65 +1,82 @@
 # Mode and Source Decisions
 
-## Choose the Owner
+The [local-environment runbook](../../../../infra/Local/readme.md) owns how each mode starts, stops, stores data, and uses certificates.
+This file tells you which source to read for the current value. Never rely on a remembered port, URL, or service list.
 
-| Mode       | Behavior                                                                                      | Live owners to reopen                                                                                             |
-| ---------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Aspire     | AppHost runs applications natively and asks the selected engine for infrastructure containers | `package.json`; `scripts/container-runtime/aspire.ts`; `tooling/src/AppHost/Program.cs`                           |
-| Selfhost   | Management, storage (plus exp), API, and website run through ordered Compose projects         | `scripts/container-runtime/selfhost.ts`; `infra/Local/**/docker-compose.yml`                                      |
-| Standalone | One root/Nx development target runs without AppHost coordination                              | Root `package.json`, the service package/project manifest, and its nearest `AGENTS.md`                            |
-| Ad hoc     | One supported image target or Compose file is operated through the engine adapter             | Root `package.json`; `scripts/container-runtime/{image,compose}.ts`; `infra/containers/**`; selected Compose file |
+## Owners
 
-Use standalone only when missing dependencies are intentional or already running. An API or website symptom usually needs its upstream
-chain, not an isolated process.
+| Mode       | Behavior                                                                    | Read                                                                         |
+| ---------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Aspire     | The AppHost runs applications natively and only the databases in containers | `scripts/container-runtime/aspire.ts`, `tooling/src/AppHost/Program.cs`      |
+| Selfhost   | Four Compose projects run everything in containers                          | `scripts/container-runtime/selfhost.ts`, `infra/Local/**/docker-compose.yml` |
+| Standalone | One development target without the rest of the stack                        | Root `package.json` and the nearest `AGENTS.md`                              |
+| Ad hoc     | One image or one Compose file                                               | `scripts/container-runtime/{image,compose}.ts`, `infra/containers/**`        |
 
-## Engine Decision
+Use standalone only when missing dependencies are intended or already running. An API or website symptom usually needs its upstream
+services.
 
-- `scripts/container-runtime/selection.ts` owns accepted engine names and selection precedence.
-- `adapters.ts` owns the executable used for each operation. Rancher uses its Docker-compatible backend; this does not make Docker Desktop
-  supported.
-- `preflight.ts` owns CLI/backend/Compose checks and collision warnings.
-- Keep the engine explicit on every root wrapper invocation. An environment default may exist, but do not rely on invisible state in an
-  operations report.
+`scripts/container-runtime/selection.ts` owns the accepted engines, `adapters.ts` the executable for each operation, and `preflight.ts` the
+engine and Compose checks. Rancher uses its own Docker-compatible backend; that does not make Docker Desktop supported.
 
-## Dependency Ordering
+## Startup Order
 
-Read the graph before acting:
+- **Aspire:** `LocalApplication.WireStartupDependencies` in `tooling/src/AppHost/LocalApplication.cs`, with `WaitFor`, `WaitForCompletion`,
+  and health checks in the slices beside it.
+- **Selfhost:** `buildSelfhostPlan` in `scripts/container-runtime/selfhost.ts`. Storage starts with `--profile selfhost`, which also starts
+  exp. No Compose file declares `depends_on`, so the order between projects comes only from this plan.
 
-- Aspire ordering is expressed by `WaitFor`, `WaitForCompletion`, references, endpoint declarations, and health checks in the
-  `Infrastructure`, `Applications`, and `LocalDevelopment` slices under `tooling/src/AppHost`; `LocalApplication.Compose` composes those
-  slices and owns the cross-slice startup dependencies. Infrastructure gates config/identity/bootstrap resources; those gate the API; the
-  API gates the website. Independent sites should not block a narrow request unless their live declarations say otherwise.
-- Selfhost ordering is the command plan in `scripts/container-runtime/selfhost.ts`: management before storage (started with
-  `--profile selfhost`, which also starts the profile-gated exp service) and its bootstrap, then backend, then frontend. Its normal teardown
-  is the reverse.
-- Compose profiles, health checks, networks, ports, and volumes in each live file refine the wrapper order; do not infer them from docs. No
-  file currently declares `depends_on`, so cross-project order comes only from the wrapper plan.
+Recover in the same order: engine, ports, databases, bootstrap, exp, API, website.
 
-## URL and Health Lookup
+## URLs and Health
 
-Never use a remembered service table as authority. Derive the active endpoint:
+| Need                                       | Source                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Aspire dashboard and telemetry bindings    | `tooling/src/AppHost/Properties/launchSettings.json`                                |
+| Aspire endpoints, ports, and health paths  | The slices under `tooling/src/AppHost`, and `Constants.cs`                          |
+| Selfhost ports and container health checks | `infra/Local/**/docker-compose.yml`                                                 |
+| Selfhost HTTPS routes                      | `scripts/container-runtime/traefik.ts`                                              |
+| Image health commands                      | `infra/containers/Dockerfile.*`                                                     |
+| API health                                 | `MapHealthChecks` under `sites/api.arolariu.ro/src/Core/Domain/General/Extensions/` |
+| exp liveness and readiness                 | `sites/exp.arolariu.ro/api/health.py`                                               |
+| Website health, including upstream checks  | `sites/arolariu.ro/src/app/api/health/route.ts`                                     |
 
-1. Aspire dashboard and OTLP bindings: `tooling/src/AppHost/Properties/launchSettings.json`.
-2. Aspire resource names, endpoints, schemes, and health paths: capability slices under `tooling/src/AppHost`; startup dependencies:
-   `tooling/src/AppHost/LocalApplication.cs`; shared port symbols: `tooling/src/AppHost/Constants.cs`.
-3. Selfhost host ports and container health checks: `infra/Local/**/docker-compose.yml`; generated HTTPS routes:
-   `scripts/container-runtime/traefik.ts`.
-4. Image-level health commands: `infra/containers/Dockerfile.*`.
-5. Probe meaning and response:
-   - API: the `MapHealthChecks` call under `sites/api.arolariu.ro/src/Core/Domain/General/Extensions/`.
-   - exp: `sites/exp.arolariu.ro/api/health.py` (distinguish liveness from readiness).
-   - website: `sites/arolariu.ro/src/app/api/health/route.ts` (includes upstream checks).
-   - other services: search their live route source and manifest; absence of a dedicated probe means test the narrow serving endpoint
-     without calling it a health contract.
+A service without its own probe has only a serving endpoint. Test it, but do not call it a health contract. The Healthchecks web page is not
+a substitute for container health or a direct probe.
 
-## Observation Source
+## Commands
 
-| Scope        | First evidence                                    | Follow-up                                                      |
-| ------------ | ------------------------------------------------- | -------------------------------------------------------------- |
-| Aspire       | AppHost terminal and dashboard resource state     | Resource console logs, traces, then live health route          |
-| Selfhost     | Compose `ps` for each owning project              | Selected container/service logs, health route, dependency logs |
-| Standalone   | Owning foreground terminal                        | Service route plus required upstream checks                    |
-| Ad hoc image | Build/run command exit and selected-engine status | Image inspect or container logs, then Dockerfile probe         |
+Take the script name from the root `package.json` each time. Pass `--engine` only to scripts that select a container engine.
 
-The management healthchecks web application is not a substitute for current container health, Aspire resource state, or direct service
-readiness.
+```text
+npm run <script> -- --engine <rancher|podman> <arguments>
+npm run containers:compose -- --engine <engine> --file <compose-file> -- ps
+npm run containers:compose -- --engine <engine> --file <compose-file> -- logs --tail <lines> <service>
+```
+
+The selfhost log script covers only exp, the API, and the website. Use the Compose form for the others.
+
+To find what owns a port in PowerShell, read the listener and then the process. Stop only that process, and only when it is the service you
+were asked to stop:
+
+```powershell
+Get-NetTCPConnection -LocalPort <port> | Select-Object LocalAddress,LocalPort,State,OwningProcess
+Get-CimInstance Win32_Process -Filter 'ProcessId = <owning-process-id>' |
+  Select-Object ProcessId,Name,ExecutablePath,CommandLine
+```
+
+## First Source for a Failure
+
+| Symptom                                 | Read first                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Wrong or missing engine                 | The preflight output and `selection.ts`. Never bypass the wrapper                                                   |
+| Container name or network collision     | The preflight warning, then the owning Compose project                                                              |
+| SQL is unhealthy                        | Query readiness, then the password variable name and host mapping                                                   |
+| Cosmos is unhealthy                     | Emulator logs. Allow a cold start before anything else                                                              |
+| Uploads fail                            | CORS and container bootstrap, not only the storage connection                                                       |
+| exp starts but is not ready             | Its readiness response, which reports missing configuration. Fix it before the API                                  |
+| Generated Aspire configuration is wrong | `ExpConfigGenerator.cs`. The developer's `config.docker.json` is the source; the output is generated                |
+| API or website is unhealthy             | The named entry in its health response, then that dependency                                                        |
+| Telemetry export fails                  | The endpoint, protocol, and scheme in `launchSettings.json` and `ExpResources.cs`. Do not turn off TLS or telemetry |
+| Image build fails                       | The target and generated prerequisites in `scripts/container-runtime/image.ts`, at the first failing stage          |
+
+The runbook's [troubleshooting table](../../../../infra/Local/readme.md#troubleshooting) covers the common selfhost causes.

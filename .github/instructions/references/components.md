@@ -182,4 +182,4 @@ the component file, before the change is complete.
   [Props and exports](../../../docs/rfc/1006-component-library-architecture.md#props-and-exports),
   [Styling](../../../docs/rfc/1006-component-library-architecture.md#styling),
   [Accessibility](../../../docs/rfc/1006-component-library-architecture.md#accessibility) and
-  [Trade-offs](../../../docs/rfc/1006-component-library-architecture.md#trade-offs) (why Base UI and CSS Modules)
+  [Alternatives considered](../../../docs/rfc/1006-component-library-architecture.md#alternatives-considered) (why Base UI and CSS Modules)

@@ -35,12 +35,11 @@ Open `references/csharp.md` only when the task needs one of:
 
 - deciding between a primary constructor and a validating conventional constructor;
 - a nullable/null-forgiving decision at a Broker, DTO, or public boundary;
-- writing or correcting XML documentation beyond a one-line summary;
+- an example of a weak XML comment and its correction;
 - an async/cancellation/`ConfigureAwait` or exception-classification edge case not resolved by the rules above;
 - a warnings-as-errors or analyzer-suppression question.
 
-The catalog does not redefine these rules or the verification/escalation sections below; it only adds repository-specific examples and
-anti-patterns.
+RFC 2004 owns the rules for XML documentation. The catalog adds examples to the rules in this file and does not change them.
 
 ## Validation
 

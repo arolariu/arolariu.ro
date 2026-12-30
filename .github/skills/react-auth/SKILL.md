@@ -59,11 +59,10 @@ unrelated component is not auth approval.
 
 ## Resource Triggers
 
-| Trigger                                                                                               | Resource                                                                         |
-| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Before deciding matcher, redirect, route-handler, action, resource, disclosure, or identity ownership | [Access-control decisions](references/access-control-decisions.md)               |
-| Need current Clerk, auth page, invoice access, Route Handler, or action evidence                      | [Live auth surfaces](examples/live-auth-surfaces.md)                             |
-| Before requesting approval or implementing/testing/rolling back a change                              | [Auth change and rollback matrix](checklists/auth-change-and-rollback-matrix.md) |
+| Trigger                                                                                                                                                                                | Resource                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Before deciding matcher, redirect, route-handler, action, resource, disclosure, or identity ownership, and before requesting approval, implementing, testing, or rolling back a change | [Access-control decisions](references/access-control-decisions.md) |
+| Need current Clerk, auth page, invoice access, Route Handler, or action evidence                                                                                                       | [Live auth surfaces](examples/live-auth-surfaces.md)               |
 
 ## Verification
 

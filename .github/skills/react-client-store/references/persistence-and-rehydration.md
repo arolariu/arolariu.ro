@@ -1,96 +1,89 @@
 # Persistence and Rehydration
 
-Use whenever durable state or hydration behavior changes.
+Use this when stored fields, hydration, selection, reset, or concurrent writes change.
+[RFC 1005](../../../../docs/rfc/1005-state-management-zustand.md) owns the store inventory, the tables, the adapters, and the general rules.
+Paths are relative to `sites/arolariu.ro/src/`.
 
-## Live persistence owners
+## What to Store
 
-| Shape                                                        | Store owner                                                                                                             | Storage owner                                                             |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Generic ID-based entities                                    | `sites/arolariu.ro/src/stores/createEntityStore.ts`                                                                     | `sites/arolariu.ro/src/stores/storage/indexedDBStorage.ts` entity adapter |
-| Invoice and merchant collections                             | Thin wrappers in `sites/arolariu.ro/src/stores/invoicesStore.tsx` and `sites/arolariu.ro/src/stores/merchantsStore.tsx` | Dedicated entity tables                                                   |
-| Scan collection plus scan-specific transient lifecycle state | `sites/arolariu.ro/src/stores/scansStore.tsx`                                                                           | Entity adapter targeting the scans table                                  |
-| Preference snapshot                                          | `sites/arolariu.ro/src/stores/preferencesStore.ts`                                                                      | Shared key/value adapter                                                  |
+- `partialize` is the storage contract. Decide separately whether a new field belongs in the state and whether it belongs there.
+- Keep selection, loading, errors, sync flags, and `hasHydrated` in memory. A stored `hasHydrated` would skip loading on the next visit.
+- Never store an `Error`, a function, a DOM node, a request, a signal, or an object that needs its class.
+- Domain records are structured rows, and preferences are JSON. Check the adapter before you rely on a `Date`. A cached row can be older
+  than the current parser.
 
-The entity adapter stores each entity as a row and performs transactional diff-based delete/upsert. The shared adapter serializes a Zustand
-`StorageValue` snapshot as JSON. Re-read the adapters before relying on serialization behavior.
+## Hydration and Races
 
-## Persisted versus transient
+- A store starts with its defaults and `hasHydrated: false`. `onRehydrateStorage` sets the flag even when storage is empty.
+- Treat "not hydrated" and "empty" as different states. `app/domains/invoices/_hooks/invoice/useInvoices.tsx` shows stored data first and
+  then refreshes it.
+- When IndexedDB is unavailable, the adapter logs and returns nothing. The interface must still reach a hydrated default instead of loading
+  forever.
+- Hydration, a request, server data, and another tab can finish in any order. Decide which one wins, and stop a late result from replacing
+  newer data.
+- Never read storage while a Server Component renders, or import an adapter there.
 
-Persist only values that must survive reload and are safe for the approved user/device lifetime.
+## Changing the Stored Shape
 
-| Usually persisted in current owners             | Usually transient                                       |
-| ----------------------------------------------- | ------------------------------------------------------- |
-| Entity collection or approved preference fields | Selection                                               |
-| Stable user preference values                   | `hasHydrated`                                           |
-| Durable cached scan records                     | Loading/error flags                                     |
-|                                                 | In-flight/sync flags and last in-memory operation state |
-|                                                 | Actions and render-derived values                       |
+The Dexie schema version and the Zustand state version are separate. Migrating a table does not migrate the state inside it. No store sets
+`version`, `migrate`, or `merge`, so choose a policy:
 
-`partialize` is the executable persistence contract. Keep its return type explicit and test it through behavior. When adding a field, decide
-separately whether it belongs in state and whether it belongs in `partialize`.
+| Change                                       | Policy                                                  |
+| -------------------------------------------- | ------------------------------------------------------- |
+| An optional field with a safe default        | Validate the stored part and merge it with the defaults |
+| A renamed or removed field, or a new meaning | A state version and a typed migration                   |
+| Data that you can fetch again                | Clear the old data deliberately                         |
+| Who owns the data                            | Stop and ask                                            |
 
-## Hydration timing
+Do not spread an unknown stored object over the current state. Parse the stored part, reject invalid records, and keep the current actions
+and in-memory defaults. Test the old supported shape and an invalid one.
 
-- Stores start with defaults and `hasHydrated: false`.
-- Current stores set the flag from `onRehydrateStorage`, including when storage returns no value.
-- Consumers that depend on persisted data must distinguish “not hydrated” from “hydrated and empty.” See
-  `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.tsx`.
-- Avoid server-rendering browser-persisted values as though they were already known. Use a deterministic shell/fallback until hydration or
-  pass server-owned initial data with an explicit precedence rule.
-- A background refresh may show stale persisted data after hydration. Define whether fresh server data replaces, merges, or rejects the
-  cached snapshot.
+## Identity and Selection
 
-## Merge, validation, version, and migration
+- Compare records by `id`, never by index or label. Cover a duplicate ID, a missing ID, and a partial update.
+- In `stores/createEntityStore.ts`, `setEntities`, `updateEntity`, and `removeEntity` keep the selection consistent. `upsertEntity` does
+  not: a selected copy keeps its old values.
 
-The Dexie database schema version and Zustand persisted-state version are different contracts. A storage table migration does not migrate a
-changed Zustand state shape.
+## Reset, Logout, and Accounts
 
-The current persist configurations should be inspected for `version`, `migrate`, and `merge` before every shape change; do not assume a
-migration exists. Choose one explicit policy:
+- Clearing memory and clearing storage are separate operations, and each needs its own test. `persist.clearStorage()` returns nothing that
+  you can await.
+- Decide whether `hasHydrated` stays `true` after a reset. Setting it to `false` shows a loading state with nothing to load.
+- Before you store anything that belongs to a user, design logout and account switching: which caches are cleared, which preferences stay,
+  and what happens to writes in progress and to other tabs. One user's records must never appear for the next. This is security-sensitive,
+  so stop and ask.
 
-| Change                                        | Safe policy                                      |
-| --------------------------------------------- | ------------------------------------------------ |
-| Add optional field with a trustworthy default | Validate/merge old state with current defaults   |
-| Rename/remove/change meaning or type          | Persist version plus typed migration             |
-| Cached data can be discarded safely           | Invalidate/clear old persisted data deliberately |
-| Security/user ownership changes               | Stop and ask; migration must fail closed         |
+## Selectors
 
-Do not spread unknown persisted objects directly over current state. Parse or guard the durable subset, reject invalid entities/fields, and
-preserve current actions/transient defaults.
+- Select a scalar or an action directly, and use `useShallow` for an object.
+- A selector that creates a new array or object on every call can loop. Select the source and derive the list in the component.
+- Do not subscribe to a whole store for a few fields.
 
-## Dates and serialization
+## Other Tabs
 
-- Entity rows use IndexedDB structured data; shared snapshots use JSON.
-- Confirm the actual adapter and domain type before assuming `Date` survives.
-- Transport parsers normalize backend timestamps, but persisted stale data may predate a parser change. Validate/migrate at the persistence
-  boundary when methods or date semantics are required.
-- Never persist `Error`, function, DOM, request/response, signal, class behavior, or another non-data object.
+Only preferences are shared between tabs. `app/_components/PreferencesSubscriptions.tsx` sends them, suppresses echoes, reloads on
+visibility, and cleans up. Do not assume the same for records: that needs a conflict rule and approval. A transaction in IndexedDB does not
+settle a conflict between tabs.
 
-## Reset, logout, and user ownership
+## Test with Real Storage
 
-- An in-memory reset action and `persist.clearStorage()` are separate operations.
-- Entity `clearEntities`/scan `clearScans` and preference `resetToDefaults` update live state; inspect middleware behavior and tests before
-  claiming durable data is cleared.
-- The current storage adapter uses domain tables/shared keys rather than an account-partition parameter. Do not add user-sensitive durable
-  state without an explicit account-switch/logout isolation design.
-- Before logout/account switch, define which caches are cleared, which device preferences intentionally remain, how in-flight writes are
-  handled, and what another tab should observe. This is security-sensitive and requires approval.
+The website setup installs a fake IndexedDB, so the store and the adapter can both be real. The existing store suites replace the adapter;
+do not copy that. Await the adapter itself instead of sleeping:
 
-## Selector stability
+```ts
+const {name, storage} = useExampleStore.persist.getOptions();
+if (!name || !storage) throw new Error("The store has no configured storage.");
 
-- Select a scalar/function directly when possible.
-- Wrap object-shaped selectors with `useShallow`; current examples live in
-  `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoice.tsx` and
-  `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.tsx`.
-- Do not return a newly allocated filtered array/object from a selector on every store update unless using a suitable equality strategy.
-  Prefer selecting the stable source and deriving in the component.
-- Avoid whole-store subscriptions such as `usePreferencesStore()` in new code when only a few fields are needed.
+it("restores only the stored fields", async () => {
+  await storage.setItem(name, {state: {entities: [stored]}, version: 0});
+  await useExampleStore.persist.rehydrate();
 
-## Cross-tab behavior
+  expect(useExampleStore.getState().entities).toEqual([stored]);
+  expect(useExampleStore.getState().hasHydrated).toBe(true);
+});
+```
 
-Cross-tab synchronization is currently implemented for preferences by `sites/arolariu.ro/src/app/_components/PreferencesSubscriptions.tsx`,
-using BroadcastChannel plus visibility-triggered rehydration and feedback-loop suppression. Its tests are colocated.
-
-Do not infer the same behavior for invoice, merchant, or scan stores. Adding cross-tab concurrency, conflict resolution, or account-wide
-propagation is a separate behavior decision. Reuse the preference implementation only when the state owner and security semantics match and
-approval covers the change.
+- Every action and `setState` call also writes to storage. Do not call one between seeding storage and `rehydrate()`, and do not use one to
+  simulate a reset of memory alone.
+- To prove a write, read it back with `storage.getItem(name)`.
+- Between tests, use the store's own reset action, then await `storage.removeItem(name)`. Restore timers, channels, and listeners too.

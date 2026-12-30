@@ -1,74 +1,84 @@
 # Compatibility Research
 
-Complete this research before requesting dependency-mutation approval. This phase is read-only: do not run codemods/migration generators or
-alter manifests, lockfiles, environments, source, or generated artifacts.
+Do this before you ask for approval to change a dependency. It covers evidence, the affected files, the approval packet, phases, and
+rollback. The research itself is read-only: no installs, codemods, generators, or edits to manifests, locks, environments, or source.
 
-## Evidence Hierarchy
+## Sources
 
-1. **Live repository state:** owning declaration and ownership domain, existing lockfile or lockless resolution evidence, runtime/tool
-   configuration, imports, config, tests, and containers.
-2. **Exact-target primary sources:** official registry metadata, maintainer release notes, migration guide, API reference, and upstream
-   repository.
-3. **Runtime/framework compatibility sources:** official peer, engine, target framework, language, and platform support.
-4. **Security advisories:** official registry/advisory records and maintainer notices.
+Use them in this order:
 
-Context7 or search results may locate documentation, but every material claim must be verified against an official source for the exact
-target. Community posts, generated summaries, and “latest” documentation are not sufficient evidence for a breaking change.
+1. The live declaration, its lock or observed graph, the runtime configuration, and the uses in this repository.
+2. Official registry metadata for the exact versions.
+3. Maintainer release notes and migration guides for every crossed major and every documented breaking interval.
+4. Peer, engine, target-framework, and platform documentation.
+5. Official advisories and end-of-support notices.
 
-## Research Record
+Search tools may find a page, but every claim about a break, a default, or an advisory needs a primary source for the exact version. An
+unbounded "latest" page is not evidence. If release notes are missing, say so; do not conclude that nothing breaks.
 
-Record evidence for every row:
+Official starting points: [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces/),
+[Next.js upgrades](https://nextjs.org/docs/app/guides/upgrading), [React versions](https://react.dev/versions),
+[Nx migrations](https://nx.dev/docs/features/automate-updating-dependencies), [Svelte](https://svelte.dev/docs),
+[NuGet central packages](https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management),
+[.NET compatibility](https://learn.microsoft.com/en-us/dotnet/core/compatibility/), [PyPI](https://pypi.org/),
+[FastAPI releases](https://fastapi.tiangolo.com/release-notes/), [Pydantic migration](https://docs.pydantic.dev/latest/migration/), and
+[workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). For an action, read its repository
+releases and `action.yml`.
 
-| Question                    | Required evidence                                                                                                                                                                  |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What is current?            | Immutable original declaration/channel, owning domain, resolved version evidence, lock entry when one exists, explicit no-lock status, and live runtime/toolchain                  |
-| What is target?             | Newest supported stable, selected exact version under the skill's release policy, reason for any difference, registry retrieval time, and official release/migration documentation |
-| Is the path supported?      | Official supported source-to-target path, intermediate releases/codemods, and end-of-support/deprecation notes                                                                     |
-| What constrains it?         | Engine/runtime/target-framework, language, operating-system, peer, plugin, analyzer, and SDK constraints                                                                           |
-| What breaks?                | Removed/renamed APIs, changed defaults, serialization, lifecycle, rendering, errors, auth, generated output, and config format                                                     |
-| What resolves transitively? | Added/removed/changed transitive packages, duplicate majors, advisories, native/optional packages, and owning lock/snapshot impact or lockless evidence limit                      |
-| Where is it used?           | Imports, reflection/config names, adapters, tests, mocks, generated files, docs, AI guidance, containers, and deployment inputs                                                    |
-| How is it proven?           | Baseline and post-change targeted compile/type, tests, build, runtime boundary, and package-health checks                                                                          |
-| How is it reversed?         | Exact prior declarations, lock regeneration owner when present, lockless graph guarantee and required snapshot, source/config reversal order, and runtime/environment restoration  |
+For a broad update:
 
-## Official Source Boundaries
+- Fetch each package's metadata once and compare every declaration with that record, using the ecosystem's own version ordering.
+- In a monorepo, prefer package-scoped tags or changelogs. A date-filtered release list can miss the target or mix packages.
+- Include versioned tarball URLs and aliases. They have package versions too.
+- For a floating tool or range, record the declared and the observed version separately. Raising a minimum does not create a lock.
 
-Use these indexes to find the exact target page; do not copy whatever version the index currently advertises into a skill:
+## Record
 
-| Ecosystem                       | Official starting points                                                                                                                                                                                                                                                                                        |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm/workspaces                  | [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces/), package registry metadata, and the package maintainer's releases/migration guide                                                                                                                                                            |
-| Next/React/TypeScript/Nx/Svelte | [Next upgrade guides](https://nextjs.org/docs/app/guides/upgrading), [React versions](https://react.dev/versions), [TypeScript docs](https://www.typescriptlang.org/docs/), [Nx dependency migrations](https://nx.dev/docs/features/automate-updating-dependencies), and [Svelte docs](https://svelte.dev/docs) |
-| NuGet/.NET                      | [NuGet Central Package Management](https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management), package pages/repositories, and [.NET compatibility guidance](https://learn.microsoft.com/en-us/dotnet/core/compatibility/)                                                            |
-| Python                          | [PyPI](https://pypi.org/), [requirements file format](https://pip.pypa.io/en/stable/reference/requirements-file-format/), package release/migration docs, [FastAPI release notes](https://fastapi.tiangolo.com/release-notes/), and [Pydantic migration guides](https://docs.pydantic.dev/latest/migration/)    |
-| GitHub Actions                  | The action's GitHub repository, release notes/tags, `action.yml`, [workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), and runner/runtime deprecation notices                                                                                                 |
+| Question               | Evidence                                                                                                                |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| What is current?       | The original declaration and channel, its owner, the resolved version, its lock entry or "no lock", and the runtime     |
+| What is the target?    | The newest supported stable, the exact version you selected, the reason for any difference, and the retrieval time      |
+| Is the path supported? | Required intermediate versions, codemods, deprecations, and end-of-support notes                                        |
+| What constrains it?    | Runtime, language, operating system, peers, plugins, analyzers, and SDKs                                                |
+| What breaks?           | Removed APIs, changed defaults, serialization, lifecycle, rendering, errors, generated output, and configuration format |
+| What moves with it?    | Transitive changes, duplicate majors, advisories, and native or optional packages                                       |
 
-Follow links to release-specific material for the proposed target and record the retrieval source in the approval packet.
+## Affected Files
 
-For a broad bump, fetch each package's authoritative version metadata once and evaluate all owning declarations against that record. Use
-SemVer, NuGet version semantics, or PEP 440 as appropriate. Check listing/yank/deprecation status and runtime constraints before expensive
-changelog or consumer research. A stale dist-tag, accidental higher major, or placeholder stable release is not a supported target. Preserve
-evidence for unchanged and held packages so the final freshness check covers the entire request.
+Mark an item as not affected only with live evidence:
 
-Floating tools and ranges need separate declared-versus-observed fields. An admissible latest version is not proof that an existing
-environment resolved it, and refreshing a minimum version does not create a reproducible lock.
+- the owning manifest or central declaration, every lock paired with its owner, `overrides`, and the matching `.github/dependabot.yml`
+  entry;
+- runtime, SDK, and engine settings, and the `FROM` lines of the tracked Dockerfiles, which Dependabot also tracks;
+- static, dynamic, type-only, generated, and reflection-based imports, configuration keys, plugins, registrations, and adapters;
+- public exports, peer ranges, transport and stored shapes;
+- tests, builders, stories, generated files, documentation, and AI guidance;
+- containers, local orchestration, startup, health checks, and native assets;
+- workflow and composite callers, with their permissions, caches, and artifacts.
 
-Versioned tarball URLs and aliases still have package versions. Check their registry metadata and resolved artifacts rather than omitting
-declarations that are not plain version strings.
+## Approval Packet
 
-## Approval Packet Gate
+State the exact current and target versions, why the target is needed, the supported path with sources, the affected files, the proposed
+edits and generated output, the validation before and after, the phases, the rollback and what it can guarantee, and any protected impact.
+Do not change anything until that packet is approved.
 
-Before asking for approval, provide:
+## Phases for a Major or Framework Migration
 
-- exact current and target state;
-- why the target is needed and why alternatives were rejected;
-- supported migration path and official evidence;
-- complete affected-file inventory;
-- breaking/default/peer/runtime/transitive findings;
-- proposed mutation and any generated output;
-- phased plan when required;
-- smallest baseline and post-change validation;
-- executable rollback, its evidence-backed guarantee, and stop conditions.
+A narrow compatible update does not need phases. Otherwise work in this order, and stop at the last green phase when the target, scope, or
+rollback changes:
 
-Stop if the exact target is undocumented, unsupported on the live runtime, or requires a protected behavior change that is not separately
-approved.
+1. Pass the focused checks before any change, and record failures that already exist.
+2. Change the declarations with the native tool, review the resolution, and prove a clean install before you edit source.
+3. Run an approved codemod as its own step and review everything it changed.
+4. Move one group of consumers at a time, each to a green check. A temporary adapter is internal and has a step that removes it.
+5. Prove startup, serialization, and the production install or container.
+6. Remove old imports, configuration, pins, and adapters, then repeat the freshness check on the final graph.
+
+## Rollback
+
+Write it before the first approved change. Reverse only what this migration changed, in the opposite order, and never with a reset or a
+wholesale lockfile checkout. Restore old source and configuration before you remove compatibility code.
+
+The guarantee cannot exceed the evidence. A committed lock restores the exact graph. Without one, you restore the declarations and a clean
+resolution, not the same transitive versions. If the exact graph matters, get approval for a lock, a pinned snapshot, or a retained image
+before the first change. The ecosystem files say which owners have locks.

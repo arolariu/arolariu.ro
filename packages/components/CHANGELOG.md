@@ -21,6 +21,12 @@ format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `min-inline-size` and `min-block-size`, which inflated the default track to 32×24 and turned `sm` into a 24×24 circle. The 24px pointer
   target (WCAG 2.5.8) now comes from an invisible `::before` overlay, so the hit area is unchanged and no call-site change is needed.
 
+**📚 Documentation**
+
+- README is rewritten and gains a Troubleshooting section that replaces DEBUGGING.md. EXAMPLES is reduced to a few complete recipes.
+  MIGRATION corrects its v2.4 → v3 notes, adds changed defaults that it had left out (such as `--ac-destructive-foreground` and popup
+  placement) and no longer contains the v0.x → v1.0 guide.
+
 ### [3.0.0](https://www.npmjs.com/package/@arolariu/components/v/3.0.0) - 2026-11-09
 
 **💥 Breaking Changes**

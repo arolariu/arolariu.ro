@@ -1,161 +1,66 @@
-# arolariu.ro Documentation
+# Documentation
 
-This directory contains comprehensive technical documentation for the arolariu.ro monorepo following RFC (Request for Comments) style
-format.
+Documentation lives next to the code it describes. This directory holds what has no single owner in the code: the
+[architecture decisions](./rfc/README.md) and this map.
 
-## Directory Structure
+[docs.arolariu.ro](https://docs.arolariu.ro) publishes this directory together with the API references generated from XML comments, TSDoc,
+and docstrings.
 
-```text
-docs/
-├── README.md           # This file
-├── RFC_TEMPLATE.md     # Template for creating new RFCs
-├── rfc/                # All RFCs organized by number ranges
-│   ├── README.md       # RFC index and authoring procedure
-│   ├── 0000-0999: Monorepo/general RFCs
-│   ├── 1000-1999: Frontend RFCs
-│   ├── 2000-2999: Backend RFCs
-│   ├── 3000-3999: Database RFCs
-│   ├── 4000-4999: Infrastructure RFCs
-│   └── 5000+: Reserved for future domain-specific RFCs
-├── frontend/           # Frontend-related documentation
-└── backend/            # Backend-related documentation
-```
+## Start here
 
-## Documentation Categories
+| You want to                                    | Read                                                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Set up, run, and debug the repository          | [DEVELOPMENT.md](https://github.com/arolariu/arolariu.ro/blob/main/DEVELOPMENT.md)                                 |
+| Contribute a change                            | [CONTRIBUTING.md](https://github.com/arolariu/arolariu.ro/blob/main/CONTRIBUTING.md)                               |
+| Learn why something is built the way it is     | [RFC index](./rfc/README.md)                                                                                       |
+| Look up versions, commands, and working rules  | [AGENTS.md](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md)                                           |
+| Use the repository command line                | [scripts/README.md](https://github.com/arolariu/arolariu.ro/blob/main/scripts/README.md)                           |
+| Operate the local Aspire or selfhost stack     | [infra/Local/readme.md](https://github.com/arolariu/arolariu.ro/blob/main/infra/Local/readme.md)                   |
+| Provision or change Azure resources            | [infra/Azure/Bicep/README.md](https://github.com/arolariu/arolariu.ro/blob/main/infra/Azure/Bicep/README.md)       |
+| Follow a build, release, or scheduled workflow | [Workflow guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/docs/WORKFLOW_GUIDE.md)                 |
+| Change how AI assistants work here             | [AI customization guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/docs/ai-customization-guide.md) |
+| Report a vulnerability                         | [SECURITY.md](https://github.com/arolariu/arolariu.ro/blob/main/SECURITY.md)                                       |
 
-### All RFCs (`/docs/rfc/`)
+Two how-to guides accompany their RFCs: [website telemetry](./frontend/opentelemetry-guide.md) for RFC 1001 and
+[JSDoc](./frontend/jsdoc-guide.md) for RFC 1002.
 
-All architectural RFCs are organized by number ranges in a single directory:
+## Projects
 
-#### Monorepo/General (0000-0999)
+Each project has a README that explains what it is, how to run it, and how to test it. Some have more:
 
-- [RFC 0001: GitHub Actions Workflows - DevOps Architecture](./rfc/0001-github-actions-workflows.md) - ✅ Implemented
-- [RFC 0002: Lean Monorepo Tooling Architecture](./rfc/0002-lean-monorepo-tooling-architecture.md) - ✅ Implemented
-- General architecture decisions
-- Cross-cutting concerns
-- Tooling and infrastructure
+- [Website](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/README.md)
+  - [Product brief](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/PRODUCT.md) and
+    [user journeys](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/UX-FLOWS.md)
+  - [Visual design](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/DESIGN.md) and
+    [styling cookbook](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/DESIGN_SYSTEM.md)
+  - [Tests](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/tests/README.md),
+    [workers](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/src/workers/README.md), and
+    [emails](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/emails/readme.md)
+- [API](https://github.com/arolariu/arolariu.ro/blob/main/sites/api.arolariu.ro/README.md), with a live
+  [HTTP reference](https://api.arolariu.ro/index.html)
+- [Component library](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/README.md)
+  - [Examples](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/EXAMPLES.md),
+    [migration](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/MIGRATION.md),
+    [accessibility](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/ACCESSIBILITY.md), and
+    [changelog](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/CHANGELOG.md)
+- [Configuration service](https://github.com/arolariu/arolariu.ro/blob/main/sites/exp.arolariu.ro/README.md)
+- [CV](https://github.com/arolariu/arolariu.ro/blob/main/sites/cv.arolariu.ro/README.md)
+- [Status page](https://github.com/arolariu/arolariu.ro/blob/main/sites/status.arolariu.ro/README.md)
+- [Documentation site](https://github.com/arolariu/arolariu.ro/blob/main/sites/docs.arolariu.ro/README.md)
+- [Aspire AppHost and local data tools](https://github.com/arolariu/arolariu.ro/blob/main/tooling/README.md)
+- [Container images](https://github.com/arolariu/arolariu.ro/blob/main/infra/containers/README.md)
 
-#### Frontend (1000-1999)
+The `AGENTS.md` files hold the working rules for a project. They are written for coding agents, but they apply to everyone.
 
-- [RFC 1001: OpenTelemetry Observability System for Next.js 16](./rfc/1001-opentelemetry-observability-system.md) - ✅ Implemented
-- [RFC 1002: Comprehensive JSDoc/TSDoc Documentation Standard](./rfc/1002-comprehensive-jsdoc-documentation-standard.md) - ✅ Implemented
-- [RFC 1003: Internationalization System](./rfc/1003-internationalization-system.md) - ✅ Implemented
-- [RFC 1004: Metadata and SEO System](./rfc/1004-metadata-seo-system.md) - ✅ Implemented
-- [RFC 1005: State Management with Zustand](./rfc/1005-state-management-zustand.md) - ✅ Implemented
-- [RFC 1006: Component Library Architecture](./rfc/1006-component-library-architecture.md) - ✅ Implemented
-- [RFC 1007: Advanced Frontend Patterns](./rfc/1007-advanced-frontend-patterns.md) - ✅ Implemented
-- [RFC 1008: SCSS System Architecture](./rfc/1008-scss-system-architecture.md) - ✅ Implemented
-- Next.js application architecture
-- React components and patterns
-- Client-side state management
-- UI/UX design decisions
+## Writing documentation
 
-#### Backend (2000-2999)
-
-- [RFC 2001: Domain-Driven Design Architecture](./rfc/2001-domain-driven-design-architecture.md) - ✅ Implemented
-- [RFC 2002: OpenTelemetry Backend Observability System](./rfc/2002-opentelemetry-backend-observability.md) - ✅ Implemented
-- [RFC 2003: The Standard Implementation in arolariu.ro Backend](./rfc/2003-the-standard-implementation.md) - ✅ Implemented
-- [RFC 2004: Comprehensive XML Documentation Standard](./rfc/2004-comprehensive-xml-documentation-standard.md) - ✅ Implemented
-- .NET API architecture
-- Domain-Driven Design (DDD) patterns
-- SOLID principles implementation
-- API endpoints and contracts
-
-#### Database (3000-3999)
-
-- Database schema and migrations
-- Data access patterns
-- Query optimization
-- Backup and recovery strategies
-
-### Supporting Documentation
-
-- **Frontend Docs** (`/docs/frontend/`): Frontend-specific guides and references
-- **Backend Docs** (`/docs/backend/`): Backend-specific guides and references
-
-## Creating New RFCs
-
-To create a new RFC:
-
-1. Copy the `RFC_TEMPLATE.md` file
-2. Place it in the `/docs/rfc/` directory
-3. Name it with the next sequential number in the appropriate range: `NNNN-descriptive-name.md`
-4. Fill in all sections of the template
-5. Update both RFC indexes: [`docs/rfc/README.md`](./rfc/README.md) and this README
-6. Submit a pull request for review
-
-### RFC Numbering Convention
-
-- **0000-0999**: Monorepo/General RFCs (architecture, tooling, cross-cutting concerns)
-- **1000-1999**: Frontend RFCs (Next.js, React, UI/UX)
-- **2000-2999**: Backend RFCs (.NET, DDD, API design)
-- **3000-3999**: Database RFCs (schema, migrations, data access)
-- **4000-4999**: Infrastructure RFCs (Azure, deployment, monitoring)
-- **5000+**: Reserved for future domain-specific RFCs
-
-## RFC Status Lifecycle
-
-RFCs go through the following stages:
-
-1. **Draft** - Initial proposal being written
-2. **Proposed** - Ready for review and discussion
-3. **Accepted** - Approved for implementation
-4. **Implemented** - Solution has been built and deployed
-5. **Deprecated** - No longer relevant or superseded by newer RFC
-
-## Related Documentation
-
-- **Site-specific README files**: Located in `sites/{site-name}/README.md`
-  - These contain development setup and site-specific instructions
-  - Should reference relevant RFCs for architectural decisions
-
-- **API Documentation**: Generated and hosted at [docs.arolariu.ro](https://docs.arolariu.ro)
-  - `.NET` internals from XML doc comments via `DefaultDocumentation`
-  - TypeScript reference from TSDoc/JSDoc via TypeDoc
-  - Python experimental service from docstrings via `pydoc-markdown`
-  - Live `.NET` HTTP API Swagger UI at [api.arolariu.ro](https://api.arolariu.ro/index.html) (hosted at the site root)
-
-- **GitHub Instructions**: Located in `.github/instructions/`
-  - Development guidelines and coding standards
-  - CI/CD workflow documentation
-
-## Contributing
-
-When contributing to the documentation:
-
-1. **Keep RFCs focused** - One RFC per major design decision
-2. **Update regularly** - Mark RFCs as Implemented when complete
-3. **Link from code** - Reference RFCs in code comments where relevant
-4. **Maintain accuracy** - Update docs when implementation changes
-5. **Follow the template** - Use RFC_TEMPLATE.md for consistency
-
-## Documentation Standards
-
-All documentation should:
-
-- ✅ Use clear, concise language
-- ✅ Include code examples where applicable
-- ✅ Provide diagrams for complex architectures
-- ✅ List trade-offs and alternatives considered
-- ✅ Include security and performance considerations
-- ✅ Specify testing requirements
-- ✅ Reference related documentation and external resources
-
-## Review Process
-
-RFCs should be reviewed by:
-
-- At least one team member with expertise in the relevant area
-- Repository maintainers for architectural decisions
-- Security team for security-sensitive changes
-
-## Questions?
-
-For questions about documentation:
-
-- Open an issue on GitHub
-- Contact: `admin@arolariu.ro`
-
----
-
-**Last Updated**: 2026-11-17 **Maintained By**: arolariu team
+- **The code wins.** When a document and the code disagree, correct the document. If the code is wrong, fix it in the same pull request.
+- **One owner per fact.** Link to the owner instead of repeating the fact.
+- **Say what the code cannot.** Purpose, constraints, procedures, and reasons belong in documents. Inventories, counts, and copied versions
+  do not.
+- **Decisions go into an RFC.** The [RFC index](./rfc/README.md) explains when and how to write one.
+- **Remove what is obsolete.** Git keeps the history.
+- **Use absolute GitHub URLs for links that leave `docs/`.** The documentation site mirrors only this directory, and its build fails on
+  relative links that it cannot resolve.
+  [Site-only development](https://github.com/arolariu/arolariu.ro/blob/main/sites/docs.arolariu.ro/README.md#site-only-development) checks
+  them in about a minute.

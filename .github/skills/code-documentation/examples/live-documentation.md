@@ -124,7 +124,7 @@ docs pipeline.
 **Live source**
 
 - `docs/rfc/README.md`
-- `docs/RFC_TEMPLATE.md`
+- `docs/rfc/TEMPLATE.md`
 - `docs/rfc/1002-comprehensive-jsdoc-documentation-standard.md`
 - `docs/rfc/2004-comprehensive-xml-documentation-standard.md`
 - `.github/agent-governance/operating-protocol.md`

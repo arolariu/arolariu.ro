@@ -26,7 +26,7 @@ Applies only to repository AI customization and its security-sensitive configura
 - Keep skills focused on one repeatable workflow.
 - Keep prompts as thin local shortcuts.
 - Keep extensions optional to static safety and correctness.
-- Keep memory free of versions, commands, counts, architecture snapshots, discoverable paths, secrets, and task state.
+- Keep memory within the policy in `.github/copilot-instructions.md`: no source-derived facts, secrets, personal data, or task state.
 - Do not use stale model pins, arbitrary shell tools, `approveAll`, implicit unmatched permission approval, or success-shaped failures.
 - Do not add `version`, `lastUpdated`, or `lastReviewed` metadata to AI assets.
 
@@ -34,18 +34,13 @@ Applies only to repository AI customization and its security-sensitive configura
 
 Open `references/agent-governance.md` only when the task needs one of:
 
-- deciding which owning asset type (instruction, agent, skill, prompt, extension, or memory) owns a concern, or whether it belongs in a
-  subordinate instruction catalog or MCP client configuration;
-- a frontmatter shape question for an instruction, agent, skill, or prompt;
-- confirming a one-owner placement, or correcting an asset that duplicates another asset's owned fact;
-- writing or reviewing a progressive-disclosure trigger for a skill resource or instruction catalog;
-- an extension/MCP threat-boundary question (read-only tools, bounded context injection, native permissions/sandboxing, allowlist scope);
-- a memory-policy question about whether a proposed entry is source-derived;
-- a prompt-versus-skill boundary question;
-- verifying runtime health evidence for an extension beyond source presence.
+- choosing the asset type that owns a concern, or removing a second copy of a fact;
+- a frontmatter key, or what the checker does and does not verify;
+- a progressive-disclosure trigger for a skill resource or an instruction catalog;
+- an extension, MCP, memory, or prompt boundary;
+- evidence that an extension or MCP server works at runtime.
 
-The catalog does not redefine these rules, the operating protocol, or the threat model; it only adds repository-specific examples and
-corrections.
+The catalog adds examples and corrections. It does not change these rules, the operating protocol, or the threat model.
 
 ## Validation
 

@@ -8,47 +8,40 @@ applyTo: ".github/workflows/*.yml,.github/workflows/*.yaml,.github/actions/**/*.
 
 ## Scope
 
-Owns GitHub Actions workflow and composite-action conventions.
+Owns the conventions for workflows and composite actions.
 
 ## Required Inputs
 
 - Root `AGENTS.md`
-- RFC 0001
-- The complete workflow and called composite actions
-- Existing sibling workflow for the same deployment/build family
+- `docs/rfc/0001-github-actions-workflows.md`
+- The complete workflow and the composite actions it calls
+- A sibling workflow for the same kind of build or deployment
 
 ## Rules
 
-- Use the narrowest job and workflow permissions.
+- Grant the narrowest workflow and job permissions.
 - Prefer OIDC and managed identity over stored cloud credentials.
-- Pin external actions to full upstream commit SHAs and annotate the release tag or why an untagged commit is needed.
-- Use hash-based cache keys without broad fallback keys.
-- Keep path filters aligned with real project dependency boundaries.
-- Add concurrency controls for deployments and other non-parallel-safe work.
-- Use `setup-workspace` for workflow setup; only it calls the internal `setup-runtime` composite.
+- Pin external actions to a full upstream commit SHA. Name the release in a comment, or say why an untagged commit is needed.
+- Key caches on file hashes, without broad fallback keys.
+- Match path filters to the files that the project's build really uses.
+- Add concurrency controls to deployments and other work that must not overlap.
+- Set up jobs with `setup-workspace`. Only it calls the internal `setup-runtime` action.
 - Keep secrets out of logs, outputs, artifacts, and command lines.
-- Do not hide a failing build/test/deploy step with `continue-on-error`.
+- Do not hide a failing build, test, or deploy step with `continue-on-error`.
 - Preserve explicit environments and approval boundaries.
 
 ## Reference Catalog
 
-Open `references/workflows.md` only when the task needs one of:
-
-- a permissions, OIDC, or third-party-action decision on a specific workflow;
-- a cache-key, path-filter, or concurrency-group decision beyond the rules above;
-- an artifact/secret-handling or environment/deployment-safety question not resolved by the rules above;
-- comparing a proposed workflow change against RFC 0001's established patterns.
-
-The catalog does not redefine these rules, the Infrastructure Expert agent's approval workflow, or the verification/escalation sections
-below; it only adds repository-specific examples, anti-patterns, and live pointers. It does not authorize any mutation.
+Open `references/workflows.md` when these rules do not settle a question about permissions, OIDC, a third-party action, a cache key, a path
+filter, concurrency, artifacts, secrets, or environments. The catalog adds repository facts. It does not change these rules or the
+escalation below, and it does not authorize any mutation.
 
 ## Validation
 
-Inspect the full YAML graph and validate only after the user approves a workflow edit. No dedicated workflow linter is configured. On a pull
-request, a changed workflow or `action.yml` makes the hygiene workflow run its full scope: the `format` provider Prettier-checks the YAML,
-and the `test-typescript` provider's root tooling suite runs `scripts/release-workflows.test.ts` and
-`scripts/ci-scripts-architecture.test.ts`, which assert release, revision, and hygiene workflow contracts. Validate anything else by running
-the affected workflow (every workflow exposes `workflow_dispatch`).
+Edit a workflow only after the user approves the change, and read its full YAML graph first. There is no workflow linter. On a pull request,
+a changed workflow or `action.yml` runs every hygiene check: Prettier checks the YAML, and the `tooling` suite runs the contract tests in
+`scripts/release-workflows.test.ts` and `scripts/ci-scripts-architecture.test.ts`. Anything else can only be proven by running the workflow,
+which needs the same approval.
 
 ## Escalation
 

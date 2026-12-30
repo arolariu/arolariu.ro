@@ -74,7 +74,7 @@ describe("documentation site mode", () => {
     ["/internals/experimental/config", false],
     ["/internals/dotnet-extra", true],
     ["/reference/typescript-extra", true],
-    ["/monorepo/frontend/", true],
+    ["/monorepo/rfc/", true],
     ["https://api.arolariu.ro/index.html", true],
   ])("scopes the site-only destination %s", async (href, expected) => {
     const {includesDocumentationPath} = await siteMode();

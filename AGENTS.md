@@ -81,7 +81,7 @@ npm run test:website
 # Quality and generation
 npm run lint
 npm run format
-npm run generate -- artifacts gql i18n
+npm run generate -- artifacts i18n
 npm run generate:i18n
 npm run rates:update
 
@@ -192,7 +192,7 @@ a release and a version update.
 - Component props use `Readonly<Props>`.
 - Keep Server Components server-side; add `"use client"` only for hooks, browser APIs, state, or event handlers.
 - User-facing strings use translations.
-- Do not use inline style objects in application or shared-component code.
+- Do not use inline style objects in application or shared-component code. RFC 1006 lists the runtime exceptions of the shared library.
 
 ### C#
 
@@ -290,30 +290,16 @@ a release and a version update.
 `CLAUDE.md` is a best-effort symlink to this file. Repository MCP configuration lives in `.github/mcp.json`. The human-oriented overview of
 this system is `.github/docs/ai-customization-guide.md`.
 
-## RFC Map
+## RFCs
 
-| RFC  | Topic                      |
-| ---- | -------------------------- |
-| 0001 | GitHub Actions             |
-| 0002 | Lean monorepo tooling      |
-| 1001 | Frontend observability     |
-| 1002 | JSDoc/TSDoc                |
-| 1003 | Internationalization       |
-| 1004 | Metadata and SEO           |
-| 1005 | Zustand state              |
-| 1006 | Component library          |
-| 1007 | Advanced frontend patterns |
-| 1008 | SCSS architecture          |
-| 2001 | Domain-driven design       |
-| 2002 | Backend observability      |
-| 2003 | The Standard               |
-| 2004 | XML documentation          |
+Architecture decisions live in `docs/rfc/`. The [RFC index](docs/rfc/README.md) lists them by area and explains when a change needs a new
+one. Read the RFC that owns a topic before you change the pattern it describes.
 
 ## Troubleshooting
 
 | Problem                               | Action                                                                                    |
 | ------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Build reports missing generated files | Run `npm run generate -- artifacts gql i18n`                                              |
+| Build reports missing generated files | Run `npm run generate -- artifacts i18n`                                                  |
 | Missing translations                  | Run `npm run generate:i18n`                                                               |
 | API is unavailable                    | Run `npm run dev` (Aspire); standalone `npm run dev:api` also needs `npm run dev:exp`     |
 | Shared component import fails         | Check the exports of the installed release; the website does not use the workspace source |

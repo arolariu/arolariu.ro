@@ -9,8 +9,8 @@
  * 2. **`start here`** — four service-level roots (monorepo overview,
  *    .NET internals, TypeScript reference, Python experimental) for
  *    open-ended browsing.
- * 3. **`resources`** — three supplementary tiers (RFCs, backend
- *    guides, frontend guides).
+ * 3. **`resources`** — the RFC index and the RFCs that own backend
+ *    services and frontend patterns.
  *
  * A keyboard cursor (↑/↓ or j/k) moves through 13 full-site rows or
  * seven authored-prose rows in site-only mode; Enter

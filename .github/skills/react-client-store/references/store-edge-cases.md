@@ -44,7 +44,7 @@ Open for the matching state, persistence, or concurrency risk.
 
 ## User/account ownership
 
-- Domain caches can contain user-owned records. Current table selection alone is not an account partition.
+- Domain caches can contain user-owned records, so design account switching and logout before you add one.
 - On account change, fail closed: do not briefly render the previous user's persisted entities while new auth/data loads.
 - There is no generic logout cleanup contract to assume from the store barrel. Trace the actual auth owner and stop for approval before
   introducing or changing cross-user persistence.

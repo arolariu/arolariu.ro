@@ -53,15 +53,11 @@ description:
 
 ## Resource Triggers
 
-| Trigger                                                                                                | Load                                                                           |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| Before choosing server/URL/local/Context/hook/existing/new store ownership                             | [State placement decision table](references/state-placement-decision-table.md) |
-| Persisted field, hydration, partialization, migration, reset, or cross-tab change                      | [Persistence and rehydration](references/persistence-and-rehydration.md)       |
-| Ownership, stale data, selection, race, serialization, storage, or concurrency edge                    | [Store edge cases](references/store-edge-cases.md)                             |
-| Need a current store/factory/storage/consumer                                                          | [Live stores](examples/live-stores.md)                                         |
-| Sibling confirms a matching store test shape                                                           | [Stable store tests](templates/stable-store-tests.md)                          |
-| Before selecting store test categories                                                                 | [Store test matrix](checklists/store-test-matrix.md)                           |
-| Concrete IndexedDB, serialization, hydration, render-loop, selector, stale-state, or isolation failure | [Troubleshooting](references/troubleshooting.md)                               |
+| Trigger                                                                                                                                                                 | Load                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Before choosing server/URL/local/Context/hook/existing/new store ownership                                                                                              | [State placement decision table](references/state-placement-decision-table.md) |
+| Persisted field, hydration, partialization, migration, selection, selector, race, reset, account, storage-failure, or cross-tab change, and before writing a store test | [Persistence and rehydration](references/persistence-and-rehydration.md)       |
+| Need a current store, factory, storage, or consumer, or the test categories                                                                                             | [Live stores](examples/live-stores.md)                                         |
 
 ## Verification
 

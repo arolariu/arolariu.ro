@@ -1,51 +1,49 @@
 # API Local Guide
 
-Root `AGENTS.md` owns repository-wide versions, commands, safety, C# testing, and Git rules. This file records only API architecture.
+The root `AGENTS.md` owns versions, commands, safety, C# testing, and Git rules. This file adds only what is specific to the API. The
+[README](README.md) explains how to run it and how to change a category catalog.
 
 ## The Standard
 
-Invoices implements the full Standard chain:
+Invoices uses the full service chain:
 
 ```text
 Endpoints -> Management -> Processing -> Orchestration -> Foundation -> Brokers
 ```
 
-- Invoices endpoints map HTTP and depend on the Management façade.
+- Endpoints map HTTP and call only the Management façade. The analysis worker does the same.
 - Management exposes application use cases and delegates to Processing.
 - Processing owns heavy computation and multi-stage workflows.
 - Orchestration coordinates Foundation services.
-- Foundation owns CRUD and domain validation.
+- Foundation owns CRUD and domain validation. A Foundation never calls another Foundation.
 - Brokers wrap external systems and contain no business logic.
-- Foundation services never call other Foundation services.
-- Follow root `AGENTS.md` for the direct-domain collaborator budget; framework and support dependencies such as `ILoggerFactory` do not
-  count.
-- Core.Auth is a deliberate exception and calls ASP.NET Core Identity managers directly from its endpoints.
+- The root `AGENTS.md` sets the collaborator budget. Support dependencies such as `ILoggerFactory` do not count.
+- Core.Auth is a deliberate exception. Its endpoints call ASP.NET Core Identity directly.
 
 ## Bounded Contexts
 
-| Context  | Path             | Responsibility                           |
-| -------- | ---------------- | ---------------------------------------- |
-| Core     | `src/Core/`      | Host, infrastructure, middleware, health |
-| Auth     | `src/Core.Auth/` | Authentication and identity              |
-| Invoices | `src/Invoices/`  | Invoice lifecycle, merchants, analysis   |
-| Common   | `src/Common/`    | Shared DDD and telemetry contracts       |
+| Context   | Path             | Responsibility                                                          |
+| --------- | ---------------- | ----------------------------------------------------------------------- |
+| Core      | `src/Core/`      | Host, configuration, middleware, health                                 |
+| Core.Auth | `src/Core.Auth/` | Authentication and identity                                             |
+| Invoices  | `src/Invoices/`  | Invoices, merchants, analysis                                           |
+| Common    | `src/Common/`    | Shared HTTP, exception, telemetry, configuration, and domain primitives |
 
 ## Service Contract
 
-- Follow the existing partial-class separation in the target service.
+- Follow the partial-class split of the service you change.
 - Wrap service methods with the repository TryCatch pattern.
-- Start an OpenTelemetry Activity for observable service work.
+- Start an OpenTelemetry Activity for observable service work. Add only non-sensitive tags.
 - Classify exceptions with the existing marker interfaces.
 - Map endpoint exceptions through the shared exception-to-HTTP mapper.
-- Register new services in the owning bounded-context extension.
+- Pass partition and owner values through every layer unchanged.
+- Register a new service in the module of its own bounded context.
 
 ## Local Verification
 
-Use the API build/test commands owned by root `AGENTS.md`, selecting the smallest relevant project or test subset.
+Use the API build and test commands from the root `AGENTS.md`. Pick the smallest project or test filter that covers the change.
 
 ## Architecture References
 
-- RFC 2001 - domain-driven design
-- RFC 2002 - backend observability
-- RFC 2003 - The Standard
-- RFC 2004 - XML documentation
+RFCs 2001 to 2004 cover the API. The [README](README.md#architecture) says which one owns each topic. Read the owner before you change a
+pattern it describes.

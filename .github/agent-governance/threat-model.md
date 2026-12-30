@@ -1,9 +1,6 @@
 # Prompt-Injection Threat Model
 
-## What this document is
-
-A frozen-in-time description of the threat model the agentic governance in this repo is designed against. Reading this in 18 months should
-make the lockdown choices comprehensible without spelunking PR history.
+This document explains which attacks the agent configuration is designed against, and why it is locked down the way it is.
 
 ## The threat
 
@@ -56,7 +53,7 @@ pushes/deletions, or permits direct pushes.
 - **Repository branch/ruleset configuration.** It is managed outside tracked source and can change independently of this document.
 - **Repository-enforced local sandbox settings.** Sandbox and permission configuration is user/enterprise state, not a shared repository
   setting.
-- **CI-side validation of frontmatter / dead refs / version consistency.** Rejected as out-of-scope tooling for this PR.
+- **CI validation of frontmatter, links, and version consistency.** The `arolariu-checker` extension covers these on demand instead.
 - **Commit signing.** Overkill for solo project.
 - **MCP package provenance.** Workspace MCP commands follow floating package releases and their transitive graphs through `npx`. Native
   permissions and filesystem roots do not verify package contents or establish supply-chain safety.
@@ -80,8 +77,3 @@ The sandbox grants the active working directory read/write by default. A user wh
 uncommitted work in that directory; sandboxing primarily limits impact outside the granted policy. Outbound/local networking and dev-tool
 access are also enabled by default, so hostile-code analysis requires a secret-free environment or cloud sandbox plus a deliberately
 restricted local policy.
-
-## Change log
-
-- 2026-05-08: Initial threat model created during agentic codebase hardening PR.
-- 2026-08-26: Updated for Copilot-first configuration, risk-based autonomy, optional CLI extensions, and consolidated governance.

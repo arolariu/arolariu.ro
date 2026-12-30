@@ -1,35 +1,31 @@
 # GitHub Actions Dependency Updates
 
-Use this reference only after live workflow or composite-action inspection shows that the dependency is a `uses:` declaration or an
-action-owned runtime contract. Editing a workflow remains approval-gated even when only a version ref changes.
+Open this after inspection shows that the dependency is a `uses:` declaration or the runtime an action needs. Editing a workflow needs
+approval even when only a version changes.
 
-## Identify the ownership cohort
+## Group the Callers
 
-1. Record every external `owner/repository@ref` caller under `.github/workflows/` and `.github/actions/`; exclude local `./` actions from
-   version research.
-2. Group callers by workflow family, composite owner, artifact exchange, authentication path, and runner. Do not normalize an unrelated
-   version difference merely because the same action appears elsewhere.
-3. Record the exact current and proposed ref. Follow the workflow instructions for pinning and provenance; do not assume two callers can
-   share a pin without comparing their required inputs and outputs.
+1. Record every external `owner/repository@ref` under `.github/workflows/` and `.github/actions/`. Leave out local `./` actions.
+2. Group them by workflow family, composite owner, artifact exchange, authentication, and runner. The same action elsewhere is not a reason
+   to align its version.
+3. Follow the workflow instructions for pinning. Do not assume that two callers can share a pin before you compare their inputs and outputs.
 
-## Research the target
+## Research
 
-- Use the action's repository release/tag and `action.yml` as primary sources.
-- Read every crossed release for changed inputs, outputs, defaults, bundled Node runtime, runner requirements, permissions, token handling,
-  caching, artifact format, and deprecations.
-- Check coupled producers and consumers together, especially upload/download-artifact and reusable/composite action interfaces.
-- For setup actions, verify the repository's engine/runtime declarations, cache owner, and dependency-path inputs remain compatible.
-- For Azure login/deploy actions, preserve the current OIDC, environment, secret, RBAC, and workflow-permission contract. A version bump
-  does not authorize an authentication or permission redesign.
+- Use the action's releases and `action.yml`.
+- For every crossed release, check inputs, outputs, defaults, the bundled Node runtime, runner requirements, permissions, token handling,
+  caching, and artifact format.
+- Check producers and consumers together, especially artifact upload and download and composite interfaces.
+- For a setup action, check the engine floors, the cache owner, and its dependency paths.
+- For an Azure login or deploy action, keep the OIDC, environment, secret, role, and permission contract. A version change does not approve
+  a redesign.
 
-## Apply and verify
+## Apply and Verify
 
-After explicit approval, update only the intended `uses:` refs and the source-proven compatibility adaptations required by that target.
-Preserve local action paths, expressions, conditions, permissions, concurrency, environments, and artifact names unless the release contract
-requires an approved change.
+Change only the approved `uses:` references and what the new version requires. Keep expressions, conditions, permissions, concurrency,
+environments, and artifact names.
 
-No workflow linter is configured in this repository. A changed workflow or action file makes the pull-request hygiene check run its full
-scope: Prettier formatting plus every unit suite, where `scripts/release-workflows.test.ts` and `scripts/ci-scripts-architecture.test.ts`
-assert selected workflow contracts. Neither proves that the workflow runs. Validate the complete affected YAML graph, including composite
-and reusable callers, by running the affected workflows. Inspect the diff for unrelated version normalization and retain the prior refs plus
-any coupled input/output changes as the rollback unit.
+No workflow linter is configured. A changed workflow or action makes the pull-request hygiene check run its full scope: formatting and every
+unit suite, including `scripts/release-workflows.test.ts` and `scripts/ci-scripts-architecture.test.ts`, which assert parts of the workflow
+contracts. None of these proves that a workflow runs. Validate the affected graph by running it, with approval. To roll back, restore the
+prior references together with any input or output change.

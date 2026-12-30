@@ -53,9 +53,8 @@ description:
 
 | Trigger                                                                                                                      | Resource                                                                        |
 | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Before deciding ownership, state versus derivation, effect need, latest-ref use, or async winner                             | [Hook ownership and lifecycle decisions](references/ownership-and-lifecycle.md) |
-| Need a verified sibling for derivation, object URL cleanup, animation-frame coalescing, timer cleanup, or current fetch debt | [Live hook examples](examples/live-hooks.md)                                    |
-| Before selecting hook test cases                                                                                             | [Hook test matrix](checklists/hook-test-matrix.md)                              |
+| Before deciding ownership, state versus derivation, effect need, latest-ref use, or async winner, and before selecting tests | [Hook ownership and lifecycle decisions](references/ownership-and-lifecycle.md) |
+| Need a verified sibling for derivation, object URL cleanup, animation-frame coalescing, timer cleanup, or stale results      | [Live hook examples](examples/live-hooks.md)                                    |
 
 ## Verification
 

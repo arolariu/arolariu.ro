@@ -71,9 +71,9 @@ import {Button} from "@arolariu/components/button";
 import {useMediaQuery} from "@arolariu/components/useMediaQuery";
 ```
 
-Exception: Server Components import the pure class helpers such as `buttonVariants` from the root, their only server-callable path (see
-Next.js Integration below); bundlers that honour the package's `sideEffects` field (only CSS files have side effects), and Next.js
-`optimizePackageImports`, still load only the modules you use.
+A root import loads only the modules you use when the bundler honours the package's `sideEffects` field, or with Next.js
+`optimizePackageImports`. In a Server Component, import class helpers such as `buttonVariants` from the root (see Next.js Integration
+below).
 
 ## TypeScript
 

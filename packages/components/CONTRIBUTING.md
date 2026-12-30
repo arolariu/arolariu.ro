@@ -100,6 +100,8 @@ When adding a new public component:
 5. Export the public API from `src/index.ts`.
 6. Run `npm run build` (or `npm run build:exports`) and commit the regenerated `package.json` `exports` entry that provides the
    `@arolariu/components/<name>` subpath.
+7. Add the module to `supportedComponentModules` in `src/index.test.ts`, or a hook to `supportedHookModules`. These lists are maintained by
+   hand. A module that is missing from them silently skips the root-export, type and packed-archive checks.
 
 ---
 
@@ -143,6 +145,8 @@ should preserve the primitive's semantics and state exposure.
 For new primitive-like components and wrappers, follow this pattern:
 
 ```tsx
+"use client";
+
 // 1. Import Base UI primitive + utilities
 import { useRender } from "@base-ui/react/use-render";
 import { mergeProps } from "@base-ui/react/merge-props";
@@ -340,6 +344,8 @@ This is already used in the package and keeps color transformations consistent w
 - avoid global selectors unless there is a strong package-level need
 - avoid introducing resets in component CSS
 - keep structure and state selectors easy to read
+- start every nested selector with `&` or another symbol, because the oldest supported Safari does not accept a nested type selector
+- use the `style` prop only for the runtime values that [RFC 1006](../../docs/rfc/1006-component-library-architecture.md#styling) allows
 
 ---
 
@@ -399,6 +405,36 @@ npm run test:unit -- src/type-contracts.test.ts --coverage.enabled=false
 
 The test graph emits no declarations: tests and stories are not published declaration surfaces. The package build and real packed contracts
 separately verify the emitted public declarations.
+
+---
+
+## The package gate
+
+`npm test` checks the package as applications receive it. It builds the package, packs it with `npm pack`, extracts the tarball beside the
+source and runs the complete Vitest suite with `AROLARIU_COMPONENTS_PACKED_ROOT` set to that copy. It uses the installed peers and neither
+installs nor publishes anything.
+
+On top of the tests that also run on the source, the gate:
+
+- loads every public entry point and compiles the shipped declarations;
+- checks the client directives, the stylesheets and that private modules cannot be imported;
+- checks that tests, stories and story-only styles are not in the tarball.
+
+To pass options to Vitest, run `npm run test:packed -- <arguments>`. The gate uses two workers unless you pass `--maxWorkers`. To keep the
+tested tarball, set `AROLARIU_COMPONENTS_PACK_OUTPUT` to a directory.
+
+The gate removes its temporary `.packed-contract-*` directory when it finishes and when you stop it with Ctrl+C. After a forced kill, delete
+the directory yourself. Git ignores it.
+
+### Coverage thresholds
+
+| Run                 | Lines | Functions | Statements | Branches | Measured code                                             |
+| ------------------- | ----- | --------- | ---------- | -------- | --------------------------------------------------------- |
+| `npm run test:unit` | 99%   | 99%       | 98%        | 95%      | Runtime code in `src/`, including modules no test imports |
+| `npm test`          | 95%   | 95%       | 95%        | 80%      | The modules that the suite imports                        |
+
+`vitest.config.ts` owns the thresholds and the exclusions. Pull request checks run the tests without coverage, so run the complete
+`npm run test:unit` before you open one.
 
 ---
 
@@ -478,9 +514,15 @@ Before opening a pull request, verify that you have:
 
 The [`official-components-publish`](../../.github/workflows/official-components-publish.yml) workflow publishes the version in
 `package.json` to npm. It runs on a manual `workflow_dispatch` (inputs: `dry-run` and the npm dist `tag`, default `latest`) or when a
-`components-v*` tag is pushed. It fails if that version is already published, and it builds, tests and dry-run packs the package before
-`npm publish --provenance` (or `npm publish --dry-run` when `dry-run` is set). Notable changes are recorded in
-[CHANGELOG.md](./CHANGELOG.md).
+`components-v*` tag is pushed. It has two jobs:
+
+1. `validate` fails if that version is already published. It then runs `npm run test:packed`, which builds, packs and tests one tarball.
+   Finally it checks the tarball's name and version, records its SHA-256 digest and uploads it.
+2. `publish` runs in the `npm-publish` environment. It downloads that tarball, verifies the digest and publishes the same file with
+   `npm publish --provenance`, or with `npm publish --dry-run` when `dry-run` is set. It does not rebuild.
+
+The tests also pin the version. For a new release, update `package.json`, its entry in the root `package-lock.json` and the expected version
+in `src/index.test.ts`, and move the `[Unreleased]` notes in [CHANGELOG.md](./CHANGELOG.md) under the new version.
 
 ---
 

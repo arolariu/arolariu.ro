@@ -14,22 +14,13 @@ Keep `"use client"` on the smallest module that needs it. Props received from a 
 render; browser storage, media queries, locale/theme state, and persisted stores should not replace server output before hydration is
 established.
 
-When persisted state is involved, distinguish:
-
-1. server output;
-2. first client render before hydration;
-3. post-hydration state.
-
-The website's persisted stores expose `hasHydrated` because an empty collection before hydration is not proof that the user's collection is
-genuinely empty. Store implementation and persistence decisions remain with `react-client-store`.
+Persisted stores add a third state between the server output and the settled client render. The `hasHydrated` contract is in
+[RFC 1005](../../../docs/rfc/1005-state-management-zustand.md#read-a-store). Store implementation and persistence decisions remain with
+`react-client-store`.
 
 ## Owned cancellation and stale commits
 
-`sites/arolariu.ro/src/hooks/useUserInformation.tsx` is useful live evidence but contains debt rather than a pattern to copy. It owns an
-`AbortController`, replaces an earlier request, and aborts during cleanup. Current behavior suppresses some owned abort effects only in
-development and still asserts the JSON body as a domain type without runtime validation.
-
-New client work should distinguish:
+Client work that fetches must distinguish:
 
 - cleanup or supersession owned by the component/Hook;
 - caller- or platform-owned cancellation that remains observable;
@@ -42,17 +33,12 @@ winner and mounted/current ownership explicitly. The ordered procedure and test 
 
 ## Context, refs, and callback identity
 
-`sites/arolariu.ro/src/app/domains/invoices/_contexts/DialogContext.tsx` demonstrates two separate decisions:
-
-- state and actions use separate contexts, and the actions value is stable for the provider lifetime; current exported hooks subscribe to
-  both contexts and still re-render on dialog state changes, while the split preserves a future action-only seam;
-- `useDialog` keeps `open` stable while a ref is refreshed after each render so the callback reads the latest payload.
+`sites/arolariu.ro/src/app/domains/invoices/_contexts/DialogContext.tsx` is the live example: it splits state from actions, and it keeps
+`open` stable while a ref holds the latest payload. [RFC 1007](../../../docs/rfc/1007-advanced-frontend-patterns.md) explains both choices.
 
 The ref is justified because callback identity is intentionally stable while the payload must stay current. Do not use a ref to hide an
-ordinary effect dependency or to avoid rerendering state that the UI must display.
-
-Changing the payload ref to a callback dependency alters callback identity and can retrigger consumers. Removing the ref can make a stable
-callback dispatch stale data. Preserve both behaviors with rerender-focused tests when that boundary changes.
+ordinary effect dependency or to avoid rerendering state that the UI must display. Preserve both behaviors with rerender-focused tests when
+that boundary changes.
 
 ## Strict Mode and resource ownership
 

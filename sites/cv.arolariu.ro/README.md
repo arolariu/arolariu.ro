@@ -1,168 +1,88 @@
-# CV — Alexandru‑Razvan Olariu (Svelte 5)
+# cv.arolariu.ro
 
-Production-ready Svelte 5 codebase powering the personal CV of Alexandru‑Razvan Olariu, focused on simplicity, speed, and clean content
-presentation.
+The CV site of Alexandru-Razvan Olariu, live at <https://cv.arolariu.ro>. It is a prerendered SvelteKit site with one JSON endpoint, hosted
+on Azure Static Web Apps. It imports no other package from this repository.
 
-- Live site: https://cv.arolariu.ro
-- Monorepo path: sites/cv.arolariu.ro
-- Platform: Azure Static Web Apps (via GitHub Actions)
+## Develop
 
-## Tech stack
-
-- SvelteKit 2 + Svelte 5 with the official `@sveltejs/adapter-static`
-- Directly authored SWA-managed Azure Function for the public JSON API
-- Node.js + npm workspaces (installed from the repository root)
-- Prettier + prettier-plugin-svelte
-- Vitest (unit tests) + Playwright (accessibility tests)
-
-## Features
-
-- Responsive, fast, and accessible CV
-- Clean typographic layout optimized for reading and printing
-- Simple local development and CI/CD deployment workflow
-
-## Getting started
-
-Prerequisites:
-
-- The Node.js and npm versions listed in the [root `AGENTS.md` Versions table](../../AGENTS.md#versions)
-
-Install and run from the repository root:
+Run these from the repository root. The [development guide](../../DEVELOPMENT.md) covers setup and ports.
 
 ```bash
-npm install
-npm run dev:cv
+npm run dev:cv      # development server
+npm run build:cv    # production build of the pages, into build/static
+npm run test:cv     # unit tests
+npm run format:cv   # Prettier
 ```
 
-After `npm install`, `npm run setup` prepares the rest of a fresh checkout (generated artifacts and the other toolchains). CV type checks
-and unit-test commands restore the independent API dependencies through `prepare:api` before using the SDK.
+`npm run preview` in this folder serves the last build. The preview server and the container image serve static files only, so they do not
+answer `/rest/json`.
 
-Build and preview:
+## JSON API
+
+`/rest/json` returns the CV as JSON. It accepts `format=resume`, `format=minimal`, `section=<name>` and `pretty=true`.
+
+- `src/lib/api/cv-json.ts` handles the request. `api/` wraps it as an Azure Function, and `scripts/cv-json-dev.ts` serves it from the
+  development server.
+- SvelteKit `+server.ts` routes do not deploy as an API. Add an endpoint as a Function in `api/src/functions/` and list it in
+  `api/build.mjs`.
+- `api/` has its own `package.json` and lock file, outside the npm workspace. The check and test scripts restore it with
+  `npm run prepare:api`.
+- Responses carry an ETag. It changes with every request, because the body contains the current time. Only `format=resume` keeps the same
+  ETag, until the Function restarts.
+
+To build the Function into `build/server`:
 
 ```bash
-npm run build:cv
 npm run prepare:api --workspace=sites/cv.arolariu.ro
 npm run build --prefix sites/cv.arolariu.ro/api
-cd sites/cv.arolariu.ro
-npm run preview
 ```
 
-The dev server serves `/rest/json` through a thin Vite middleware calling the same handler as the Function. Vite preview and the static
-container serve frontend content only; they do not host the managed API. Unit tests cover the handler and real SDK transport; Azure rewrites
-and Functions-host startup still require an authorized deployment to verify.
+## Test
 
-## Project structure
+- **Unit tests:** `npm run test:cv` from the repository root.
+- **Accessibility:** build the site, then run `npm run test:e2e:a11y` in this folder. Playwright starts the preview server on port 4173.
+- **Live checks:** `npm run test:e2e:cv` from the repository root runs `postman-collection.json` against production. It covers the pages,
+  the JSON API and its ETag.
 
-- src/… — application code (routes, components, styles)
-- static/ — static assets (favicons, images, etc.)
-- api/ — independently locked managed Function runtime and transport
-- scripts/ — development-only JSON middleware
-- tests/ — Playwright accessibility suite
-- build/ — production artifacts (generated on build)
-- svelte.config.js, vite.config.ts, vitest.config.ts, playwright.config.ts, swa-cli.config.json — tooling configuration
-- Formatting uses the repository-root .prettierrc (Svelte-aware via prettier-plugin-svelte)
-
-Note: Structure follows common Svelte/SvelteKit conventions.
-
-## Deployment
-
-Automated via GitHub Actions: .github/workflows/official-cv-trigger.yml
-
-- Triggers on changes under `sites/cv.arolariu.ro/` on main, or via manual dispatch from main
-- Restores the independent API owner, checks frontend/API types and unit tests, then builds static pages and packages the Function in a
-  separate job that uploads `build/static` and the complete `build/server` as one checksummed archive
-- Verifies that archive in the deploy job and uploads both folders with `skip_app_build` and `skip_api_build`; Oryx does not rebuild either
-- Uses the existing Free SWA and token, with serialized Azure runs; no staging, slots, additional resource, or Azure login
-
-The API's `package.json` and adjacent lock own its production SDK closure separately from the root workspace lock. CI restores that lock and
-runs its `build` script. The small `api/build.mjs` configuration bundles the CV Function for Node 22 and copies host/runtime files and
-production dependencies into `build/server`. Register ordinary Functions here; adding SvelteKit `+server.ts` routes does not deploy an API.
-The static adapter remains strict.
-
-`static/staticwebapp.config.json` rewrites `/rest/json` to the Function, sets `trailingSlash` to `never`, and selects the supported
-`node:22` managed runtime. The Function answers `/rest/json/` with a 308 to `/rest/json`. Runtime selection follows
-[SWA's managed-runtime matrix](https://learn.microsoft.com/en-us/azure/static-web-apps/languages-runtimes#api); newer standalone Azure
-Functions runtimes do not imply SWA managed-runtime support. CI/build versions and the Node 22-compatible bundle remain unchanged.
-
-Static deep links are prerendered; unknown URLs retain HTTP 404 with a small static error page. The API handler retains its JSON errors,
-queries, CORS/cache headers and ETags. Raw resume ETags can change between cold instances because existing data includes a module-load
-timestamp.
-
-Required secret:
-
-- AZURE_STATIC_WEB_APPS_CV_TOKEN — API token for the target SWA
-
-Manual dispatch accepts an optional full `commit_sha` from main history. `infrastructure=local` stops after uploading the archive; `azure`,
-the default, also deploys it.
-
-## Scripts (common)
-
-From the repository root:
-
-- npm run dev:cv — start local dev server
-- npm run build:cv — production build
-- npm run test:cv — Vitest unit tests
-- npm run format:cv — format with Prettier
-
-Inside sites/cv.arolariu.ro:
-
-- npm run test:unit — complete Vitest run; JSON API, PDF state, experience data, and service worker tests run in Node, while all others use
-  Happy DOM
-- npm run preview — preview production build locally
-- npm run test:e2e:a11y — Playwright accessibility suite against npm run preview on http://localhost:4173 (build first)
-
-The `Command palette keeps page controls inert until Escape restores focus` Playwright case checks native dialog behavior that the Happy DOM
-interaction tests cannot establish.
-
-## E2E Testing (Newman)
-
-CV live checks are implemented with a dedicated Postman/Newman collection.
-
-- Collection: `postman-collection.json`
-- Environment profiles:
-  - `postman-environment.local.json`
-  - `postman-environment.production.json`
-
-Coverage includes:
-
-- Public routes: `/`, `/human`, `/json`, `/pdf`
-- JSON API contract: `/rest/json`, `format=minimal`, `format=resume`
-- Section contract: `/rest/json?section={{sectionName}}` and unknown-section 404
-- Caching behavior: `ETag` capture + `If-None-Match` follow-up validation
-
-Run from repository root:
-
-```bash
-npm run test:e2e:cv
-```
-
-For local checks, start the development server on the local profile's port in one terminal. Do not use the static-only preview server for
-the JSON API checks:
+To run the live checks against your machine, start the development server on the port that the local profile expects:
 
 ```powershell
-npm run dev --workspace=sites\cv.arolariu.ro -- --host localhost --port 4173 --strictPort
+npm run dev --workspace=sites/cv.arolariu.ro -- --host localhost --port 4173 --strictPort
 ```
 
-In another terminal at the repository root:
+Then, in a second terminal at the repository root:
 
 ```powershell
 $env:E2E_TEST_ENVIRONMENT = "local"
 npm run test:e2e:cv
 ```
 
-Optional controls:
+`NEWMAN_STRICT_MODE=true` stops at the first failure, and `NEWMAN_REPORT_DIR` changes the report folder from `e2e-logs`.
 
-- `E2E_TEST_ENVIRONMENT=local|production` (default: `production`)
-- `NEWMAN_STRICT_MODE=true|false` (default: `false`)
-- `NEWMAN_REPORT_DIR=<path>` (default: `e2e-logs`)
+## Icons
 
-## Contributing
+`static/manifest.json` and `src/app.html` reference the files in `static/icons/` by exact name. Keep the names and sizes when you replace
+them:
 
-This repository contains multiple applications; please keep changes scoped to sites/cv.arolariu.ro when editing the CV. Follow the existing
-formatting and commit conventions.
+- `icon-<size>.png` for the sizes listed in the manifest. The page also uses 48 and 192 as favicons, 192 as the Apple touch icon and 144 as
+  the Microsoft tile.
+- `icon-maskable-192.png` and `icon-maskable-512.png`. Keep the artwork inside the central 80%, because some devices crop the edges.
+- `shortcut-human.png`, `shortcut-pdf.png` and `shortcut-json.png`, 96 by 96 pixels.
 
-## Author
+The repository has no source image for them. The manifest also lists two screenshots in `static/screenshots/` that do not exist yet.
 
-- Alexandru‑Razvan Olariu — https://arolariu.ro
-- CV: https://cv.arolariu.ro
-- Contact details are available on the website.
+## Deployment
+
+Pushes to `main` that change this folder run [`official-cv-trigger.yml`](../../.github/workflows/official-cv-trigger.yml). It checks and
+tests the site and the API, builds both once, and deploys that build without rebuilding it. There is no staging environment.
+
+- Start manual runs from `main`. `infrastructure=local` stops after uploading the build artifact, and `commit_sha` selects an older commit
+  from `main`.
+- The workflow needs the secret `AZURE_STATIC_WEB_APPS_CV_TOKEN`.
+- `static/staticwebapp.config.json` rewrites `/rest/json` to the Function and serves the 404 page. The Function redirects `/rest/json/` to
+  `/rest/json`.
+- The same file selects the Node version for the Function, and `api/build.mjs` bundles for that version. Before raising it, check which
+  [runtimes Static Web Apps supports](https://learn.microsoft.com/en-us/azure/static-web-apps/languages-runtimes#api): they can be older
+  than those of standalone Azure Functions.
+
+Local checks cannot prove the rewrite or the start of the Function host. Run `npm run test:e2e:cv` after a deployment that changes them.

@@ -69,14 +69,12 @@ Load only the resource whose named trigger applies:
 
 | Trigger                                                                                 | Resource                                                                     |
 | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Before choosing or changing an owning layer                                             | [Layer decision table](references/layer-decision-table.md)                   |
-| Adding or changing service exception, cancellation, or Activity behavior                | [Exception and telemetry catalog](references/exception-telemetry-catalog.md) |
+| Before choosing or changing an owning layer, a registration, or a lifetime              | [Layer decision table](references/layer-decision-table.md)                   |
+| Adding or changing service exception, validation, or cancellation behavior              | [Exception and telemetry catalog](references/exception-telemetry-catalog.md) |
 | Ownership, partition, queue, batch, retry, partial, provider, or cross-context behavior | [Backend edge cases](references/backend-edge-cases.md)                       |
-| New behavior crosses more than one layer                                                | [Artifact matrix](checklists/artifact-matrix.md)                             |
-| Before selecting behavior-test categories                                               | [Test matrix](checklists/test-matrix.md)                                     |
-| A live sibling confirms the same stable service or MSTest shape                         | [Service and test patterns](templates/service-and-test-patterns.md)          |
 | Current representative slices are needed to choose a sibling                            | [Live vertical slices](examples/live-vertical-slices.md)                     |
-| A concrete build, test, DI, trace, mapping, serialization, or runtime failure occurs    | [Troubleshooting](references/troubleshooting.md)                             |
+| Before writing the failing test                                                         | [.NET MSTest guidance](../code-unit-test/references/dotnet-mstest.md)        |
+| A concrete build, test, DI, trace, mapping, serialization, or runtime failure occurs    | [.NET bug diagnosis](../code-fix-bug/references/dotnet-debugging.md)         |
 
 ## Verification
 

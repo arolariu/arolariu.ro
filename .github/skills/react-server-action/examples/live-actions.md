@@ -1,52 +1,26 @@
 # Live Server Action Examples
 
-These files are evidence of current behavior, not blanket approval of every detail. Read the action, caller, helper, parser, and test
-together.
+Read the action, its caller, helper, parser, and test together. These files show mechanics. They do not approve an access policy:
+[RPC boundary decisions](../references/rpc-boundary-decisions.md) owns that. Paths are relative to `sites/arolariu.ro/`.
 
-## Invoice transport actions
+## API Transport
 
-- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.ts`
-- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.test.ts`
-- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/createInvoice.ts`
-- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/createInvoice.test.ts`
-- `sites/arolariu.ro/src/types/invoices/transport.ts`
-- `sites/arolariu.ro/src/lib/utils.server.ts`
+`src/app/domains/invoices/_actions/invoices/fetchInvoice.ts` shows an identifier check, session-derived credentials, `fetchWithTimeout`,
+`withSpan`, an error status mapped with `createHttpErrorResult`, and a body parsed by `src/types/invoices/transport.ts`.
+`src/lib/utils.server.ts` owns the helpers.
 
-Useful live patterns include identifier checks, session-derived backend credentials, `fetchWithTimeout`, `withSpan`, transport parsing from
-`unknown`, and discriminated results. The API actions under `_actions/` map a non-OK response with
-`createHttpErrorResult(response.status, userMessage)`: it keeps the HTTP status, derives the error code, and returns only the prepared user
-message, as [Transport and result](../references/rpc-boundary-decisions.md#transport-and-result) requires. Do not map a response with
-`createErrorResult(new Error(...))`: for an ordinary `Error` it returns that error's own text, ignores the `defaultMessage` argument, and
-reports `NETWORK_ERROR` or `TIMEOUT_ERROR`. The actions' outer `catch` still does this for thrown failures, and
-`view-scans/_actions/createInvoiceFromScans.ts` still returns raw backend text in its per-scan errors; copy neither.
+## Email
 
-Inspect authorization separately. `fetchInvoice` documents owner/shared access and relies on the downstream boundary for that decision.
-`createInvoice` currently accepts a caller-provided `userIdentifier` when present; that is security-sensitive live behavior, not a pattern
-for a new action. Do not silently preserve or fix either policy—route material auth behavior changes to `react-auth`.
+`src/lib/actions/email/sendEmail.ts` requires a session, resolves only templates registered in `emails/_registry.ts`, and forwards an
+optional idempotency key. Its callers own its different result shape. A change also needs a decision about who may contact the recipient.
 
-## User-triggered email action
+## Private Helper
 
-- `sites/arolariu.ro/src/lib/actions/email/sendEmail.ts`
-- `sites/arolariu.ro/src/lib/actions/email/sendEmail.test.ts`
-- `sites/arolariu.ro/emails/_registry.ts`
+`src/lib/actions/storage/fetchConfig.ts` imports `"server-only"` and has no `"use server"`, so a browser cannot use it to read an arbitrary
+configuration key. Use this shape for reads that the server owns.
 
-`sendEmail` enforces a Clerk session, resolves only registered templates, merges fixed variant props defensively, and forwards an optional
-idempotency key. It also demonstrates a distinct result shape owned by its callers. For a new material change, validate address/template/ICU
-inputs at runtime and confirm who owns authorization to contact the recipient; do not infer that authentication alone is sufficient.
+## Tests
 
-## Private server-only contrast
-
-- `sites/arolariu.ro/src/lib/actions/storage/fetchConfig.ts`
-- `sites/arolariu.ro/src/lib/actions/storage/fetchConfig.test.ts`
-
-`fetchConfig.ts` imports `"server-only"` and intentionally omits `"use server"` so a caller cannot turn a configuration key into an
-arbitrary RPC relay. Use this boundary for server-owned reads.
-
-## Test interpretation
-
-Most invoice and scan action suites, including both listed above, run in the `server-http` Vitest project
-(`sites/arolariu.ro/vitest.config.ts`). It executes the real action, auth, configuration, and transport modules;
-`tests/setup/server-http.ts` substitutes only Clerk and `fetch`, and `tests/setup/blob-sdk.ts` the Azure SDK. Add new action suites to that
-project's `realHttpTests` list. The remaining suites (for example `fetchMerchant`, `analyzeMerchant`, and `addInvoiceProduct`) still run in
-the `website` project against `tests/stubs/**` aliases, where `fetchWithTimeout` is `vi.fn()` and `createErrorResult` is a copy, so they
-cannot prove repository transport or thrown-error mapping.
+Add a new suite to `realHttpTests` in `vitest.config.ts`. It then runs in the `server-http` project with the real action, auth,
+configuration, and transport. `tests/setup/server-http.ts` replaces only Clerk and `fetch`, and `tests/setup/blob-sdk.ts` replaces the Azure
+SDK. A suite in the `website` project runs against stubs, so it cannot prove transport or error mapping.

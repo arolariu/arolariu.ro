@@ -6,12 +6,11 @@ title: Introduction
 
 # Introduction
 
-Welcome to the unified reference for `arolariu.ro`. The navbar links to the three service-level surfaces:
+This site collects the developer documentation of the `arolariu.ro` repository. The navigation bar links to three generated references:
 
-- **.NET internals** (`api.arolariu.ro`) — internal types, services, brokers, and domain model. The HTTP API contract is served live at
-  [api.arolariu.ro](https://api.arolariu.ro/index.html) (Swagger UI hosted at the site root) — the navbar links out to it instead of
-  duplicating the browser.
-- **TypeScript** (`arolariu.ro`, `@arolariu/components`) — component library, hooks, shared types.
-- **Python experimental** (`exp.arolariu.ro`) — config proxy service internals.
+- **.NET internals:** the types, services and brokers of the API. The HTTP contract is separate: see the
+  [Swagger UI](https://api.arolariu.ro/index.html).
+- **TypeScript:** the website and the `@arolariu/components` library.
+- **Experimental:** the Python configuration service.
 
-Prose lives under `/monorepo/` — engineering guides and RFCs mirrored from the repo's `/docs/` folder.
+Authored pages are under `/monorepo/`. They are copied from the repository's `docs/` folder.

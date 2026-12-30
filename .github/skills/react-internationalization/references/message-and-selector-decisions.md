@@ -1,58 +1,44 @@
 # Message and Selector Decisions
 
-Use before editing message artifacts.
+[RFC 1003](../../../../docs/rfc/1003-internationalization-system.md) owns the files, the locale choice, the selector imports, the steps to
+change a message or add a language, and the formatting rules. [RFC 1004](../../../../docs/rfc/1004-metadata-seo-system.md) owns page
+metadata. This file covers what goes wrong in practice. Paths are relative to `sites/arolariu.ro/`.
 
-## Artifact ownership
+## Design the Key
 
-| Artifact                           | Owner / rule                                                                |
-| ---------------------------------- | --------------------------------------------------------------------------- |
-| English message schema             | `sites/arolariu.ro/messages/en.json`                                        |
-| Romanian and French values         | `ro.json` and `fr.json`, identical key shape                                |
-| Generated message declaration      | next-intl declaration generation configured from `en.json`; never hand-edit |
-| Server component/metadata selector | `getTranslations` from `next-intl-selector/server`                          |
-| Client component selector          | `useTranslations` from `next-intl-selector`                                 |
-| Email translation                  | `emails/_lib/i18n.tsx` and `defineEmailTemplate`; use full message paths    |
+- Name the meaning (`title`, `emptyState`, `retry`), not the position (`leftText`).
+- Keep route copy in the route's namespace and cross-route copy in the existing shared one.
+- A key is an object in every locale or a string in every locale.
+- Translate the whole sentence around its variables. Do not join fragments. Keep the same argument names, value types, plural and select
+  branches, and rich-text tags in every locale.
 
-## Key design
+## Generator Behavior
 
-- Name keys for durable meaning (`title`, `emptyState`, `retry`) rather than position (`leftText`, `thirdLabel`).
-- Keep route-only copy under the route namespace and cross-route copy under the existing shared namespace.
-- A rename/move updates every locale and consumer atomically.
-- An object in one locale cannot be a string in another.
-- Live dictionaries and selectors use nested `metadata` keys.
+`scripts/commands/generate/i18n.ts` compares Romanian and French with English.
 
-## ICU contract
+- It writes a missing key as an empty string, and it then counts that empty string as present. A clean second run does not prove that
+  anything was translated, and `npm run doctor` does not report empty values either. Check your own diff for `""`.
+- It never removes a key. A Romanian or French key that English no longer has makes every run fail with `TranslationSyncFailed`, so delete
+  renamed and removed keys by hand in all three files.
+- `messages/en.d.json.ts` is not its output. Next.js writes that ignored file, and it does not exist in a fresh checkout.
 
-For each locale, preserve:
+## Emails
 
-- the same argument names;
-- compatible plural/select branches;
-- the same rich-text tag names;
-- values of the type expected by the typed selector/translator.
+Templates render outside the React providers. They use `emails/_lib/i18n.tsx`, `defineEmailTemplate`, and full message paths. Never import
+`next-intl-selector` there. The type check does not cover email keys, so search for the full path when you rename one.
 
-Translate sentence structure around variables; do not concatenate localized fragments. Test zero/one/other and select branches that affect
-meaning.
+## Fallback Is Public Behavior
 
-## Fallback and failure behavior
+A missing cookie means English, and an unsupported locale throws. Emails also default to English. A missing key is not an approved fallback.
+Changing any of these needs approval, plus server, client, and email tests.
 
-The live request configuration defaults a missing locale cookie to English and throws for unsupported locale values. Email translation also
-defaults to English. Missing message keys are not an approved content fallback.
+## Prove the Change
 
-Changing default locale, unsupported-locale handling, or missing-message fallback is public behavior and requires explicit approval plus
-server/client/ email tests.
+Select what applies:
 
-## Generation behavior
-
-The repository i18n generator treats English as the source key set and can write missing Romanian/French paths with empty-string leaves. It
-never removes keys: a Romanian/French key absent from English (for example after a rename or removal) makes the current or a later run fail
-with `TranslationSyncFailed` ("extra keys"), so delete renamed or removed keys manually in every locale. Therefore:
-
-1. update all locales before generation when possible;
-2. run the canonical command from root guidance;
-3. inspect all locale mutations;
-4. replace every empty placeholder with a real translation;
-5. rerun until no missing keys remain, then verify that the change adds no `""` leaf to `ro.json`/`fr.json`, which already contain some
-   (neither the generator nor `npm run doctor` flags empty values);
-6. refresh/compile the generated declaration through the configured next-intl mechanism.
-
-Do not copy command spellings from an RFC; root guidance owns current commands.
+- identical paths in all three files, and a current declaration: the `react.i18n` check of `npm run doctor`;
+- real values in Romanian and French, with matching variables and tags;
+- every plural or select branch you changed, including zero and one;
+- the client selector through its provider, and the server selector and metadata through a type check;
+- an email's subject, body, default locale, and interpolation: `emails/_lib/i18n.test.ts` and `emails/_registry.test.ts`;
+- no leftover selector or key after a rename or removal.

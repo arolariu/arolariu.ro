@@ -64,12 +64,11 @@ checks and status semantics before changing or copying it.
 
 ## Metadata lifecycle
 
-Next.js owns when static `metadata` or `generateMetadata` executes and how route metadata composes through layouts. The website catalog owns
-`createMetadata`, locale alternates, and current message-namespace drift; `react-internationalization` owns message keys and typed
-selectors.
+Next.js owns when static `metadata` or `generateMetadata` executes and how route metadata composes through layouts.
+[RFC 1004](../../../docs/rfc/1004-metadata-seo-system.md) owns `createMetadata`, locale fields, route parameters in metadata, and what must
+never reach a title. `react-internationalization` owns message keys and typed selectors.
 
-Keep metadata generation server-side. Derive promised route inputs and server-owned data through the same access/validation boundary as the
-page, and avoid duplicate network work when the framework or a shared server helper can reuse it safely.
+Avoid duplicate network work when the framework or a shared server helper can reuse a read safely.
 
 ## Proxy and configuration boundaries
 
@@ -80,20 +79,5 @@ access policy changes belong to `react-auth` and require the repository's securi
 work belongs to `infra-dependency-update`. Do not copy a current config snapshot into this catalog or treat a build workaround as permission
 to change it.
 
-## Live inspection pointers
-
-- `sites/arolariu.ro/src/app/layout.tsx`
-- `sites/arolariu.ro/src/app/domains/invoices/page.tsx`
-- `sites/arolariu.ro/src/app/domains/invoices/island.tsx`
-- current dynamic invoice route pages under `src/app/domains/invoices/`
-- `sites/arolariu.ro/src/app/error.tsx`
-- `sites/arolariu.ro/src/app/about/error.tsx`
-- `sites/arolariu.ro/src/app/global-error.tsx`
-- `sites/arolariu.ro/src/app/global-not-found.tsx`
-- current nested `not-found.tsx` files
-- `sites/arolariu.ro/src/app/api/health/route.ts`
-- `sites/arolariu.ro/src/proxy.ts`
-- `sites/arolariu.ro/src/metadata.ts`
-- `sites/arolariu.ro/next.config.ts`
-
-Reopen every path before use. Current route placement, caching, metadata, and proxy behavior are live-source facts, not stable templates.
+Current route placement, caching, metadata, and proxy behavior are live-source facts, not stable templates. Reopen every path in this
+catalog before use.

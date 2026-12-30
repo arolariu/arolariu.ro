@@ -19,19 +19,19 @@ Plus custom configurations for client-side debugging in Edge and for the Python 
 
 ## Tasks (Ctrl+Shift+P → "Run Task")
 
-| Task                  | What it does                                                                                 |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| Selfhost: up          | Brings up the container-parity selfhost stack (`infra/Local/selfhost-start.sh`)              |
-| Selfhost: down        | Stops the selfhost stack (`infra/Local/selfhost-stop.sh`)                                    |
-| Aspire: run [Podman]  | `npm run dev:aspire:podman` (no debugger)                                                    |
-| Aspire: run [Rancher] | `npm run dev:aspire:rancher` (no debugger)                                                   |
-| Lint                  | `npm run lint`                                                                               |
-| Format                | `npm run format`                                                                             |
-| Test (unit)           | `npm run test:unit`                                                                          |
-| Generate              | `npm run generate` (no tasks selected → no-op; use `npm run generate -- artifacts gql i18n`) |
-| build                 | `dotnet build arolariu.slnx`                                                                 |
-| publish               | `dotnet publish arolariu.slnx`                                                               |
-| watch                 | `dotnet watch run --project tooling/src/AppHost/AppHost.csproj`                              |
+| Task                  | What it does                                                                             |
+| --------------------- | ---------------------------------------------------------------------------------------- |
+| Selfhost: up          | Brings up the container-parity selfhost stack (`infra/Local/selfhost-start.sh`)          |
+| Selfhost: down        | Stops the selfhost stack (`infra/Local/selfhost-stop.sh`)                                |
+| Aspire: run [Podman]  | `npm run dev:aspire:podman` (no debugger)                                                |
+| Aspire: run [Rancher] | `npm run dev:aspire:rancher` (no debugger)                                               |
+| Lint                  | `npm run lint`                                                                           |
+| Format                | `npm run format`                                                                         |
+| Test (unit)           | `npm run test:unit`                                                                      |
+| Generate              | `npm run generate` (no tasks selected → no-op; use `npm run generate -- artifacts i18n`) |
+| build                 | `dotnet build arolariu.slnx`                                                             |
+| publish               | `dotnet publish arolariu.slnx`                                                           |
+| watch                 | `dotnet watch run --project tooling/src/AppHost/AppHost.csproj`                          |
 
 Aspire mode (F5) does not need any `Infra: up` preLaunchTask — Aspire 13.x's AppHost spawns its own infra containers (SQL Server, Cosmos
 vNext emulator, Azurite, Redis) natively via `tooling/src/AppHost/Program.cs`. The Aspire dashboard opens at `https://localhost:17080`.

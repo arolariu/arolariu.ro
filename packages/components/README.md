@@ -1,849 +1,325 @@
-# ✨ @arolariu/components
+# @arolariu/components
 
-<div align="center">
+[![npm version](https://img.shields.io/npm/v/@arolariu/components)](https://www.npmjs.com/package/@arolariu/components)
+[![license](https://img.shields.io/npm/l/@arolariu/components)](./LICENSE.md)
 
-![npm version](https://img.shields.io/npm/v/@arolariu/components?style=for-the-badge&color=blue)
-![npm downloads](https://img.shields.io/npm/dm/@arolariu/components?style=for-the-badge&color=green)
-![bundle size](https://img.shields.io/bundlephobia/minzip/@arolariu/components?style=for-the-badge&color=orange)
-![license](https://img.shields.io/npm/l/@arolariu/components?style=for-the-badge&color=purple)
+React 19 components built on [Base UI](https://base-ui.com/) primitives and styled with CSS Modules. The library is domain-agnostic: it has
+no product logic and fetches no data, so any React application can use it.
 
-![TypeScript](https://img.shields.io/badge/TypeScript-100%25-blue?style=for-the-badge&logo=typescript)
-![Tree Shakeable](https://img.shields.io/badge/Tree%20Shakeable-✅-brightgreen?style=for-the-badge)
-![React 19 Ready](https://img.shields.io/badge/React%2019-Ready-61dafb?style=for-the-badge&logo=react)
-![GitHub Stars](https://img.shields.io/github/stars/arolariu/arolariu.ro?style=for-the-badge&logo=github)
+- **Components and hooks** for forms, overlays, navigation, tables, charts, loading states and visual effects.
+- **Light and dark themes** built from `--ac-*` custom properties that you can override.
+- **ES modules** with one entry point per component, TypeScript types, source maps and the original source.
+- **Accessible defaults**: native semantics and keyboard behavior that target WCAG 2.2 A and AA. Your application owns the rest, as
+  [ACCESSIBILITY.md](./ACCESSIBILITY.md) explains.
 
-**Modern • Accessible • Production Ready**
+Upgrading from version 2? Follow [MIGRATION.md](./MIGRATION.md).
 
-_A comprehensive collection of React components built on [Base UI](https://base-ui.com/) primitives, styled with CSS Modules, and designed
-for modern applications that demand both beauty and performance._
-
-[🚀 Get Started](#-quick-start) • [📖 Documentation](#-component-catalog) • [💡 Examples](#-usage-examples) •
-[🤝 Contributing](#-contributing)
-
-</div>
-
----
-
-## 🎯 Why Choose @arolariu/components?
-
-**For Developers Who Care About Quality**
-
-- **🎨 Beautiful by Default** - Carefully designed components that look great out of the box
-- **♿ Accessibility First** - Built on Base UI primitives and native semantics, targeting WCAG 2.2 A/AA
-- **🧩 CSS Modules Architecture** - Scoped `.module.css` styling inside the library
-- **🌈 OKLCH Design Tokens** - Theme every component with `--ac-*` CSS custom properties such as `--ac-primary` and `--ac-radius-md`
-- **⚡ Tree-Shakeable** - One subpath export per component, side effects limited to CSS files, and source maps included
-- **🔧 Developer Experience** - Full TypeScript support, documented public APIs, and the original source in the package
-- **🌙 Flexible Theming** - Light and dark mode via `.dark` or `[data-theme="dark"]`
-- **🚀 Modern Stack** - React 19 only, ESM, SSR compatible, built with RSLib
-
-The current package version is owned by [`package.json`](./package.json).
-
-### Version 3
-
-**3.0.0** is a breaking release. Read [MIGRATION.md](./MIGRATION.md) for the **2.4 → 3** defaults/ref/value/render/error changes, exact
-Toast and Command examples, retained extensions and historical v0 → v1 guide.
-
-The Base UI peer minimum becomes **`^1.9`** (2.4 accepted `^1`). React and ReactDOM peers are now **`^19`**. Package-owned components
-receive DOM refs as ordinary React 19 props. React 18, `asChild`, deprecated aliases and the callable toast facade are no longer supported.
-Existing consumers must migrate rather than select a compatibility entrypoint.
-
-The accessibility target is applicable **WCAG 2.2 A/AA**, with the component/application ownership and manual verification requirements
-documented in [ACCESSIBILITY.md](./ACCESSIBILITY.md). An emulated test pass is not full-page conformance.
-
-### Required package verification
-
-From this package directory, run:
-
-```powershell
-npm test
-```
-
-The default command builds the package, creates and extracts a real local npm archive, and runs the complete Vitest suite with
-`AROLARIU_COMPONENTS_PACKED_ROOT` set to that extraction. Packed ESM/declaration/style and private-import contracts therefore run in the
-release workflow instead of silently skipping: it runs `npm run test:packed`, the same gate, and publishes the exact tarball that passed.
-Set `AROLARIU_COMPONENTS_PACK_OUTPUT` to a directory to keep the tested tarball. The command uses the already-installed real peers, performs
-no dependency installation or publication, and removes only its own temporary extraction when the run finishes or is interrupted
-(Ctrl+C/`SIGINT` or `SIGTERM` is forwarded to the running step and the command exits `130`/`143`). A forced kill cannot clean up, so the
-root `.gitignore` ignores `packages/components/.packed-contract-*/`. Public declarations and story-only payload exclusion are checked
-against actual archive files, not source aliases.
-
-The source public-type check, strict packed-declaration check, and complete source compiler check each have a 120-second subprocess budget,
-separate from runtime test deadlines. The source public-type test allows another five seconds for Vitest to report a subprocess failure.
-
-For source-only iteration, use `npm run test:unit -- <selectors> --coverage.enabled=false`. To run the real archive gate with Vitest
-options, use `npm run test:packed -- <arguments>`; `--maxWorkers=4` overrides its two-worker default when benchmarking. Source-only runs
-skip the archive contracts when no extraction is supplied; they are not a substitute for the default package/release gate. The ordinary
-suite also checks the complete source/test/story TypeScript graph, including negative API assertions. Vitest runs the heavy compiler
-contracts in bounded Node subprocesses so V8 instruments runtime tests but not the compiler work. The JSDoc subprocess checks all seven
-documentation contracts and reports its diagnostics on failure. DOM tests use Happy DOM's separate `localStorage` and `sessionStorage`
-instances; setup clears both between tests.
-
-The complete source unit run requires 99% lines and functions, 98% statements, and 95% branches across authored runtime code in `src/`,
-including unimported modules and interactive canvas components. Nonbehavioral declarations, mocks, tests, stories, configuration, generated
-files, re-export-only modules, and static motion tokens are excluded. The packed run retains its separate import-discovered coverage policy
-(80% branches and 95% for the other three metrics) and verifies the actual archive. PR hygiene runs assertions without coverage; use the
-complete workspace unit command to check the source gate.
-
-### Caller attribute escape hatch
-
-Remaining native, `data-*`, and ARIA props are applied after component presets, including native `useRender` prop bags. For example,
-`<Alert role="status" aria-live="polite">Saved</Alert>` can replace the default announcement semantics. An explicitly supplied `undefined`
-can clear an optional preset attribute.
-
-Props consumed for composition still retain that contract: `className` is merged, refs keep their shared ownership and cleanup, and
-caller-first cancellable event handlers preserve primitive behavior unless cancelled. Use the documented `render` API for deeper element
-composition. Applications own the resulting accessibility and behavior when overriding native semantics or component state markers.
-
-### Canonical APIs only
-
-Storybook-only layout and demo styling is owned and mounted by the corresponding `.stories.tsx` file. Production CSS Modules contain only
-component styling; demo styles are not part of the built or packed library. Story mounting preserves scoped class names without adding
-application style objects or a styling dependency.
-
-- Canonical `toast` is a Base UI manager: `toast.add({title, timeout, type})`, `update`, `close`, `promise`. Mount `Toaster` first.
-  `ToastData<T>` / `ToastObject<T>` are notification data; `Toast` is the component.
-- The callable toast facade is removed. No Sonner export/dependency is introduced.
-- `CommandDialog` is a modal shell containing exactly one explicit `Command`. Command is native substring/custom-score matching, not cmdk.
-- `AlertDialogAction` does not close automatically. Close explicitly after success and retain pending/rejection behavior.
-- Button's icon sizes require `aria-label` or `aria-labelledby`, and `ButtonProps` is a union: extend it with `type X = ButtonProps & {…}`,
-  not an interface. Links stay native `<a>` elements styled with `buttonVariants()` rather than Button render targets.
-- Toasts persist until closed unless `timeout` is set (it defaults to `0`; v2.4 dismissed after 5000 ms), and visual effects settle five
-  seconds after first scrolling into view unless `loop`. See MIGRATION for changed defaults, removed toast options and generated controls.
-- Root collision names are intentional: component `FieldError` versus `RHFFieldError`; native `Label` versus `RechartsLabel`; canonical
-  `Toast` versus `ToastData`; original `DirectionProvider`/`useDirection` with `TextDirection`.
-
-All supported runtime values, public named types and defined component namespaces are explicitly exposed at the root, with short
-component/hook/utility subpaths; only the translated DayPicker locales are subpath-only (`@arolariu/components/calendar-locales`). Supported
-non-deprecated chart aliases and existing RHF pass-throughs are retained. Private underscore modules may be packed transitively but are
-blocked as public entrypoints, including through the retained nested dist wildcard.
-
-## 🚀 Quick Start
-
-Install the package and its peers, load the stylesheet once, then import components.
-
-### Installation
+## Installation
 
 ```bash
 npm install @arolariu/components
 
-# Peer dependencies (install if not already in your project)
+# Peer dependencies
 npm install react@^19 react-dom@^19 @base-ui/react@^1.9 "motion@^13 || ^14" react-hook-form@^7 recharts@^3.8
 ```
 
-### Basic Setup
+All peers are required: the form components use React Hook Form, the charts use Recharts and the visual effects use Motion. React 18 is not
+supported.
+
+## Quick start
+
+Load the design tokens once, in your application's entry point:
+
+```tsx
+// app/layout.tsx, main.tsx or similar
+import "@arolariu/components/styles";
+```
+
+Then import components. Each one loads its own CSS:
 
 ```tsx
 import {Button} from "@arolariu/components/button";
 import {Card, CardContent, CardHeader, CardTitle} from "@arolariu/components/card";
-import styles from "./app-shell.module.css";
 
-export default function MyApp() {
+export function Welcome() {
   return (
-    <Card className={styles.card}>
+    <Card>
       <CardHeader>
-        <CardTitle>Welcome to @arolariu/components</CardTitle>
+        <CardTitle>Welcome</CardTitle>
       </CardHeader>
-      <CardContent className={styles.content}>
-        <Button>Get Started</Button>
+      <CardContent>
+        <Button>Get started</Button>
       </CardContent>
     </Card>
   );
 }
 ```
 
-```css
-/* app-shell.module.css */
-.card {
-  width: min(24rem, 100%);
-}
+The token stylesheet only defines custom properties. It does not reset or restyle your elements.
 
-.content {
-  display: flex;
-  justify-content: flex-start;
-}
-```
+Continue with [EXAMPLES.md](./EXAMPLES.md) for complete recipes, such as a validated form, a confirmation dialog, a command palette and a
+sidebar.
 
-### Add Styles (Required)
+### Imports
+
+Components, hooks and utilities each have their own path, named after the source file:
 
 ```tsx
-// Import design tokens only (colors, spacing, radii)
-import "@arolariu/components/styles";
-
-// Components auto-load their CSS when imported
-import {Button, Card} from "@arolariu/components";
-```
-
-`@arolariu/components/styles` provides design tokens only. Component CSS is loaded automatically when you import components.
-
-### Optional Theme Overrides
-
-```css
-/* app-theme.css */
-:root {
-  --ac-primary: oklch(0.5 0.21 262);
-  --ac-primary-foreground: oklch(0.99 0.004 260);
-  /* Primary text/indicator hue: at least 4.5:1 on --ac-background and 3:1 on --ac-secondary. */
-  --ac-primary-emphasis: oklch(0.5 0.21 262);
-  --ac-radius-md: 0.75rem;
-}
-
-.dark,
-[data-theme="dark"] {
-  --ac-background: oklch(0.18 0.01 286);
-  --ac-foreground: oklch(0.98 0 0);
-  --ac-primary-emphasis: oklch(0.72 0.14 262);
-}
-```
-
-**That's it.** 🎉 You bring your app layout styles with CSS Modules, and the library provides component styling and tokens.
-
----
-
-## 📖 Component Catalog
-
-Explore representative components below. The live public inventory is owned by `src/index.ts`, package exports, and `src/components/ui/`.
-
-### 🎨 Layout & Structure
-
-| Component       | Description                             | Import                              |
-| --------------- | --------------------------------------- | ----------------------------------- |
-| **Card**        | Flexible container for grouping content | `@arolariu/components/card`         |
-| **AspectRatio** | Maintain consistent aspect ratios       | `@arolariu/components/aspect-ratio` |
-| **Separator**   | Visual dividers for content sections    | `@arolariu/components/separator`    |
-| **Resizable**   | Split panes with resizable dividers     | `@arolariu/components/resizable`    |
-
-### 🎭 Interactive Elements
-
-| Component    | Description                               | Import                          |
-| ------------ | ----------------------------------------- | ------------------------------- |
-| **Button**   | Primary action triggers with variants     | `@arolariu/components/button`   |
-| **Input**    | Text input fields with validation support | `@arolariu/components/input`    |
-| **Checkbox** | Binary choice selections                  | `@arolariu/components/checkbox` |
-| **Select**   | Dropdown selection menus                  | `@arolariu/components/select`   |
-| **Slider**   | Range input controls                      | `@arolariu/components/slider`   |
-
-### 🧭 Navigation
-
-| Component          | Description                    | Import                                 |
-| ------------------ | ------------------------------ | -------------------------------------- |
-| **Tabs**           | Tabbed content navigation      | `@arolariu/components/tabs`            |
-| **Breadcrumb**     | Hierarchical navigation trails | `@arolariu/components/breadcrumb`      |
-| **NavigationMenu** | Complex dropdown navigation    | `@arolariu/components/navigation-menu` |
-| **Sidebar**        | Collapsible side navigation    | `@arolariu/components/sidebar`         |
-| **Menubar**        | Application and editor menus   | `@arolariu/components/menubar`         |
-
-### 📦 Overlays & Dialogs
-
-| Component      | Description                                                                             | Import                            |
-| -------------- | --------------------------------------------------------------------------------------- | --------------------------------- |
-| **Dialog**     | Modal dialogs and confirmations                                                         | `@arolariu/components/dialog`     |
-| **Sheet**      | Slide-out panels from screen edges                                                      | `@arolariu/components/sheet`      |
-| **Popover**    | Floating content containers                                                             | `@arolariu/components/popover`    |
-| **Tooltip**    | Contextual information on hover                                                         | `@arolariu/components/tooltip`    |
-| **DropDrawer** | Responsive menu that becomes a drawer on narrow viewports (`presentation` overrides it) | `@arolariu/components/dropdrawer` |
-
-### 📊 Data Display
-
-| Component    | Description                                            | Import                          |
-| ------------ | ------------------------------------------------------ | ------------------------------- |
-| **Table**    | Semantic table parts in a keyboard-scrollable viewport | `@arolariu/components/table`    |
-| **Calendar** | Date selection and navigation                          | `@arolariu/components/calendar` |
-| **Avatar**   | User profile pictures and placeholders                 | `@arolariu/components/avatar`   |
-| **Badge**    | Status indicators and labels                           | `@arolariu/components/badge`    |
-| **Chart**    | Data visualization components                          | `@arolariu/components/chart`    |
-
-Version 3 also adds the `NativeSelect`, `Attachment`, `Bubble`, `Marker` and `Message` families and exposes Base UI's direction context.
-These are domain-independent native/composed display APIs, not upload controls or an AI/chat SDK. Callers supply text, data and policy.
-
-### 🎛️ Form Controls
-
-| Component       | Description                        | Import                              |
-| --------------- | ---------------------------------- | ----------------------------------- |
-| **Form**        | Form validation and management     | `@arolariu/components/form`         |
-| **Field**       | Form field layout primitives       | `@arolariu/components/field`        |
-| **InputOTP**    | One-time password input fields     | `@arolariu/components/input-otp`    |
-| **InputGroup**  | Grouped text inputs and actions    | `@arolariu/components/input-group`  |
-| **RadioGroup**  | Single-choice option groups        | `@arolariu/components/radio-group`  |
-| **Switch**      | Toggle switches for binary options | `@arolariu/components/switch`       |
-| **Textarea**    | Multi-line text input areas        | `@arolariu/components/textarea`     |
-| **ToggleGroup** | Coordinated toggle button groups   | `@arolariu/components/toggle-group` |
-
-### 💬 Feedback & Status
-
-| Component    | Description                     | Import                          |
-| ------------ | ------------------------------- | ------------------------------- |
-| **Alert**    | Important message notifications | `@arolariu/components/alert`    |
-| **Progress** | Task completion indicators      | `@arolariu/components/progress` |
-| **Skeleton** | Loading state placeholders      | `@arolariu/components/skeleton` |
-| **Toast**    | Base UI-backed toast system     | `@arolariu/components/toast`    |
-| **Spinner**  | Loading indicators              | `@arolariu/components/spinner`  |
-
-Card/Form/List/Table skeleton layouts keep their native div refs and defaults. Every count is a finite nonnegative integer ≤ 10,000; table
-total cells **including its optional default-visible header** are also capped at 10,000. Invalid/over-limit inputs throw RangeError before
-allocation, without coercion/clamping. Skeletons pulse twice and then stay static; `animated={false}` is explicit static presentation.
-Skeletons announce nothing: callers own one loading announcement through a status region mounted before loading starts (not `aria-busy` on
-that region).
-
-### 🎪 Animated Backgrounds
-
-| Component               | Description                     | Import                                      |
-| ----------------------- | ------------------------------- | ------------------------------------------- |
-| **DotBackground**       | Animated dot matrix backgrounds | `@arolariu/components/dot-background`       |
-| **BubbleBackground**    | Floating bubble animations      | `@arolariu/components/bubble-background`    |
-| **FireworksBackground** | Particle explosion effects      | `@arolariu/components/fireworks-background` |
-| **GradientBackground**  | Dynamic gradient animations     | `@arolariu/components/gradient-background`  |
-
-**Storybook:** There is no hosted build. To browse the stories locally, run `npm run storybook` in `packages/components` (Storybook serves
-on port 6006).
-
----
-
-## 🔄 Migrating from v0.x
-
-- `@radix-ui/*` was replaced by `@base-ui/react`, which is a peer dependency (`^1.9`); install it alongside the package (see
-  [Installation](#installation)).
-- `tailwindcss` is no longer a peer dependency.
-- `asChild` is removed. Compose with `render` and preserve the primitive's DOM props/ref.
-- The former `sonner` wrapper is removed; use the current `@arolariu/components/toast` surface.
-- Use component props such as `variant` and `size` to style package components. `buttonVariants()` remains the way to give a native link the
-  button appearance (`<a href='/docs' className={buttonVariants({variant: "outline"})}>`); import it from the package root to call it in a
-  Server Component (`import {buttonVariants} from "@arolariu/components"`); the `@arolariu/components/button` subpath is a client module, so
-  its re-export is callable only from Client Components. `badgeVariants()` and the other class helpers (`buttonGroupVariants`,
-  `markerVariants`, `navigationMenuTriggerStyle`, `tabsListVariants`, `toggleVariants`) follow the same rule.
-- CSS custom properties now use the `--ac-*` prefix.
-
----
-
-## 🏗️ Architecture
-
-### Primitives
-
-- **Base layer**: [`@base-ui/react`](https://base-ui.com/) provides the primitive building blocks
-- **Composition**: Base UI's `render` prop is the only composition API
-- **React 19 contract**: refs are props; deprecated compatibility adapters are not shipped
-
-### Styling
-
-- Components that own visual presentation use a colocated **CSS Module** such as `button.module.css`; style-free composition primitives may
-  omit one
-- `className` remains the public extension point for consumer overrides
-- Base UI state attributes such as `[data-popup-open]`, `[data-panel-open]`, `[data-starting-style]`/`[data-ending-style]`,
-  `[data-disabled]`, `[data-checked]`, and `[data-selected]` drive stateful styling
-- `cn()` now uses **`clsx` only** for predictable class composition
-
-### Theming
-
-- Design tokens live in `src/index.css`
-- Theme tokens use the `--ac-` prefix, for example:
-  - `--ac-primary`
-  - `--ac-primary-emphasis` — the primary hue for text, icons and value indicators drawn directly on neutral surfaces (Badge `link` text,
-    the active Stepper number, Accordion hover text, Progress/Meter/Slider fills, NumberField scrubbing text), kept at 4.5:1 on
-    `--ac-background` and 3:1 on `--ac-secondary`; `--ac-primary` stays the fill behind `--ac-primary-foreground`. Themes that override
-    `--ac-primary` must override this token too, in every theme they support, keeping both ratios.
-  - `--ac-background`
-  - `--ac-radius-md`
-  - `--ac-chart-1`
-- Dark mode is activated with either:
-  - a `.dark` class
-  - or a `[data-theme="dark"]` attribute (a `ChartConfig` entry's `theme.dark` color is the exception: it applies only under `.dark`)
-
-### Build & Distribution
-
-- Built with **RSLib** using ESM output
-- Tree-shakeable direct imports for components
-- TypeScript declarations and source maps included
-
-### Common Import Paths
-
-```tsx
-import {Button} from "@arolariu/components/button";
-import {useIsMobile} from "@arolariu/components/useIsMobile";
+import {NavigationMenu} from "@arolariu/components/navigation-menu";
+import {useMediaQuery} from "@arolariu/components/useMediaQuery";
 import {cn} from "@arolariu/components/utilities";
-import {convertHexToHslString} from "@arolariu/components/color-conversion-utilities";
-import {enUS, fr, ro} from "@arolariu/components/calendar-locales"; // Translated DayPicker locales for <Calendar locale>
+import {enUS, fr, ro} from "@arolariu/components/calendar-locales"; // Locales for Calendar
 ```
 
----
+The package root exports the same names, except the calendar locales. Prefer the separate paths: they load only the module you name. A root
+import does the same only when your bundler honours the package's `sideEffects` field, or when you add the package to
+`optimizePackageImports` in Next.js.
 
-## 💡 Usage Examples
+## Components
 
-### Building a Login Form
+Every name below is also an import path: `@arolariu/components/<name>`.
+
+| Area            | Components                                                                                                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Actions         | `button`, `button-group`, `copy-button`, `flip-button`, `ripple-button`, `toggle`, `toggle-group`                                                                                                            |
+| Forms           | `checkbox`, `checkbox-group`, `combobox`, `field`, `form`, `input`, `input-group`, `input-otp`, `label`, `native-select`, `number-field`, `radio-group`, `select`, `slider`, `switch`, `textarea`            |
+| Overlays        | `alert-dialog`, `dialog`, `drawer`, `hover-card`, `popover`, `sheet`, `tooltip`                                                                                                                              |
+| Navigation      | `breadcrumb`, `command`, `context-menu`, `dropdown-menu`, `dropdrawer`, `menubar`, `navigation-menu`, `pagination`, `sidebar`, `tabs`, `toolbar`                                                             |
+| Layout          | `accordion`, `aspect-ratio`, `collapsible`, `resizable`, `scroll-area`, `separator`                                                                                                                          |
+| Data display    | `avatar`, `badge`, `calendar`, `card`, `carousel`, `chart`, `item`, `kbd`, `meter`, `stepper`, `table`, `timeline`                                                                                           |
+| Messages        | `attachment`, `bubble`, `marker`, `message`                                                                                                                                                                  |
+| Feedback        | `alert`, `card-skeleton`, `empty`, `form-skeleton`, `list-skeleton`, `loading-overlay`, `progress`, `skeleton`, `spinner`, `table-skeleton`, `toast`                                                         |
+| Visual effects  | `background-beams`, `bubble-background`, `counting-number`, `dot-background`, `fireworks-background`, `gradient-background`, `gradient-text`, `highlight-text`, `hole-background`, `scratcher`, `typewriter` |
+| Building blocks | `async-boundary`, `direction`, `error-boundary`, `focus-scope`, `visually-hidden`                                                                                                                            |
+
+`dropdrawer` is a menu that becomes a drawer on narrow screens. The message components only display content: they do not upload files or
+connect to a chat service.
+
+Storybook shows every component with its variants. There is no hosted build, so run it from a clone of the repository: `npm run storybook`
+in `packages/components` serves it on port 6006.
+
+### Hooks and utilities
+
+| Area                   | Import                                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| State and timing       | `useControllableState`, `useDebounce`, `useEventCallback`, `useInterval`, `useLocalStorage`, `usePrevious`, `useThrottle`, `useTimeout`       |
+| Screen and preferences | `useBreakpoint`, `useColorScheme`, `useIsMobile`, `useMediaQuery`, `usePrefersContrast`, `useReducedMotion`, `useWindowSize`                  |
+| DOM and accessibility  | `useAnnounce`, `useClipboard`, `useFocusManager`, `useFocusVisible`, `useId`, `useIntersectionObserver`, `useMergedRefs`, `useOnClickOutside` |
+| Utilities              | `utilities` (`cn()` joins class names), `color-conversion-utilities` (hex and HSL helpers), `calendar-locales`                                |
+
+## Behavior to know
+
+Some components deliberately leave a decision to you:
+
+- **Toasts stay until someone closes them.** Render one `Toaster`, then call `toast.add({title, type, timeout})`, `toast.update`,
+  `toast.close` or `toast.promise`. `timeout` is in milliseconds and defaults to `0`, which means no timeout.
+- **`AlertDialogAction` does not close the dialog.** Close it yourself when the work succeeds, and keep it open to show a failure.
+- **`CommandDialog` is only the modal shell.** Put exactly one `Command` inside it. `Command` matches substrings unless you pass a `filter`.
+- **Icon buttons need a name.** The sizes `icon`, `icon-xs`, `icon-sm` and `icon-lg` require `aria-label` or `aria-labelledby`.
+- **Skeletons do not announce loading.** Write the loading text into a status region that is already on the page. Skeleton counts must be
+  whole numbers from 0 to 10,000, and a table's total number of cells has the same limit. Other values throw a `RangeError`.
+- **Automatic motion ends.** Skeletons pulse twice. Visual effects stop five seconds after they first scroll into view, unless you pass
+  `loop` and [give users a pause control](./ACCESSIBILITY.md#motion-and-timed-content).
+- **Three names are qualified at the package root.** `FieldError`, `Label` and `Toast` are components. React Hook Form's error type is
+  `RHFFieldError`, the Recharts label is `RechartsLabel` and notification data is `ToastData`.
+
+## Customization
+
+### Render another element
+
+`render` replaces the element of a part and keeps its behavior. For example, a dialog trigger can look like a `Button`:
 
 ```tsx
-import {useState} from "react";
+<Dialog>
+  <DialogTrigger render={<Button variant='outline' />}>Rename</DialogTrigger>
+  <DialogContent>
+    <DialogTitle>Rename project</DialogTitle>
+  </DialogContent>
+</Dialog>
+```
 
-import {Alert, AlertDescription} from "@arolariu/components/alert";
-import {Button} from "@arolariu/components/button";
-import {Card, CardContent, CardFooter, CardHeader, CardTitle} from "@arolariu/components/card";
-import {Checkbox} from "@arolariu/components/checkbox";
-import {Input} from "@arolariu/components/input";
-import {Label} from "@arolariu/components/label";
-import styles from "./login-form.module.css";
+`DialogTitle` names the dialog, so keep one in every `DialogContent`.
 
-export function LoginForm() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(false);
-  const [error, setError] = useState("");
+Most parts built on Base UI accept `render`. Charts, visual effects and layout parts such as `Card`, `Table` and `Alert` do not. When a part
+that acts as a button renders another element, such as a `<div>`, also set `nativeButton={false}`.
 
+### Style a link as a button
+
+Keep navigation in native links and give them the button classes:
+
+```tsx
+import {buttonVariants} from "@arolariu/components";
+
+export function DocsLink() {
   return (
-    <div className={styles.wrapper}>
-      <Card className={styles.card}>
-        <CardHeader>
-          <CardTitle>Welcome Back</CardTitle>
-        </CardHeader>
-        <CardContent className={styles.content}>
-          {error ? (
-            <Alert variant='destructive'>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          <div className={styles.field}>
-            <Label htmlFor='email'>Email</Label>
-            <Input
-              id='email'
-              type='email'
-              placeholder='you@example.com'
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </div>
-
-          <div className={styles.field}>
-            <Label htmlFor='password'>Password</Label>
-            <Input
-              id='password'
-              type='password'
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </div>
-
-          <div className={styles.checkboxRow}>
-            <Checkbox
-              id='remember'
-              checked={rememberMe}
-              onCheckedChange={setRememberMe}
-            />
-            <Label htmlFor='remember'>Remember me</Label>
-          </div>
-        </CardContent>
-        <CardFooter>
-          <Button className={styles.submitButton}>Sign In</Button>
-        </CardFooter>
-      </Card>
-    </div>
+    <a
+      href='/docs'
+      className={buttonVariants({variant: "outline"})}>
+      Documentation
+    </a>
   );
 }
 ```
 
-### Data Dashboard
+A link rendered through `Button` would be announced as a button and activated by the Space key.
 
-```tsx
-import {Badge} from "@arolariu/components/badge";
-import {Card, CardContent, CardHeader, CardTitle} from "@arolariu/components/card";
-import {Progress} from "@arolariu/components/progress";
-import styles from "./dashboard.module.css";
+### Wrap a component
 
-export function Dashboard() {
-  return (
-    <div className={styles.grid}>
-      <Card>
-        <CardHeader>
-          <CardTitle className={styles.titleRow}>
-            Sales <Badge variant='secondary'>+12%</Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className={styles.stack}>
-          <Progress
-            value={75}
-            aria-label='Monthly sales goal'
-          />
-          <p className={styles.mutedText}>75% of monthly goal</p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Team Health</CardTitle>
-        </CardHeader>
-        <CardContent className={styles.stack}>
-          <p className={styles.metric}>24 active contributors</p>
-          <p className={styles.mutedText}>Using `--ac-*` tokens and Base UI primitives across the app</p>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-```
-
-### Interactive Navigation
-
-```tsx
-import {NavigationMenu, NavigationMenuItem, NavigationMenuLink, NavigationMenuList} from "@arolariu/components/navigation-menu";
-import {Sheet, SheetContent, SheetTitle, SheetTrigger} from "@arolariu/components/sheet";
-import {MenuIcon} from "lucide-react";
-import styles from "./app-header.module.css";
-
-export function AppHeader() {
-  return (
-    <header className={styles.header}>
-      <div className={styles.container}>
-        <h1 className={styles.brand}>My App</h1>
-
-        <NavigationMenu className={styles.desktopNav}>
-          <NavigationMenuList>
-            <NavigationMenuItem>
-              <NavigationMenuLink href='/'>Home</NavigationMenuLink>
-            </NavigationMenuItem>
-            <NavigationMenuItem>
-              <NavigationMenuLink href='/about'>About</NavigationMenuLink>
-            </NavigationMenuItem>
-          </NavigationMenuList>
-        </NavigationMenu>
-
-        <Sheet>
-          <SheetTrigger
-            aria-label='Open navigation'
-            render={
-              <button
-                type='button'
-                className={styles.mobileTrigger}
-              />
-            }>
-            <MenuIcon />
-          </SheetTrigger>
-          <SheetContent>
-            <SheetTitle>Navigation</SheetTitle>
-            <nav className={styles.mobileNav}>
-              <a href='/'>Home</a>
-              <a href='/about'>About</a>
-            </nav>
-          </SheetContent>
-        </Sheet>
-      </div>
-    </header>
-  );
-}
-```
-
----
-
-## 🛠️ Advanced Features
-
-### Tree Shaking & Bundle Optimization
-
-**@arolariu/components** is built with bundle optimization in mind.
-
-```tsx
-// ✅ Optimal: import only what you need
-import {Button} from "@arolariu/components/button";
-import {Card} from "@arolariu/components/card";
-
-// ❌ Avoid when bundle size matters
-import {Button, Card} from "@arolariu/components";
-```
-
-Exception: Server Components import the pure class helpers such as `buttonVariants` from the root, their only server-callable path; bundlers
-that honour the package's `sideEffects` field (only CSS files have side effects), and Next.js `optimizePackageImports`, still load only the
-modules you use.
-
-**Bundle Impact**
-
-- Sizes are not tracked in this repository: measure your own build with your bundler's analyzer
-- Full library: importable as ESM
-- With tree shaking: only pay for what you use
-
-### TypeScript Integration
-
-Full TypeScript support with intelligent autocomplete.
+`ButtonProps` is a union, because icon sizes require a name. Extend it with a type, not with an interface:
 
 ```tsx
 import {Button, type ButtonProps} from "@arolariu/components/button";
-import {cn} from "@arolariu/components/utilities";
-import styles from "./custom-button.module.css";
 
-// ButtonProps is a union (icon sizes require aria-label or aria-labelledby), so extend it with an intersection type, not an interface.
-type CustomButtonProps = ButtonProps & {
+type ActionButtonProps = ButtonProps & {
   icon?: React.ReactNode;
 };
 
-export function CustomButton({icon, children, className, ...props}: CustomButtonProps) {
+export function ActionButton({icon, children, ...props}: ActionButtonProps) {
   return (
-    <Button
-      className={cn(styles.customButton, className)}
-      {...props}>
-      {icon ? <span className={styles.icon}>{icon}</span> : null}
-      <span>{children}</span>
+    <Button {...props}>
+      {icon}
+      {children}
     </Button>
   );
 }
 ```
 
-### Server-Side Rendering (SSR)
+Components treat the props you pass in the same way:
 
-Works with the **Next.js** App Router, which the repository website uses. Other SSR frameworks are not tested here; they need a bundler that
-processes CSS imported from npm packages.
+- `className` is added to the component's own classes.
+- `ref` is an ordinary prop that points at the rendered element.
+- Other attributes, including `data-*` and ARIA, are applied after the component's defaults. `<Alert role='status'>` therefore changes the
+  role, and `undefined` removes an optional default. You then own the resulting semantics.
 
-```tsx
-// app/page.tsx
-import {Button} from "@arolariu/components/button";
-import {Card, CardContent} from "@arolariu/components/card";
+Style states through data attributes such as `data-checked`, `data-disabled`, `data-popup-open` and `data-panel-open`, not through generated
+class names.
 
-export default function HomePage() {
-  return (
-    <Card>
-      <CardContent>
-        <Button>Server-rendered Button</Button>
-      </CardContent>
-    </Card>
-  );
-}
-```
+## Theming
 
-### Theming & Customization
-
-Built around **OKLCH CSS custom properties** and **CSS Modules**.
+Override the tokens in your own stylesheet:
 
 ```css
-/* theme-overrides.module.css: a light-theme scope */
-.themeScope {
-  --ac-primary: oklch(0.5 0.14 250);
-  --ac-primary-foreground: oklch(0.99 0.004 250);
-  /* Light value; a scope used in a dark theme needs its own (4.5:1 on its background, 3:1 on its secondary). */
-  --ac-primary-emphasis: oklch(0.5 0.14 250);
-  --ac-muted: oklch(0.96 0.01 286);
-  --ac-radius-md: 0.875rem;
+/* Loaded after @arolariu/components/styles */
+:root {
+  --ac-primary: oklch(0.5 0.21 262);
+  --ac-primary-foreground: oklch(0.99 0.004 260);
+  --ac-primary-emphasis: oklch(0.5 0.21 262);
+  --ac-radius: 0.5rem;
+}
+
+.dark,
+[data-theme="dark"] {
+  --ac-primary-emphasis: oklch(0.72 0.14 262);
 }
 ```
 
-```tsx
-import {Button} from "@arolariu/components/button";
-import styles from "./theme-overrides.module.css";
+| Tokens                                                                                        | Purpose                                                                                       |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `--ac-background`, `--ac-card`, `--ac-popover`, `--ac-secondary`, `--ac-muted`, `--ac-accent` | Surfaces, each with a `-foreground` token for its text (`--ac-foreground` for the background) |
+| `--ac-primary`, `--ac-primary-foreground`                                                     | Filled controls and the text on them                                                          |
+| `--ac-primary-emphasis`                                                                       | The primary color as text, icons and progress on neutral surfaces                             |
+| `--ac-destructive`, `--ac-success`, `--ac-warning`, `--ac-info`                               | Status colors, each with a `-foreground` token                                                |
+| `--ac-border`, `--ac-input`, `--ac-ring`                                                      | Borders, control outlines and focus rings                                                     |
+| `--ac-chart-1` to `--ac-chart-5`, `--ac-sidebar-*`                                            | Chart series and the sidebar                                                                  |
+| `--ac-radius`, `--ac-size-*`, `--ac-space-*`, `--ac-text-*`                                   | Corners, control sizes, spacing and font sizes                                                |
+| `--ac-transition-fast`, `--ac-transition-normal`, `--ac-transition-slow`                      | Transition durations                                                                          |
 
-export function ThemedExample() {
+[`src/index.css`](./src/index.css) lists every token with its default.
+
+- **Override `--ac-primary-emphasis` together with `--ac-primary`,** in every theme you support. Keep it at 4.5:1 on `--ac-background` and
+  3:1 on `--ac-secondary`.
+- **Turn on the dark theme** with the `dark` class or `data-theme="dark"`, usually on `<html>`. The package does not follow the system
+  setting by itself. The `useColorScheme` hook reads that setting.
+- **Repeat tokens that need another dark value.** With the dark selector on `<html>`, your `:root` values also win in the dark theme,
+  because they load later.
+- **Chart colors are an exception.** The `theme.dark` color of a `ChartConfig` entry applies only under the `dark` class.
+
+## Server rendering
+
+The library works with the Next.js App Router. Server Components can render the components directly, and modules that need the browser carry
+`"use client"`:
+
+```tsx
+// app/layout.tsx
+import "@arolariu/components/styles";
+import {Toaster} from "@arolariu/components/toast";
+
+export default function RootLayout({children}: Readonly<{children: React.ReactNode}>) {
   return (
-    <section className={styles.themeScope}>
-      <Button>Custom themed button</Button>
-    </section>
+    <html
+      lang='en'
+      data-theme='dark'>
+      <body>
+        {children}
+        <Toaster />
+      </body>
+    </html>
   );
 }
 ```
 
----
-
-## 🔍 Debugging & Development
-
-### Complete Source Map Support
-
-**Debug like a pro** with comprehensive development tools.
-
-- ✅ **JavaScript source maps** for accurate debugging
-- ✅ **CSS source maps** for CSS Module debugging
-- ✅ **TypeScript declaration maps** for IDE IntelliSense
-- ✅ **Original source access** via included `src/` directory
-
-### Browser DevTools Integration
-
-```tsx
-import {Button} from "@arolariu/components/button";
-
-function MyComponent() {
-  return <Button onClick={() => console.log("Clicked!")}>Debug Me</Button>;
-}
-```
-
-Inspect generated class names, Base UI data attributes, and source-mapped module styles directly in DevTools.
-
-📖 **[Full Debugging Guide](./DEBUGGING.md)** - Learn advanced debugging techniques.
-
----
-
-## 🌐 Browser Support
-
-**Modern browsers only.** The package's CSS is built for current engines: it is not lowered for older ones, and the build drops
-vendor-prefixed fallbacks that current engines no longer need. These are the minimum versions:
-
-| Browser                       | Minimum version |
-| ----------------------------- | --------------- |
-| 🌟 **Chrome/Edge**            | 120+            |
-| 🦊 **Firefox**                | 121+            |
-| 🧭 **Safari** (macOS and iOS) | 16.5+           |
-
-**Why these versions?** The component and token stylesheets use, without fallbacks:
-
-- the `:dir()` pseudo-class (Chrome/Edge 120, Firefox 49, Safari 16.4) for right-to-left adjustments and for the inset Sidebar's margins in
-  both directions. Engines without it drop each of those rules entirely, left-to-right branches included.
-- unprefixed `background-clip: text` in GradientText (Chrome/Edge 120, Firefox 49, Safari 15.5)
-- the `:has()` selector (Chrome/Edge 105, Firefox 121, Safari 15.4)
-- native CSS nesting (Chrome/Edge 112, Firefox 117, Safari 16.5); every nested selector starts with `&` or another symbol, as those first
-  releases require
-- `oklch()` design tokens and `color-mix()` derived colors (Chrome/Edge 111, Firefox 113, Safari 16.2)
-- media-query range syntax, container queries and dynamic viewport units such as `dvh` (all supported by Safari 16.4 and the Chrome/Edge and
-  Firefox versions above)
-
-LoadingOverlay's translucent backdrop also uses relative color syntax (`rgb(from …)`), which Firefox supports from 128: earlier Firefox
-drops that declaration and shows the overlay without its tint. Its optional `blur` uses the unprefixed `backdrop-filter`, which Safari
-supports from 18, so earlier Safari shows no blur. `field-sizing`, `interpolate-size` and `text-wrap` are progressive enhancements.
-
-These minimums follow from the shipped CSS features; they are not the result of testing every listed engine. Vitest/Happy DOM and CSS
-parsing do not prove native focus/inert, physical gestures/touch, paint/animation, scrolling/anchoring or screen-reader speech; see
-[ACCESSIBILITY.md](./ACCESSIBILITY.md#verification-boundary) for the manual browser and assistive-technology checks.
-
----
-
-## 🤝 Contributing
-
-We welcome contributions. Help make @arolariu/components even better.
-
-### Quick Start for Contributors
-
-```bash
-# 1. Fork and clone the repository
-git clone https://github.com/your-username/arolariu.ro.git
-cd arolariu.ro
-
-# 2. Install dependencies
-npm install
-
-# 3. Rebuild the package on every change (for Storybook, run `npm run storybook` in packages/components)
-npm run dev:components
-
-# 4. Make your changes, test, and build
-npm run test:components
-npm run build:components
-```
-
-### Ways to Contribute
-
-- 🐛 **Report bugs** - Found an issue? [Open an issue](https://github.com/arolariu/arolariu.ro/issues)
-- 💡 **Suggest features** - Have an idea? We'd love to hear it
-- 🔧 **Fix issues** - Browse [open issues](https://github.com/arolariu/arolariu.ro/issues) and submit PRs
-- 📖 **Improve docs** - Help make our documentation clearer
-- 🎨 **Add components** - Contribute new components following our patterns
-
-### Component Development Guidelines
-
-1. **Follow accessibility standards** - Use Base UI primitives when appropriate
-2. **Include TypeScript types** - Full type definitions required
-3. **Add stories or demos** - Document variants and use cases
-4. **Write tests** - Ensure components work correctly
-5. **Follow naming conventions** - Use clear, descriptive names
-6. **Prefer CSS Modules** - Keep component styles colocated and token-driven
-
-**[Read our full contributing guide →](./CONTRIBUTING.md)**
-
----
-
-## 📦 Package Details
-
-### Bundle Information
-
-Package size analysis: see [Bundlephobia](https://bundlephobia.com/package/@arolariu/components).
-
-**Key Stats**
-
-- 📦 **Version**: see the npm badge or live package manifest
-- 🌲 **Tree-shakeable**: import only what you need
-- 📝 **TypeScript**: typed package with declaration output
-- ♿ **Accessibility**: Base UI-backed primitives and patterns
-- 🎭 **Styling**: CSS Modules + package-level design tokens
-- 🌙 **Theming**: `--ac-*` tokens with `.dark` and `[data-theme="dark"]` support
-
-### Dependencies
-
-Peer dependencies, installed by your app (ranges in [Installation](#installation)):
-
-- **react** and **react-dom**
-- **@base-ui/react** - Accessible component primitives in a single package
-- **motion** - Animation library
-- **react-hook-form** and **recharts** - Form and chart integrations
-
-Runtime dependencies installed with the package:
-
-- **clsx** - Class name composition used by `cn()`
-- **lucide-react** - Icon set
-- **embla-carousel-react**, **react-day-picker**, **input-otp**, and **react-resizable-panels** - Specialized UI integrations
-
-Removed from the current Base UI architecture:
-
-- `@radix-ui/*`
-- `tailwind-merge`
-- `class-variance-authority`
-- `tailwindcss-animate`
-- `vaul`
-- `sonner`
-- `cmdk`
-
----
-
-## 📄 License
-
-**MIT License** - Use freely in personal and commercial projects.
-
-```
-MIT License
-
-Copyright (c) 2025 Alexandru-Razvan Olariu
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software...
-```
-
-[**View full license →**](./LICENSE.md)
-
----
-
-## 👨‍💻 About the Author
-
-**Alexandru-Razvan Olariu**
-
-Senior Software Engineer passionate about creating beautiful, accessible user interfaces and developer tools.
-
-- 🌐 **Website**: [arolariu.ro](https://arolariu.ro)
-- 💻 **GitHub**: [@arolariu](https://github.com/arolariu)
-- 💼 **LinkedIn**: [Alexandru-Razvan Olariu](https://www.linkedin.com/in/olariu-alexandru/)
-- 📧 **Email**: [admin@arolariu.ro](mailto:admin@arolariu.ro)
-
----
-
-## 🙏 Acknowledgments & Inspiration
-
-This library wouldn't exist without these amazing projects.
-
-- 🎨 **[Base UI](https://base-ui.com/)** - Accessible component primitives
-- 💫 **[shadcn/ui](https://ui.shadcn.com/)** - Component design patterns and inspiration
-- 🎭 **CSS Modules** - Scoped styling model used throughout the library
-- ⚡ **[Motion](https://motion.dev/)** - Animation library for React
-- 🛠️ **[Rslib](https://rslib.dev/)** - Fast, modern bundling with Rsbuild
-- 📖 **[Storybook](https://storybook.js.org/)** - Component development environment
-- 🎪 **[Magic UI](https://magicui.design/)** - Additional component inspiration
-- ✨ **[Aceternity UI](https://ui.aceternity.com/)** - Creative component patterns
-
-**Special thanks** to the open-source community for making all of this possible. 💜
-
----
-
-<div align="center">
-
-## ⭐ Star the Project
-
-If **@arolariu/components** helps you build better UIs, please consider giving it a star on GitHub.
-
-[![GitHub stars](https://img.shields.io/github/stars/arolariu/arolariu.ro?style=social)](https://github.com/arolariu/arolariu.ro)
-
-**[⭐ Star on GitHub](https://github.com/arolariu/arolariu.ro)** • **[📖 View Component Catalog](#-component-catalog)** •
-**[🐛 Report Issues](https://github.com/arolariu/arolariu.ro/issues)**
-
----
-
-**Built with ❤️ for the React community**
-
-_Making beautiful, accessible UIs easier to build, one component at a time._
-
-</div>
+`badgeVariants`, `buttonVariants`, `buttonGroupVariants`, `markerVariants`, `navigationMenuTriggerStyle`, `tabsListVariants` and
+`toggleVariants` are plain functions that return class names. A Server Component can call them only when it imports them from the package
+root. The component paths, such as `@arolariu/components/button`, are client modules.
+
+Other server-rendering frameworks are not tested here. They need a bundler that processes CSS imported from npm packages.
+
+<!-- The 3.0.0 changelog entry links to this anchor. -->
+
+<a id="-browser-support"></a>
+
+## Browser support
+
+| Browser                | Minimum version |
+| ---------------------- | --------------- |
+| Chrome and Edge        | 120             |
+| Firefox                | 121             |
+| Safari (macOS and iOS) | 16.5            |
+
+The package's CSS is not lowered for older browsers. These minimums come from the features it uses without a fallback, not from tests in
+each browser:
+
+| Feature                            | Chrome and Edge | Firefox | Safari |
+| ---------------------------------- | --------------- | ------- | ------ |
+| `:dir()`                           | 120             | 49      | 16.4   |
+| Unprefixed `background-clip: text` | 120             | 49      | 15.5   |
+| `:has()`                           | 105             | 121     | 15.4   |
+| CSS nesting                        | 112             | 117     | 16.5   |
+| `oklch()` and `color-mix()`        | 111             | 113     | 16.2   |
+
+Two details of `loading-overlay` need newer versions: its tint needs Firefox 128 and its optional blur needs Safari 18. `field-sizing`,
+`interpolate-size` and `text-wrap` only improve the result where a browser supports them.
+
+## Troubleshooting
+
+- **Components have no colors or spacing.** Import `@arolariu/components/styles` once. It defines the `--ac-*` tokens that every component
+  reads.
+- **Node.js or Vitest does not recognize the `.css` extension.** Components import their stylesheets, so a bundler must process the package.
+  In Vitest, add the package to `test.server.deps.inline`.
+- **"Attempted to call buttonVariants() from the server".** Import the function from `@arolariu/components`, not from
+  `@arolariu/components/button`.
+- **"A component that acts as a button expected a native `<button>`".** A part rendered another element. Set `nativeButton={false}` for an
+  element such as `<div>`. For a link, use [`buttonVariants()`](#style-a-link-as-a-button).
+- **"FieldRootContext is missing".** A Base UI `Field` part is outside its `Field.Root`. For a standalone label, use this package's `Label`
+  with `htmlFor`. It needs no context.
+- **DevTools shows class names such as `button-l0JZc1`.** That is the class from the component's `.module.css` file plus a hash. It is not a
+  stable name, so do not target it.
+- **You want to read or debug the source.** The build keeps the source layout: `src/components/ui/button.tsx` becomes
+  `dist/components/ui/button.js`. JavaScript and CSS maps contain the original source, and declaration maps point to the shipped `src`
+  files. Modules that only re-export, such as `dist/index.js`, have no map.
+
+If none of this helps, [open an issue](https://github.com/arolariu/arolariu.ro/issues).
+
+## More documentation
+
+| Document                               | Content                                                   |
+| -------------------------------------- | --------------------------------------------------------- |
+| [EXAMPLES.md](./EXAMPLES.md)           | Complete recipes to copy                                  |
+| [MIGRATION.md](./MIGRATION.md)         | Upgrading from 2.4 to 3, and where to find the v0.x guide |
+| [ACCESSIBILITY.md](./ACCESSIBILITY.md) | What the library covers and what your application must do |
+| [CHANGELOG.md](./CHANGELOG.md)         | Changes in each release                                   |
+| [CONTRIBUTING.md](./CONTRIBUTING.md)   | How to change, test and release the package               |
+
+## License
+
+[MIT](./LICENSE.md), by [Alexandru-Razvan Olariu](https://arolariu.ro).

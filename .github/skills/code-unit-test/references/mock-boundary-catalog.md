@@ -1,85 +1,64 @@
 # Mock-Boundary Catalog
 
-Load this catalog whenever any test double is considered.
+This catalog owns the rule for test doubles in every stack. Open it before adding or keeping one.
 
-## Non-Negotiable Repository-Module Rule
+## Never Replace Repository Code
 
-Do not add `vi.mock(...)`, `vi.doMock(...)`, alias replacement, or a hand-built facsimile for repository modules such as `@/...`, relative
-application modules, stores, actions, utilities, contexts, or `@arolariu/components`. Execute repository code as repository code.
+Do not use `vi.mock(...)`, `vi.doMock(...)`, a new alias, `unittest.mock.patch`, or a hand-written copy to replace repository code. That
+includes `@/...`, relative modules, stores, actions, utilities, contexts, parsers, `@arolariu/components`, and the exp service's own
+modules. A test cannot prove behavior that it replaced.
 
-Aliases that redirect repository modules to stubs or fake implementations, including the `legacyServerAliases` that
-`sites/arolariu.ro/vitest.config.ts` still applies to its `website` project from `sites/arolariu.ro/tests/stubs/`, are migration debt, not
-approved unit seams. A passing test under one of those replacements cannot prove behavior owned by the replaced repository module. Do not
-configure, copy, or expand that strategy.
+If the behavior cannot run without such a replacement, move the test outward to an integration or E2E boundary, or report the missing seam.
 
-An external runtime or provider substitute may prove how real repository code consumes that external boundary. It cannot prove behavior
-owned by the external system. If repository behavior cannot execute without replacing repository modules, move outward to an integration/E2E
-boundary or report the structural pressure.
+In C#, an injected direct-layer interface is a valid seam only when the real service owns the coordination, validation, or classification
+being asserted. The double proves nothing about the Broker or service it stands for.
 
-For C#, substituting an injected direct-layer interface is permitted only when the selected unit owns coordination, validation, or exception
-classification at that seam. It is not permission to mock arbitrary repository collaborators or to bypass an integration behavior.
+Existing replacements are migration debt, not a pattern. Keep them unless the task includes migrating them, and never extend or copy them:
 
-## Boundary Catalog
+- the `legacyServerAliases` in `sites/arolariu.ro/vitest.config.ts`, which apply only to the `website` project;
+- the store suites that replace the storage module, such as `sites/arolariu.ro/src/stores/createEntityStore.test.ts`;
+- the hook suites that replace the store barrel and Server Actions, such as
+  `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.test.tsx`;
+- the startup loader patch in `sites/exp.arolariu.ro/conftest.py`.
 
-| Boundary                                          | Allowed double                                                               | Required assertions                                                                   | Prefer real when                                                           |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| HTTP/network                                      | Controlled `fetch`/response or test server at the external network seam      | Request contract plus parsed observable result/failure                                | Testing the repository parser or request builder directly                  |
-| Azure SDK/provider                                | SDK client/transport substitute or provider record fixture                   | Repository mapping, call contract, classification, cancellation; never SDK behavior   | A real repository Broker mapper can consume a deterministic provider model |
-| Clerk/auth provider                               | External Clerk shim or injected provider result                              | Repository auth-dependent outcome, never Clerk behavior or private token details      | Testing repository claim/identifier parsing with deterministic values      |
-| Next runtime                                      | External navigation/cache/font shim                                          | Repository consumer's observable call only, never Next runtime behavior               | Rendering repository components and helpers                                |
-| Time                                              | Fake timers or injected clock at the public seam                             | Scheduled boundary, elapsed behavior, cleanup; restore real timers                    | A fixed timestamp fixture is sufficient                                    |
-| Browser API                                       | Narrow spy/fake for clipboard, `URL`, observer, media query, or event target | User result and cleanup, not merely spy invocation                                    | The configured DOM implementation supports the behavior                    |
-| IndexedDB/storage                                 | Configured external IndexedDB implementation only                            | Real store/adapter persisted shape, rehydration, deletion/merge, and failure result   | Never replace the repository adapter or store whose behavior is asserted   |
-| C# Foundation dependency                          | Strict injected Broker contract substitute                                   | Exact arguments/token, result, and exception translation owned by Foundation          | The Broker mapping or provider contract is under test                      |
-| C# Orchestration/Processing/Management dependency | Strict injected direct-layer contract substitute                             | Coordination/order, no-extra-calls, exact outer/inner failure owned by the real layer | Behavior does not depend on interaction or classification at that layer    |
-| Logging/telemetry                                 | Listener or logger substitute only when observability is public behavior     | Safe event/tag/level and absence of sensitive data                                    | Logging is incidental to the domain assertion                              |
+## Allowed Boundaries
 
-A direct-layer injected substitute proves only behavior owned by the real service under test. It does not prove the substituted Broker or
-service.
+A double at one of these edges proves how repository code uses the edge. It never proves how the external system behaves.
 
-## Time, Browser, and Storage Discipline
+| Boundary                           | Allowed double                                                                | Assert                                                     | Prefer the real thing when                            |
+| ---------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------- |
+| HTTP                               | Controlled `fetch`, response, or test server                                  | The request, and the parsed result or exact failure        | You test only the parser or the request builder       |
+| Azure SDK or another provider      | SDK client, transport, or a provider record fixture                           | Repository mapping, call, classification, and cancellation | A real Broker mapper accepts a deterministic record   |
+| Clerk                              | External shim or injected provider result                                     | The auth-dependent outcome, never token internals          | You test claim or identifier parsing                  |
+| Next.js runtime                    | Navigation, cache, or font shim                                               | The call the repository makes                              | You render components or helpers                      |
+| SvelteKit virtual modules          | The configured `$app/*` and `$service-worker` shims                           | The repository consumer's outcome                          | –                                                     |
+| Time                               | Fake timers, or a clock passed in                                             | State before and after the threshold, and cleanup          | A fixed timestamp is enough                           |
+| Browser API                        | A narrow spy for clipboard, `URL`, observers, media queries, or event targets | The user result and the cleanup                            | The DOM environment already supports it               |
+| IndexedDB                          | The configured external implementation                                        | Stored shape, rehydration, removal, merge, and failure     | Always keep the repository store and adapter real     |
+| C# direct layer or Broker contract | A strict injected substitute                                                  | Arguments, token, order, and the exact failure             | The Broker mapping or provider contract is under test |
+| Logging and telemetry              | A listener or logger, when observability is the behavior                      | Safe event, tag, and level, with no sensitive data         | Logging is incidental                                 |
 
-- Activate fake timers only in tests that own scheduled behavior. Pair setup and restoration, advance through the public interaction, and
-  flush the promise work created by the timer.
-- Spy on the narrow browser method, not all of `window`, `document`, or `URL`. Assert cleanup on rerender/unmount for subscriptions,
-  observers, object URLs, and event listeners.
-- Use the configured IndexedDB environment for persistence behavior while the repository store and adapter remain real. If storage
-  success/failure cannot be induced at that external API seam, move outward or report structural pressure instead of substituting a
-  repository storage implementation.
-- Fixed dates, identifiers, ordering, and culture are fixtures, not mocks.
+- Turn fake timers on only in tests that own scheduled work. Advance them through the public interaction, flush the promises they create,
+  and restore real timers.
+- Spy on one browser method, not on all of `window`, `document`, or `URL`.
+- Fixed dates, identifiers, and ordering are fixtures, not mocks.
 
-## When a Fake Signals a Production Boundary Problem
+## When a Fake Signals a Design Problem
 
-Stop a test-only task and report the design pressure when the test requires:
+Stop a test-only task and report the pressure when the test needs to:
 
-- mocking a private helper or deep repository import;
-- replacing several repository modules to render one component;
-- duplicating a production DTO, store, or service in the test;
-- mutating module globals or import order solely to reach behavior;
-- a fake with business rules that can drift from production;
-- exposing a new production seam only for the test.
+- replace a private helper or several repository modules to render one component;
+- copy a production DTO, store, or service into the test;
+- change module globals or import order just to reach the behavior;
+- carry business rules that can drift from production;
+- open a new production seam only for the test.
 
-Route a separately approved structural improvement to `code-refactor`; do not hide it inside test work.
+An approved structural improvement belongs to `code-refactor`.
 
-## Current Source Pointers
+## Good Examples
 
-### Representative boundaries
-
-- `sites/arolariu.ro/src/app/domains/invoices/_utils/labelUtilities.test.ts` runs repository utilities directly.
-- `sites/arolariu.ro/src/types/invoices/transport.test.ts` feeds unknown transport values to the real parser.
-- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/usePreviewUrlLifecycle.test.tsx` substitutes only the browser URL cleanup
-  boundary.
-- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.test.ts` runs the real action, auth, and transport modules;
-  `sites/arolariu.ro/tests/setup/server-http.ts` substitutes only Clerk and `fetch`.
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Processing/InvoiceProcessingServiceCurrentArchitectureTests.cs`
-  uses strict direct-layer contracts to prove coordination and classification.
-
-### Existing patterns not to extend
-
-- `sites/arolariu.ro/src/stores/createEntityStore.test.ts` replaces the repository storage module.
-- `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.test.tsx` replaces the repository store barrel and Server Actions.
-- `sites/arolariu.ro/vitest.config.ts` aliases repository server modules to fake implementations under `sites/arolariu.ro/tests/stubs/` for
-  its `website` project; the `website-lean` and `server-http` projects run without those aliases.
-
-Those tests are evidence of current migration debt, not approval for new repository-module mocks. Preserve them unless the requested scope
-includes improvement, but do not copy their isolation strategy.
+- `sites/arolariu.ro/src/types/invoices/transport.test.ts` feeds unknown values to the real parser.
+- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/usePreviewUrlLifecycle.test.tsx` controls only `URL.revokeObjectURL`.
+- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.test.ts` runs the real action, auth, and transport code;
+  `sites/arolariu.ro/tests/setup/server-http.ts` replaces only Clerk and `fetch`.
+- `InvoiceProcessingServiceCurrentArchitectureTests.cs` uses strict direct-layer contracts to prove coordination and classification.

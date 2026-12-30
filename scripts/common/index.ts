@@ -3,7 +3,7 @@
  * @module scripts/common
  *
  * @remarks
- * RFC 0002 section 3.2 keeps `scripts/format.ts` and `scripts/lint.ts` on Piscina and outside the
+ * RFC 0002, "Frozen format and lint closure", keeps `scripts/format.ts` and `scripts/lint.ts` on Piscina and outside the
  * declarative command runtime. These helpers are the byte-size, duration, worker-lifecycle,
  * progress, and timeline presentation those two orchestrators share. They own no process, no
  * clock, and no environment: every caller passes its own logger and its own `Date`, so nothing

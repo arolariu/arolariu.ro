@@ -38,59 +38,59 @@ Before editing production code, decide:
 2. Which concrete failure signature and boundary the first symptom identifies.
 3. Whether expected behavior is established by live contract/tests, accepted RFC, or explicit user requirement.
 4. Which root-cause branch owns the defect: input/transport, state/lifecycle, boundary contract, layer/dependency, persistence/ownership,
-   external dependency, environment/configuration, or intended-behavior mismatch.
+   external dependency, environment/configuration, or intended-behavior mismatch. A diagnosis is ready when it explains every observation
+   and a minimal input reaches the suspected branch.
 5. What the smallest regression boundary is and how fail-without/pass-with will be demonstrated safely.
-6. Whether that boundary keeps repository modules real. Aliases that redirect repository modules to substitutes, repository fake
-   implementations, and module mocks are migration debt and cannot prove behavior owned by what they replace; move outward or report
-   structural pressure when no compliant seam exists.
-7. Whether a multi-file or risky correction needs an explicit rollback plan.
+6. Whether that boundary keeps repository modules real, as the
+   [mock-boundary catalog](../code-unit-test/references/mock-boundary-catalog.md) requires; move outward or report structural pressure when
+   no compliant seam exists.
+7. Whether the correction needs a rollback plan. A multi-file fix, or one that changes coordination, lifecycle, or registration, does: list
+   the owned files, the trigger for backing out, and a reverse edit for each file.
 8. Whether the discovered change crosses a dependency, security, schema, infrastructure, destructive, or public-behavior boundary.
 
 ## Core Procedure
 
 1. Read the report, entry point, affected path, tests/builders, applicable guidance, and recent history. Preserve unrelated worktree
    changes.
-2. Reproduce at the highest available evidence rung. Record expected versus actual behavior, exact input, and the first causal failure
-   rather than only downstream noise.
-3. After the first concrete symptom, compare its signature with current known repository boundaries.
-4. Load only the matching stack artifact for TypeScript/React/Svelte/Node, .NET, or Python/FastAPI, then trace from the public entry point
+2. Reproduce at the highest rung that can represent the defect:
+   1. an existing failing test;
+   2. a new minimal test;
+   3. a deterministic command or request;
+   4. a controlled local runtime;
+   5. sanitized external evidence, reported as not reproduced locally.
+
+   Record expected versus actual behavior, exact input, and the first causal failure rather than only downstream noise.
+
+3. Load only the matching stack reference for TypeScript/React/Svelte/Node, .NET, or Python/FastAPI, then trace from the public entry point
    through real calls and state transitions to the first violated invariant. Complete the root-cause decision before editing.
-5. Write or retain the smallest regression test with repository behavior executing through real repository modules. Run it without the fix
+4. Write or retain the smallest regression test with repository behavior executing through real repository modules. Run it without the fix
    and confirm the assertion fails for the identified cause. If no compliant unit seam exists, reproduce at the next integration/E2E rung or
    report the structural pressure.
-6. Apply the smallest production correction at the owning boundary. Do not rename, reorganize, modernize, or refactor adjacent code
+5. Apply the smallest production correction at the owning boundary. Do not rename, reorganize, modernize, or refactor adjacent code
    opportunistically.
-7. Run the regression with the fix and confirm it passes without weakened, skipped, broadened, or deleted assertions.
-8. Prove both directions: fail-without and pass-with. Prefer the pre-fix run; if proof is reconstructed, temporarily remove only the owned
+6. Run the regression with the fix and confirm it passes without weakened, skipped, broadened, or deleted assertions.
+7. Prove both directions: fail-without and pass-with. Prefer the pre-fix run; if proof is reconstructed, temporarily remove only the owned
    fix and restore it without resetting or overwriting user changes.
-9. Run the narrow related suite/build that covers callers, contracts, and the affected boundary. Inspect the scoped diff and execute the
-   rollback plan if a defined rollback trigger occurred.
+8. Run the narrow related suite/build that covers callers, contracts, and the affected boundary. Compare a related failure with the baseline
+   before calling it a regression. Inspect the scoped diff and carry out the rollback plan if its trigger occurred.
 
 ## Resource Triggers
 
 Load only the resource named by the current evidence or decision:
 
-| Named trigger                                                                                                 | Resource                                                               |
-| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| The report is not already deterministic                                                                       | [Reproduction ladder](references/reproduction-ladder.md)               |
-| After the first concrete symptom is captured                                                                  | [Common failure signatures](references/common-failure-signatures.md)   |
-| The failing boundary is TypeScript, React, Svelte, a worker, or Node tooling                                  | [TypeScript debugging](references/typescript-debugging.md)             |
-| The failing boundary is .NET, an API service, worker, Broker, endpoint, DI, or exception chain                | [.NET debugging](references/dotnet-debugging.md)                       |
-| The failing boundary is Python, FastAPI, config, authz, telemetry, or pytest                                  | [Python debugging](references/python-debugging.md)                     |
-| Before the first production edit                                                                              | [Root-cause decision tree](references/root-cause-decision-tree.md)     |
-| Selecting a current regression-proof shape for the identified boundary                                        | [Regression-proof patterns](examples/regression-proof-patterns.md)     |
-| After the regression fails for the root cause and again before completion                                     | [Regression-proof checklist](checklists/regression-proof-checklist.md) |
-| The fix is multi-file, changes coordination/lifecycle/registration, or otherwise has a material rollback risk | [Rollback checklist](checklists/rollback-checklist.md)                 |
-| Only after the first concrete reproduction or verification step fails unexpectedly                            | [Bug troubleshooting](references/troubleshooting.md)                   |
-
-Do not open troubleshooting before attempting a concrete reproduction.
+| Named trigger                                                                                  | Resource                                                   |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| The failing boundary is TypeScript, React, Svelte, a worker, or Node tooling                   | [TypeScript debugging](references/typescript-debugging.md) |
+| The failing boundary is .NET, an API service, worker, Broker, endpoint, DI, or exception chain | [.NET debugging](references/dotnet-debugging.md)           |
+| The failing boundary is Python, FastAPI, config, authz, telemetry, or pytest                   | [Python debugging](references/python-debugging.md)         |
 
 ## Verification
 
 - The original observed behavior is reproduced locally, or local reproduction is explicitly marked impossible with bounded external
   evidence.
 - The root cause names the first violated invariant and owning source boundary, not merely the visible symptom.
-- The regression test fails without the fix for that cause and passes with the fix.
+- The regression test fails without the fix for that cause and passes with the fix. A failure during setup, import, or build is not
+  fail-without evidence.
 - Existing assertions remain at least as strict; no skip, retry, delay, broad exception assertion, repository alias to a substitute,
   repository fake implementation, or module mock hides the defect.
 - The smallest related suite/build passes and covers the affected caller or contract.

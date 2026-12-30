@@ -1,66 +1,48 @@
 # Python Migrations
 
-Load only after live inspection establishes Python requirements/runtime ownership.
+Open this after live inspection shows that Python requirements or the Python runtime own the dependency. Paths are relative to
+`sites/exp.arolariu.ro/`.
 
-## Live Ownership Model
+## Ownership
 
-- [`requirements.txt`](../../../../sites/exp.arolariu.ro/requirements.txt) owns production dependency specifiers, including one
-  compatible-release (`~=`) range.
-- [`requirements-dev.txt`](../../../../sites/exp.arolariu.ro/requirements-dev.txt) includes production requirements and adds
-  development/test/documentation tools.
-- [`pyproject.toml`](../../../../sites/exp.arolariu.ro/pyproject.toml) owns the Python runtime floor and Ruff/pytest/build configuration,
-  plus build-system constraints, not the application's dependency list.
-- [`Dockerfile`](../../../../sites/exp.arolariu.ro/Dockerfile) (CI image) and
-  [`infra/containers/Dockerfile.exp`](../../../../infra/containers/Dockerfile.exp) (selfhost and local image builds) both install the
-  production layer, so a Python runtime, base-image, or install-flag change touches both, while
-  [`project.json`](../../../../sites/exp.arolariu.ro/project.json) defines live local/Nx test and lint execution.
+- `requirements.txt` owns the production specifiers, including one compatible-release (`~=`) range.
+- `requirements-dev.txt` includes the production file and adds test, lint, and documentation tools.
+- `pyproject.toml` owns the runtime floor, the Ruff and pytest configuration, and build constraints. It is not the application's dependency
+  list.
+- Two images install the production layer: this folder's `Dockerfile` for CI, and `infra/containers/Dockerfile.exp` at the repository root
+  for selfhost. A runtime, base-image, or install-flag change touches both.
+- `project.json` defines the local test and lint targets.
 
-Preserve that layering. Do not duplicate a production specifier in the dev file or move dependencies into `pyproject.toml` as incidental
-cleanup. The repository has no committed Python lockfile; exact direct specifiers still do not lock transitives, and compatible ranges may
-re-resolve differently.
+Keep that layering. No Python lock is committed, so exact direct specifiers still leave the transitive graph open.
 
-## Read-Only Compatibility Pass
+## Before Approval
 
-1. Locate the exact direct specifier text, all imports/configuration, tests, fixtures, telemetry, startup/lifespan code, and
-   container/runtime use.
-2. Read the exact PyPI metadata, supported Python classifiers, release notes, migration guide, dependency constraints, and security
-   advisories.
-3. Resolve the proposed graph with a resolver dry-run/report that ignores installed state, without installing into or altering any
-   environment; compare direct and transitive packages. Record `pip inspect`/`pip freeze` from a pre-existing known-clean environment only
-   as observed evidence, not as a lock or proof that the index can reproduce it later.
-4. For FastAPI/Pydantic changes, inspect request/response validation, serialization, model config, dependency injection, exception handling,
-   OpenAPI, test client, and the compatible Starlette/httpx graph.
-5. For Ruff/pytest changes, inspect selected rules, discovery naming, fixtures, async behavior, warning/error defaults, plugins, and
-   coverage configuration.
-6. Check production image compatibility separately from the dev/test environment.
+1. Find the exact specifier and every import, configuration key, fixture, and startup use.
+2. For FastAPI or Pydantic, compare validation, serialization, model configuration, exception handling, OpenAPI, the test client, and the
+   compatible Starlette and httpx versions.
+3. For Ruff or pytest, compare rules, discovery naming, fixtures, async behavior, warnings, and plugins.
+4. Resolve the proposed graph with a pip dry run that ignores installed packages and reports to standard output.
+5. Check the production image separately from the development environment.
 
-Read-only diagnostics may include registry metadata queries, `python -m pip check`/`python -m pip inspect`, and a resolver `--dry-run` with
-`--ignore-installed` and its report sent to standard output. Installing packages into any environment, changing a specifier, writing a
-repository lock/snapshot, or rebuilding an image remains blocked before approval.
+`pip check`, `pip inspect`, and registry queries are allowed. Installing into any environment, writing a snapshot, or building an image is
+not.
 
-## After Explicit Approval
+## After Approval
 
-1. Establish focused pytest/Ruff/runtime baselines from live project configuration.
-2. Before changing a specifier, decide the approved rollback guarantee. If exact graph restoration is required, create an approved
-   resolver-consumable fully pinned/hash-verified lock or constraints snapshot, or retain immutable environment/image artifacts. A
-   diagnostic graph dump alone cannot enforce restoration.
-3. Change the approved direct specifier in its owning requirements layer.
-4. Resolve/install in a clean isolated environment and inspect all transitive changes before editing source.
-5. Update one compatibility cohort at a time: models/validation, routes/dependencies, telemetry/lifespan, tests/tooling, then container.
-6. Run focused tests and lint after each cohort, then exercise application startup and health/config routes.
-7. Build or otherwise validate production-container dependency installation when runtime packages changed.
-8. Confirm the dev layer still includes the production layer exactly once and no undeclared import is satisfied only by a stale local
-   environment.
+1. Decide the rollback guarantee first. A `pip freeze` dump shows drift but cannot restore a graph; a fully pinned, hash-verified file or a
+   retained image can.
+2. Change the specifier in its owning file, install into a clean environment, and review the transitive changes before you edit source.
+3. Move one group at a time: models, routes, telemetry and lifespan, tests and tools, then the images.
+4. Start the application and call the health and configuration routes. If a runtime package changed, prove the install in the production
+   image.
+5. Confirm that no import works only because of a stale local package.
 
-Without resolver-enforcing evidence, rollback restores the exact requirement files and source/configuration, recreates a clean environment,
-and revalidates behavior. It does not promise the same compatible or transitive versions that were observed before mutation; record that
-limit and any graph drift.
+Without a restoring artifact, rollback restores the requirement files and source and resolves again. Say so in the packet, and report the
+drift.
 
-## Stop Conditions
+## Stop When
 
-- The target excludes the live Python runtime or platform.
-- FastAPI/Pydantic/Starlette/httpx constraints cannot resolve together.
-- Tooling migration would silently reformat or rewrite unapproved files.
-- Exact graph rollback is required but no approved resolver-enforcing lock/snapshot or immutable artifact exists before mutation.
-- Request/response, OpenAPI, auth/security, schema/data, or runtime behavior changes without separate approval.
-- Local tests pass only because the environment contains undeclared/stale packages or differs from the production image.
+- The target excludes the current Python runtime or platform.
+- Exact rollback is required but no restoring artifact was approved.
+- A tool would reformat files outside the approved scope.
+- HTTP, OpenAPI, auth, or stored behavior changes without separate approval.

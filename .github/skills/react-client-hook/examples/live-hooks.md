@@ -1,45 +1,14 @@
 # Live Hook Examples
 
-These pointers are dynamic. Read the current hook, consumer, and colocated test before copying a pattern.
+Read the Hook, its consumer, and its colocated test before you copy a pattern. Paths are relative to `sites/arolariu.ro/src/`.
 
-## Render-derived website-shared pagination
+| Need                               | Read                                                                  | Look for                                                                                                                       |
+| ---------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Derived pagination                 | `hooks/usePagination.tsx`                                             | Page and size are intent; items, page count, and the clamped page are derived. Its JSON search is not a default for a new Hook |
+| Object URL ownership               | `app/domains/invoices/upload-scans/_hooks/usePreviewUrlLifecycle.ts`  | Single revocation, and a latest-value ref for cleanup. Find out who created each URL                                           |
+| Animation-frame coalescing         | `app/domains/invoices/upload-scans/_hooks/useUploadProgressEvents.ts` | The latest event per upload wins, order is kept, and a pending frame is canceled                                               |
+| Delayed prompt                     | `app/domains/invoices/upload-scans/_hooks/usePostUploadPrompt.ts`     | Timer cleanup, and one prompt per batch                                                                                        |
+| Stable command with latest payload | `app/domains/invoices/_contexts/DialogContext.tsx`                    | `open` keeps its identity and reads a ref                                                                                      |
+| Timers and stale results           | `app/domains/invoices/_hooks/analysis/useAnalysisSubmission.tsx`      | A generation counter, and timers cleared on replacement                                                                        |
 
-- `sites/arolariu.ro/src/hooks/usePagination.tsx`
-- `sites/arolariu.ro/src/hooks/usePagination.test.tsx`
-
-`usePaginationWithSearch` keeps requested page and page size as intent state, then derives filtered items, total pages, and the clamped
-current page. It is a useful ownership and derivation example. Its generic JSON search and some legacy test typing are not defaults for new
-domain hooks.
-
-## Route-local object URL lifecycle
-
-- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/usePreviewUrlLifecycle.ts`
-- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/usePreviewUrlLifecycle.test.tsx`
-
-This hook owns blob URL revocation, deduplicates disposal, and uses a latest uploads ref so stable unmount cleanup sees the current queue.
-Inspect which code created each URL before transferring this ownership elsewhere.
-
-## Route-local animation-frame coalescing
-
-- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/useUploadProgressEvents.ts`
-- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/useUploadProgressEvents.test.tsx`
-
-This hook keeps the latest progress per upload and flushes it on the next animation frame. Its tests prove coalescing to the latest event
-per upload, two-upload dispatch order with optional `error`/`blobUrl` forwarding, and pending-frame cancellation on unmount (none when
-idle); keep those cases when changing it.
-
-## Route-local delayed prompt
-
-- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/usePostUploadPrompt.ts`
-- `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/usePostUploadPrompt.test.tsx`
-
-This hook demonstrates timer cleanup and a once-per-batch ref. Read the queue reset semantics before changing dependencies; fake timers must
-be restored in tests.
-
-## Current fetch lifecycle debt
-
-- `sites/arolariu.ro/src/hooks/useUserInformation.tsx`
-- `sites/arolariu.ro/src/hooks/useUserInformation.test.tsx`
-
-Use this only to understand current consumers and abort behavior. The React instruction catalog records its production cleanup-abort and
-transport validation debt. Do not copy that debt into a new hook.
+`hooks/useUserInformation.tsx` predates these rules. Read it for its consumers, and do not copy its lifecycle.

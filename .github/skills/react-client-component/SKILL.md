@@ -60,17 +60,11 @@ description:
 
 ## Resource Triggers
 
-| Trigger                                                                                       | Load                                                                              |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Before choosing reuse scope, client boundary, state lifetime, or shared-library ownership     | [Reuse and boundary decisions](references/reuse-and-boundary-decisions.md)        |
-| Native control, icon-only name, disabled state, or loading announcement                       | [Native control accessibility](references/native-control-accessibility.md)        |
-| Dialog, popover, tooltip, or focus entry/return/recovery                                      | [Overlay and focus accessibility](references/overlay-focus-accessibility.md)      |
-| Composite widget, live region/error, or dynamic list semantics                                | [Dynamic widget accessibility](references/dynamic-widget-accessibility.md)        |
-| Motion, theme, contrast, or forced-colors behavior                                            | [Motion and theme accessibility](references/motion-theme-accessibility.md)        |
-| Need a current client component or package client primitive                                   | [Live client components](examples/live-client-components.md)                      |
-| A sibling confirms a matching client component/test shape                                     | [Stable client component patterns](templates/stable-client-component-patterns.md) |
-| Before selecting client-component tests                                                       | [Client component test matrix](checklists/client-component-test-matrix.md)        |
-| Concrete hydration, effect-loop, stale-closure, focus, CSS Module, cleanup, or export failure | [Troubleshooting](references/troubleshooting.md)                                  |
+| Trigger                                                                                                                                              | Load                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Before choosing reuse scope, client boundary, state lifetime, or shared-library ownership                                                            | [Reuse and boundary decisions](references/reuse-and-boundary-decisions.md) |
+| Control, icon-only name, disabled or loading state, overlay, focus, composite widget, live region, dynamic list, motion, theme, or contrast behavior | [Client component accessibility](references/accessibility.md)              |
+| Need a current client component or package client primitive, or the test categories                                                                  | [Live client components](examples/live-client-components.md)               |
 
 ## Verification
 

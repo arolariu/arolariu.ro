@@ -52,11 +52,10 @@ symmetry.
 
 ## Resource Triggers
 
-| Trigger                                                                                                                         | Resource                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Before deciding RPC/private helper, trust boundaries, identity, resource authorization, result mapping, timeout, or idempotency | [RPC boundary decisions](references/rpc-boundary-decisions.md)                         |
-| Need current invoice, email, or private helper evidence                                                                         | [Live action examples](examples/live-actions.md)                                       |
-| Before selecting security and behavior tests                                                                                    | [Server Action security test matrix](checklists/server-action-security-test-matrix.md) |
+| Trigger                                                                                                                                                                           | Resource                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Before deciding RPC/private helper, trust boundaries, identity, resource authorization, result mapping, timeout, or idempotency, and before selecting security and behavior tests | [RPC boundary decisions](references/rpc-boundary-decisions.md) |
+| Need current invoice, email, or private helper evidence                                                                                                                           | [Live action examples](examples/live-actions.md)               |
 
 ## Verification
 

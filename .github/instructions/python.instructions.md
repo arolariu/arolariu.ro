@@ -6,48 +6,28 @@ applyTo: "sites/exp.arolariu.ro/**/*.py,sites/exp.arolariu.ro/config*.json,sites
 
 # Experimental Service Python
 
-## Scope
-
-Owns Python conventions for `sites/exp.arolariu.ro`.
-
-## Required Inputs
-
-- `sites/exp.arolariu.ro/AGENTS.md`
-- The current endpoint/service and neighboring `*.test.py`
-- Existing configuration and feature-flag helpers
-- `sites/exp.arolariu.ro/pyproject.toml` plus the owning runtime/development requirements files when tooling or dependency behavior matters
+These rules apply to `sites/exp.arolariu.ro`. Read its `AGENTS.md` first: it owns the rules for type hints, aliases, test names, feature
+flag names and Ruff. Then read the module you change and the test beside it.
 
 ## Rules
 
-- Type public functions and data boundaries.
-- Use PEP 695 aliases where a named alias is needed.
-- Preserve async FastAPI behavior.
-- Validate request and external data at the boundary.
-- Keep route handlers thin and reusable behavior in focused modules.
-- Keep feature catalog names bare and apply `FeatureManagement:` only at the storage boundary.
-- Tests use the repository `*.test.py` naming convention.
-- Satisfy the configured Ruff rule set without suppressing diagnostics.
+- Type every value that crosses a module or process boundary.
+- Validate requests and external data where they enter the service.
+- Keep route handlers thin, and put shared behavior in focused modules.
+- Preserve the async behavior of FastAPI.
+- Reuse the existing configuration and feature flag helpers.
+- Read `pyproject.toml` and the requirements files before you assume a tool or library behavior.
 
 ## Reference Catalog
 
-Open `references/python.md` only when the task needs one of:
-
-- a typing decision beyond the rules above (a `Protocol`/`TypedDict` boundary shape, a frozen/slots value object, a PEP 695 alias for a new
-  cross-module shape);
-- a FastAPI router/middleware/DI-free composition decision, or a question about where shared validation/response-building behavior should
-  live;
-- a feature-flag storage-prefix or resolution-precedence question;
-- a Ruff rule the task cannot obviously satisfy, or a pytest fixture/patch-target/reload question;
-- a configuration loading, refresh, label-caching, or error-shape edge case not resolved by the rules above.
-
-The catalog does not redefine these rules or the verification/escalation sections below; it only adds repository-specific examples and
-anti-patterns.
+Open `references/python.md` only when the task needs a typing or FastAPI boundary decision, a feature flag resolution question, a
+configuration loading, refresh or error-shape decision, or a Ruff or pytest edge case. The catalog adds examples to these rules and does not
+change them.
 
 ## Validation
 
-Validate language/tool assumptions against `pyproject.toml` and the owning requirements file, then run Ruff and the smallest relevant pytest
-selection from the service directory.
+Run Ruff and the smallest relevant pytest selection from the service folder.
 
 ## Escalation
 
-Ask before dependencies, public endpoint behavior, auth/security, or storage contract changes.
+Ask before you add a dependency, or change the behavior of a public endpoint, authentication or security, or stored configuration.

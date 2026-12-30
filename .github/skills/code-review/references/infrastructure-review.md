@@ -1,38 +1,33 @@
 # Infrastructure and Workflow Review
 
-Use for Bicep, deployment configuration, GitHub workflows/composite actions, or local orchestration changes. Read the matching instructions,
-RFC 0001 for workflows, live modules/callers, and the Infrastructure Expert's approval boundaries.
+Use this for Bicep, deployment configuration, workflows, composite actions, or local orchestration. Read the matching instructions, RFC 0001
+for workflows, the live modules and callers, and the Infrastructure Expert's approval boundaries.
 
-## Identity, secrets, network, and cost
+## Flag: Identity, Secrets, Network, and Cost
 
-- Flag broadened RBAC scope, credential fallback, plaintext secrets, public exposure, weakened TLS/firewall/private-link behavior, or
-  missing secure parameter flow.
-- Review new resources, SKU/region/scale changes, replacement/deletion semantics, and realistic cost direction.
-- Verify environment/OIDC subjects and deployment identities remain aligned; an environment rename can break token exchange.
+- Wider role scope, a credential fallback, a plaintext secret, public exposure, weaker TLS, firewall, or private-link rules, or a missing
+  secure parameter.
+- New resources, a SKU, region, or scale change, and any replacement or deletion. State the cost direction.
+- A renamed environment or identity that no longer matches the OIDC subject; the token exchange then fails.
 
-## GitHub Actions
+## Flag: GitHub Actions
 
-- Review workflow/job permissions, fork/PR secret exposure, command injection, third-party action refs, mutable inputs, and untrusted
-  artifact/cache use.
-- Check triggers, path filters, conditions, reusable/composite interfaces, concurrency, environments, and producer/consumer artifact
-  compatibility.
-- Flag `continue-on-error`, conditions, or aggregation logic that turns failed validation/deployment into success.
-- Cache keys must cover the real dependency owner and must not restore incompatible runtime/native artifacts.
+- Wider permissions, secrets reachable from forks, command injection, a mutable action reference or input, or untrusted artifacts and
+  caches.
+- Triggers, path filters, conditions, concurrency, or artifact names that no longer match between producer and consumer.
+- `continue-on-error`, a condition, or an aggregation step that turns a failure into success.
+- A cache key that misses its real dependency owner or restores incompatible native artifacts.
 
-## Bicep and deployment behavior
+## Flag: Bicep
 
-- Verify module composition, target scope, names, secure parameters, outputs, dependencies, diagnostics, and destructive replacement
-  behavior.
-- A successful compile does not prove a safe target deployment. `what-if` and live deployment evidence require the approved target and
-  checkpoint.
-- Do not report provider defaults or branch/environment protections without live evidence.
+- Changed module composition, target scope, names, secure parameters, outputs, dependencies, or diagnostics.
+- A claim that a successful compile proves a safe deployment. `what-if` and live evidence need an approved target.
+- A claim about provider defaults or branch and environment protection without live evidence.
 
-## Local orchestration
+## Flag: Local Orchestration
 
-- Preserve explicit Rancher/Podman selection, dependency/readiness order, health semantics, persistence, bootstrap/reset behavior, and
-  bounded stop scope.
-- Flag hidden data/volume deletion, broad process termination, detached lifecycle with no observation owner, secret logging, or readiness
-  inferred only from process/container existence.
+- An implicit container engine, or changed readiness order, health meaning, persistence, bootstrap, or reset behavior.
+- Hidden data or volume deletion, broad process termination, or a detached process that nobody observes.
+- Readiness inferred only from a running process or container, or secrets in logs.
 
-Infrastructure corrections remain approval-gated. Route dependency/action version research through `infra-dependency-update` and local
-runtime operations through `infra-selfhost`.
+Corrections stay approval-gated. Version research goes through `infra-dependency-update`, and local operations go through `infra-selfhost`.
