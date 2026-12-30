@@ -45,7 +45,6 @@ flowchart LR
     browser -- receipt scans --> blob[(Blob Storage)]
     website --> api[API]
     website & api --> exp[Configuration service]
-    exp --> config[(App Configuration<br/>and Key Vault)]
     api --> sql[(Azure SQL)]
     api --> cosmos[(Cosmos DB)]
     api <--> queue[[Storage queue]]
@@ -55,6 +54,7 @@ flowchart LR
 - The browser talks to the website, and the website's server calls the API. Receipt scans are the exception: the browser uploads them
   straight to Blob Storage with a short-lived link.
 - Receipt analysis runs in the background. The API puts each analysis on a queue, and a worker inside the API picks it up.
+- The website and the API get their settings from the configuration service, which reads Azure App Configuration and Key Vault.
 - The website, the API and the configuration service send traces, metrics and logs to Application Insights through OpenTelemetry.
 
 The [RFC index](docs/rfc/README.md) records why each part is built the way it is.
