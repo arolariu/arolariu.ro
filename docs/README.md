@@ -21,9 +21,6 @@ and docstrings.
 | Change how AI assistants work here             | [AI customization guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/docs/ai-customization-guide.md) |
 | Report a vulnerability                         | [SECURITY.md](https://github.com/arolariu/arolariu.ro/blob/main/SECURITY.md)                                       |
 
-Two how-to guides accompany their RFCs: [website telemetry](./frontend/opentelemetry-guide.md) for RFC 1001 and
-[JSDoc](./frontend/jsdoc-guide.md) for RFC 1002.
-
 ## Projects
 
 Each project has a README that explains what it is, how to run it, and how to test it. Some have more:
