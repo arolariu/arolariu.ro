@@ -26,6 +26,7 @@ format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - README is rewritten and gains a Troubleshooting section that replaces DEBUGGING.md. EXAMPLES is reduced to a few complete recipes.
   MIGRATION corrects its v2.4 → v3 notes, adds changed defaults that it had left out (such as `--ac-destructive-foreground` and popup
   placement) and no longer contains the v0.x → v1.0 guide.
+- The npm page describes what the package contains and links to the package README.
 
 ### [3.0.0](https://www.npmjs.com/package/@arolariu/components/v/3.0.0) - 2026-11-09
 

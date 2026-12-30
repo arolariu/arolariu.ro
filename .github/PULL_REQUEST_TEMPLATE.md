@@ -1,55 +1,29 @@
-# [PR number] - [Short Description of Change]
+<!-- Use a Conventional Commit as the title, for example: fix(website): keep invoice filters after a refresh -->
 
----
+## Summary
 
-## Description
+<!-- What changes, and why. Link the issue it resolves: Closes #123 -->
 
-Please include a summary of the change and which issue is fixed. Please also include relevant motivation and context. List any dependencies
-that are required for this change.
+## Changes
 
-Fixes # (issue)
+<!-- The main changes. Group them by project if you touched more than one. -->
 
-## Type of change
+## Validation
 
-Please delete options that are not relevant.
+<!-- The commands you ran and their results. Say what you did not test. -->
 
-- [ ] Bug fix (non-breaking change which fixes an issue)
-- [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] This change requires a documentation update
-- [ ] Chore (refactoring, build process, CI, etc.)
+## Risk and rollout
 
-## How Has This Been Tested?
+<!-- Breaking changes, configuration or deployment steps, and how to undo this. Write "None" if there are none. -->
 
-Please describe the tests that you ran to verify your changes. Provide instructions so we can reproduce. Please also list any relevant
-details for your test configuration.
+## Screenshots
 
-- [ ] Ran unit tests
-- [ ] Ran integration tests
-- [ ] Ran end-to-end tests
-- [ ] Manually tested the changes
-- [ ] Other (please specify)
-- [ ] Not applicable (e.g., documentation changes)
+<!-- For visible changes only: before and after, in light and dark mode. Otherwise delete this section. -->
 
 ## Checklist
 
-- [ ] My code follows the style guidelines of this project
-- [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I have made corresponding changes to the documentation
-- [ ] My changes generate no new warnings
-- [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] New and existing unit tests pass locally with my changes
-- [ ] Any dependent changes have been merged and published in downstream modules
-
-## Screenshots (if applicable)
-
-Please add screenshots to help explain your problem or showcase your feature.
-
-| Before                               | After                              |
-| ------------------------------------ | ---------------------------------- |
-| ![Before](link_to_before_screenshot) | ![After](link_to_after_screenshot) |
-
-## Additional context
-
-Add any other context about the problem here.
+- [ ] Changed behavior is covered by tests
+- [ ] Documentation and code comments match the code
+- [ ] `npm run format` and `npm run lint` pass for the projects I touched
+- [ ] New user-facing text is translated in English, Romanian and French
+- [ ] The diff contains no secrets or personal data

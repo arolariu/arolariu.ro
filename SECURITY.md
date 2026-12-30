@@ -1,51 +1,49 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-We are committed to ensuring the security of the `arolariu.ro` platform. Security updates and patches will be applied to the latest versions
-of our services. Please ensure you are interacting with the most current deployments.
+Security fixes go to what is currently deployed or published. Older versions are not patched separately.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| Main    | :white_check_mark: |
-| Preview | :white_check_mark: |
-| < 1.0   | :x:                |
+| Surface                                                                                                         | Supported version                                    |
+| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `arolariu.ro`, `api.arolariu.ro`, `exp.arolariu.ro`, `cv.arolariu.ro`, `docs.arolariu.ro`, `status.arolariu.ro` | The live deployment                                  |
+| `dev.arolariu.ro`                                                                                               | The live staging deployment, built from `preview`    |
+| [`@arolariu/components`](https://www.npmjs.com/package/@arolariu/components)                                    | The latest npm release. Fixes ship as a new release. |
+| Everything else in this repository (infrastructure, workflows, local tooling)                                   | The current `main` branch                            |
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-The `arolariu.ro` team and community take all security bugs in our services seriously. We appreciate your efforts to responsibly disclose
-your findings, and will make every effort to acknowledge your contributions.
+**Please do not report vulnerabilities in public issues, discussions or pull requests.**
 
-To report a security vulnerability, please use the
-[GitHub Security Advisory "Report a Vulnerability" feature](https://github.com/arolariu/arolariu.ro/security/advisories/new).
+1. Preferred: [report it privately on GitHub](https://github.com/arolariu/arolariu.ro/security/advisories/new).
+2. Alternative: email <admin@arolariu.ro>.
 
-Alternatively, you can email the project maintainer directly at <admin@arolariu.ro>. **Please do not report security vulnerabilities through
-public GitHub issues.**
+English is preferred. Romanian is fine too.
 
-You should receive a response within 48 hours. If for some reason you do not, please follow up via email to ensure we received your original
-message.
+Include as much of this as you can:
 
-Please include the requested information listed below (as much as you can provide) to help us better understand the nature and scope of the
-possible issue:
+- the affected URL, package version, or source file with its commit;
+- the type of issue and what an attacker could do with it;
+- steps to reproduce, or a proof of concept;
+- any configuration needed to trigger it.
 
-- Type of issue (e.g., buffer overflow, SQL injection, cross-site scripting, etc.)
-- Full paths of source file(s) related to the manifestation of the vulnerability
-- The location of the affected source code (tag/branch/commit or direct URL)
-- Any special configuration required to reproduce the issue
-- Step-by-step instructions to reproduce the issue
-- Proof-of-concept or exploit code (if possible)
-- Impact of the issue, including how an attacker might exploit the issue
+## What to expect
 
-This information will help us triage your report more quickly.
+- A first response within 48 hours. If you do not get one, please follow up by email in case the message was lost.
+- An estimated timeline once the report is confirmed, and updates while it is being fixed.
+- Public credit for your report, unless you prefer to stay anonymous.
 
-## Preferred Languages
+## Testing responsibly
 
-We prefer all communications to be in English.
+- Use only accounts and data that belong to you.
+- If you come across someone else's data, stop, do not keep a copy, and tell us what you saw.
+- Do not run denial-of-service, load or spam tests against the live services, and do not use social engineering.
+- Give us a reasonable time to ship a fix before you publish details.
 
-## Our Commitment
+Problems in third-party services such as Clerk, Azure or GitHub should go to those vendors. Tell us as well if the way this project uses
+them is the cause.
 
-- We will acknowledge receipt of your vulnerability report and provide an estimated timeline for addressing it.
-- We will keep you informed of our progress.
-- We will publicly acknowledge your responsible disclosure (unless you prefer to remain anonymous).
+## Hardening suggestions
 
-Thank you for helping keep `arolariu.ro` and our users safe!
+Ideas that do not describe a vulnerability, such as a stricter header or a safer default, are welcome as a
+[feature request](https://github.com/arolariu/arolariu.ro/issues/new?template=feature_request.yml).

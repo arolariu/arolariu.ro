@@ -1,150 +1,91 @@
-# Contributing to AROLARIU.RO
+# Contributing to arolariu.ro
 
-First off, thank you for considering contributing to `arolariu.ro`! It's people like you that make open source great.
+Bug reports, documentation fixes and code are all welcome. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Getting Started
+## Before you start
 
-**New to the project?** Start with the [Development Guide](DEVELOPMENT.md) — it covers setup, tooling, and getting your dev environment
-running in minutes.
+- **Question or idea?** Open a [discussion](https://github.com/arolariu/arolariu.ro/discussions).
+- **Bug or feature?** Open an [issue](https://github.com/arolariu/arolariu.ro/issues/new/choose). For anything bigger than a small fix, wait
+  for a reply before you write the code.
+- **Vulnerability?** Report it privately. See the [security policy](SECURITY.md).
 
-Open the repository folder (or the root `arolariu.code-workspace`) in VS Code; launch configurations, tasks, and recommended extensions are
-described in [.vscode/README.md](.vscode/README.md).
+Please ask first if your change needs a new dependency, or touches authentication, a database schema, cloud infrastructure or a deployment
+workflow.
 
-## Where do I go from here?
+## Set up
 
-If you've noticed a bug or have a feature request, [make one](https://github.com/arolariu/arolariu.ro/issues/new/choose)! It's generally
-best if you get confirmation of your bug or approval for your feature request this way before starting to code.
-
-If you have a general question, feel free to reach out or start a discussion.
-
-## Fork & create a branch
-
-If this is something you think you can fix, then fork `arolariu.ro` and create a branch with a descriptive name.
-
-A good branch name would be (where issue #325 is the ticket you're working on):
+Fork and clone the repository, then follow the [development guide](DEVELOPMENT.md). The short version is:
 
 ```bash
-git checkout -b feat/325-add-japanese-translations
+npm ci
+npm run setup
+cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
+npm run dev
 ```
 
-**Branch naming conventions:**
+You do not need the full stack for most changes. The guide also covers running one service on its own and the per-project devcontainers.
 
-- `feat/description` — new features
-- `fix/description` — bug fixes
-- `refactor/description` — code refactoring
-- `docs/description` — documentation changes
-- `test/description` — tests
-- `chore/description` — tooling and maintenance
+## Make the change
 
-## Get the test suite running
-
-Make sure you're familiar with the project structure and how to run tests:
+Create a branch from `main` named `type/short-description`, where the type is `feat`, `fix`, `refactor`, `docs`, `test` or `chore`:
 
 ```bash
-npm run test             # all tests
-npm run test:website     # website Vitest + Playwright + Storybook tests
-npm run test:api         # backend tests (MSTest)
-npm run test:e2e         # Newman/Postman E2E collections (production unless E2E_TEST_ENVIRONMENT=local)
+git checkout -b fix/invoice-filter-reset
 ```
 
-Details for each sub-project can be found in their respective `README.md` files (if available) or by inspecting their `package.json` or
-`.csproj` files.
+Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/), for example
+`fix(website): keep invoice filters after a refresh`. Commits made in GitHub's web editor must be signed off, which the editor does when you
+commit.
 
-## Implement your fix or feature
+Each project documents its own rules. Read the guide for the area you are changing:
 
-At this point, you're ready to make your changes! Feel free to ask for help; everyone is a beginner at first :smile_cat:
+| Area                                            | Guide                                                                                                                        |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Website (`sites/arolariu.ro`)                   | [README](sites/arolariu.ro/README.md), [local rules](sites/arolariu.ro/AGENTS.md)                                            |
+| API (`sites/api.arolariu.ro`)                   | [README](sites/api.arolariu.ro/README.md), [local rules](sites/api.arolariu.ro/AGENTS.md)                                    |
+| Component library (`packages/components`)       | [Contributing guide](packages/components/CONTRIBUTING.md)                                                                    |
+| CV, status and documentation sites              | [CV](sites/cv.arolariu.ro/README.md), [status](sites/status.arolariu.ro/README.md), [docs](sites/docs.arolariu.ro/README.md) |
+| Configuration service (`sites/exp.arolariu.ro`) | [README](sites/exp.arolariu.ro/README.md)                                                                                    |
+| Azure infrastructure (`infra/Azure`)            | [README](infra/Azure/Bicep/README.md)                                                                                        |
+| Root scripts and local tooling                  | [scripts](scripts/README.md), [tooling](tooling/README.md)                                                                   |
+| GitHub workflows (`.github`)                    | [Directory guide](.github/INFO.md)                                                                                           |
 
-## Before Submitting a PR
+A few rules apply everywhere:
 
-Run these checks locally before opening a PR (CI's Code Hygiene workflow re-checks Prettier, ESLint, and the Vitest, .NET, and pytest
-suites):
+- Changed behavior comes with tests.
+- Documentation changes in the same pull request as the code it describes.
+- TypeScript never uses an explicit `any`. Public C# APIs carry XML documentation.
+- Text that users see goes through translations, in English, Romanian and French.
+- Secrets, tokens and connection strings never go into the repository.
+
+Architecture decisions are recorded in the [RFC index](docs/rfc/README.md). If your change needs a new one, start from the RFC template
+there.
+
+## Check your work
 
 ```bash
-npm run format           # Prettier + dotnet format + Ruff (writes)
-npm run lint             # ESLint, svelte-check, dotnet format verify, Ruff
-npm run test:unit        # run unit tests
-npm run doctor           # read-only environment diagnosis
+npm run format     # rewrites files: Prettier, dotnet format, Ruff
+npm run lint       # ESLint, svelte-check, dotnet format and build, Ruff
+npm run test:unit  # every project's unit tests
 ```
 
-`npm run setup` prepares your environment (dependency-aware install/restore/generate); `npm run doctor` only diagnoses that environment
-afterward and never builds, type-checks, or runs tests itself, so it is not a substitute for
-`npm run test:unit`/`npm run lint`/`npm run build` — run those separately. See
-[DEVELOPMENT.md](DEVELOPMENT.md#diagnosing-with-npm-run-doctor) for the full doctor contract.
+Each command has a narrower variant, such as `npm run lint:website` or `npm run test:api`.
 
-### Per-Role Checklist
+Pull requests run Prettier, ESLint and the unit tests again for the projects you changed. They do not run `svelte-check`, `dotnet format` or
+Ruff, so run `npm run lint` yourself when you change a Svelte site, the API or the Python service.
 
-**Frontend changes:**
+## Open the pull request
 
-- [ ] TypeScript strict mode — no `any` types
-- [ ] Components use `Readonly<Props>` and explicit return types
-- [ ] All user-facing strings go through `next-intl` (no hardcoded text)
-- [ ] Loading, error, and empty states handled
-- [ ] Accessibility: semantic HTML, ARIA attributes, keyboard navigation
-- [ ] Tests written with Vitest + Testing Library
+`main` is production and `preview` is staging. Open your pull request against `main` unless the issue or the maintainer says otherwise.
+Larger work is usually collected on `preview` first, which deploys to [dev.arolariu.ro](https://dev.arolariu.ro).
 
-**Backend changes:**
-
-- [ ] Follow The Standard layer hierarchy (Brokers → Foundation → Orchestration → Processing → Management → Endpoints)
-- [ ] Max 2-3 dependencies per service (Florance Pattern)
-- [ ] XML documentation on all public APIs
-- [ ] `.ConfigureAwait(false)` in library code
-- [ ] Tests written with MSTest
-- [ ] No business logic in Brokers
-
-**All changes:**
-
-- [ ] Conventional commit message (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`)
-- [ ] No secrets or credentials in code
-- [ ] Documentation updated if behavior changes
-
-## Make a Pull Request
-
-At this point, you should switch back to your main branch and make sure it's up to date with `arolariu.ro`'s main branch:
+Fill in the template, and say which checks you ran and which you could not. If the target branch has moved on, rebase:
 
 ```bash
-git remote add upstream git@github.com:arolariu/arolariu.ro.git
-git checkout main
-git pull upstream main
+git remote add upstream https://github.com/arolariu/arolariu.ro.git   # once
+git fetch upstream
+git rebase upstream/main
+git push --force-with-lease
 ```
 
-Then update your feature branch from your local copy of main, and push it!
-
-```bash
-git checkout feat/325-add-japanese-translations
-git rebase main
-git push --force-with-lease origin feat/325-add-japanese-translations
-```
-
-Finally, go to GitHub and make a Pull Request.
-
-## Keeping your Pull Request updated
-
-If a maintainer asks you to "rebase" your PR, they're saying that a lot of code has changed, and that you need to update your branch so it's
-easier to merge.
-
-To learn more about rebasing in Git, there are a lot of good resources but here's the suggested workflow:
-
-```bash
-git checkout feat/325-add-japanese-translations
-git pull --rebase upstream main
-git push --force-with-lease origin feat/325-add-japanese-translations
-```
-
-## Code Style
-
-This project enforces strict code quality standards:
-
-- **TypeScript**: Strictest mode with zero `any` tolerance
-- **C#**: XML docs required, `TreatWarningsAsErrors` enabled
-- **Formatting**: Prettier (TS/JS/Svelte), `dotnet format` + `.editorconfig` (C#), Ruff (Python)
-- **Linting**: ESLint (15 plugin namespaces), svelte-check, .NET analyzers, Ruff
-
-Run `npm run format && npm run lint` before committing. CI will reject PRs that don't pass.
-
-## Further Reading
-
-- **[DEVELOPMENT.md](DEVELOPMENT.md)** — Setup, tooling, debugging, troubleshooting
-- **[docs/rfc/](docs/rfc/)** — Architecture decisions and design patterns
-- **[AGENTS.md](AGENTS.md)** — AI agent guidance for automated contributions
-
-Thank you for contributing!
+A review is requested automatically. Contributions are accepted under the repository's [MIT License](LICENSE).
