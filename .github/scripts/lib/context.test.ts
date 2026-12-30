@@ -44,6 +44,10 @@ describe("workflow context", () => {
     expect(Object.isFrozen(context)).toBe(true);
   });
 
+  it("identifies the checked-out commit even when the event reports another SHA", () => {
+    expect(build({...variables, GITHUB_SHA: "b".repeat(40)}).commitSha).toBe("a".repeat(40));
+  });
+
   it("honors the existing workflow variable aliases", () => {
     const context = build({...variables, RUN_ID: "456", WORKFLOW: "Live tests", SERVER_URL: "https://github.example/"});
     expect(context.workflowRunId).toBe("456");
