@@ -1,13 +1,25 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 💬 Question or idea
-    url: https://github.com/arolariu/arolariu.ro/discussions
-    about: Start a discussion instead of opening an issue.
+  - name: 💬 Ask a Question / Start a Discussion
+    url: https://github.com/arolariu/arolariu.ro/discussions/new/choose
+    about: Have a question or want to discuss something? Start a discussion instead of opening an issue.
 
-  - name: 🔒 Security vulnerability
-    url: https://github.com/arolariu/arolariu.ro/security/advisories/new
-    about: Report it privately. Please do not open a public issue.
-
-  - name: 📚 Documentation
+  - name: 📚 Project Documentation
     url: https://docs.arolariu.ro
-    about: Architecture decisions and generated code reference.
+    about: Check our comprehensive documentation for guides, tutorials, and API references.
+
+  - name: 🔒 Report a Security Vulnerability Privately
+    url: https://github.com/arolariu/arolariu.ro/security/advisories/new
+    about: Report vulnerabilities of any severity through GitHub's private security advisory feature.
+
+  - name: 🛡️ Security Policy
+    url: https://github.com/arolariu/arolariu.ro/blob/main/SECURITY.md
+    about: Read our security policy before reporting security vulnerabilities.
+
+  - name: 🤝 Contributing Guidelines
+    url: https://github.com/arolariu/arolariu.ro/blob/main/CONTRIBUTING.md
+    about: Want to contribute? Read our contributing guidelines first.
+
+  - name: 📋 Code of Conduct
+    url: https://github.com/arolariu/arolariu.ro/blob/main/CODE_OF_CONDUCT.md
+    about: Please review our code of conduct for community guidelines.
