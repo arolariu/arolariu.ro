@@ -67,6 +67,7 @@ description:
 | Dialog, popover, tooltip, or focus entry/return/recovery                                      | [Overlay and focus accessibility](references/overlay-focus-accessibility.md)      |
 | Composite widget, live region/error, or dynamic list semantics                                | [Dynamic widget accessibility](references/dynamic-widget-accessibility.md)        |
 | Motion, theme, focus style, contrast, or forced-colors behavior                               | [Motion and theme accessibility](references/motion-theme-accessibility.md)        |
+| Several of the accessibility topics above at once                                             | [Accessibility overview](references/accessibility.md)                             |
 | Need a current client component or package client primitive                                   | [Live client components](examples/live-client-components.md)                      |
 | A sibling confirms a matching client component/test shape                                     | [Stable client component patterns](templates/stable-client-component-patterns.md) |
 | Before selecting client-component tests                                                       | [Client component test matrix](checklists/client-component-test-matrix.md)        |
