@@ -43,10 +43,11 @@ reader will question. Everything else belongs in the README or the comments next
 
 ## Add an RFC
 
-1. Copy [the template](./TEMPLATE.md) to `NNNN-short-title.md` and take the next unused number in the range. `3000-3999` is reserved for
-   databases and `4000-4999` for infrastructure.
+1. Copy [the canonical template](../RFC_TEMPLATE.md) to `NNNN-short-title.md` and take the next unused number in the range. `3000-3999` is
+   reserved for databases and `4000-4999` for infrastructure.
 2. Fill in the header and every section that applies. Delete the sections that do not.
-3. Add a row to the index above.
+3. Update both RFC indexes ([`docs/rfc/README.md`](./README.md) and [`docs/README.md`](../README.md)) and the
+   [root `AGENTS.md` RFC map](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md#rfc-map).
 4. Open a pull request with the status `Proposed`. The merge accepts it.
 
 ## Statuses

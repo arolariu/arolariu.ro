@@ -8,9 +8,10 @@ format.
 ```text
 docs/
 ├── README.md           # This file
+├── RFC_TEMPLATE.md     # Canonical RFC authoring template
 ├── rfc/                # All RFCs organized by number ranges
 │   ├── README.md       # RFC index and authoring procedure
-│   ├── TEMPLATE.md     # Template for creating new RFCs
+│   ├── TEMPLATE.md     # Compatibility pointer to the canonical template
 │   ├── 0000-0999: Monorepo/general RFCs
 │   ├── 1000-1999: Frontend RFCs
 │   ├── 2000-2999: Backend RFCs
@@ -79,11 +80,12 @@ No database RFC exists yet. This range is reserved for:
 
 To create a new RFC:
 
-1. Copy the [`TEMPLATE.md`](./rfc/TEMPLATE.md) file
+1. Copy the canonical [`RFC_TEMPLATE.md`](./RFC_TEMPLATE.md) file
 2. Place it in the `/docs/rfc/` directory
 3. Name it with the next sequential number in the appropriate range: `NNNN-descriptive-name.md`
 4. Fill in all sections of the template
-5. Update both RFC indexes: [`docs/rfc/README.md`](./rfc/README.md) and this README
+5. Update both RFC indexes ([`docs/rfc/README.md`](./rfc/README.md) and this README) and the
+   [root `AGENTS.md` RFC map](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md#rfc-map)
 6. Submit a pull request for review
 
 ### RFC Numbering Convention
@@ -144,7 +146,7 @@ When contributing to the documentation:
 3. **Link from code** - Reference RFCs in code comments where relevant
 4. **Maintain accuracy** - Update docs when implementation changes. The code wins: when a document and the code disagree, correct the
    document
-5. **Follow the template** - Use TEMPLATE.md for consistency
+5. **Follow the template** - Use the canonical [RFC_TEMPLATE.md](./RFC_TEMPLATE.md) for consistency
 6. **Use absolute GitHub URLs for links that leave `docs/`** - The documentation site mirrors only this directory, and its build fails on
    relative links that it cannot resolve
 

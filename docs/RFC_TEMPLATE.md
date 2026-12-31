@@ -175,6 +175,7 @@ Provide step-by-step migration instructions:
 List documentation that needs to be created or updated:
 
 - [ ] RFC indexes: `docs/rfc/README.md` and `docs/README.md`
+- [ ] [Root `AGENTS.md` RFC map](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md#rfc-map)
 - [ ] API documentation
 - [ ] User guides
 - [ ] Architecture diagrams

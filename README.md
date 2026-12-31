@@ -989,7 +989,7 @@ The repository provides a layered GitHub Copilot setup:
   arbitrary shell code.
 
 See the [AI customization guide](.github/docs/ai-customization-guide.md) for the live asset inventory, supported surfaces, authority model,
-maintenance, and troubleshooting. Architecture decisions remain in [`docs/rfc/`](docs/rfc/); use the [RFC template](docs/rfc/TEMPLATE.md)
+maintenance, and troubleshooting. Architecture decisions remain in [`docs/rfc/`](docs/rfc/); use the [RFC template](docs/RFC_TEMPLATE.md)
 for new proposals.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

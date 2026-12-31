@@ -1,37 +1,7 @@
-# RFC NNNN: Title
+# RFC template
 
-- **Status**: Draft | Proposed | Accepted | Implemented | Deprecated
-- **Date**: YYYY-MM-DD
-- **Last Updated**: YYYY-MM-DD
-- **Authors**: Name
-- **Related Components**: `path/to/component`
-- **Related RFCs**: RFC NNNN (optional)
-- **Supersedes**: RFC NNNN (optional)
+Use the [canonical RFC template](../RFC_TEMPLATE.md) when creating an RFC. It owns the document structure, security and source-link
+requirements, and the checklist for updating both RFC indexes and the root RFC map.
 
-## Summary
-
-Two or three sentences: the problem and the decision.
-
-## Context
-
-What forces the decision: current behavior, constraints, and what happens if nothing changes.
-
-## Decision
-
-What we do, written as rules that a reader can follow. Add a diagram or a short example only when it says more than text.
-
-## Consequences
-
-What gets easier, what gets harder, and which risks we accept. Cover security, performance, and migration when they apply.
-
-## Alternatives considered
-
-Each realistic option and the reason it lost.
-
-## Working with it
-
-How to extend, operate, and verify it. Name the checks that enforce the rules.
-
-## References
-
-Source files, related RFCs, and external documents.
+This file retains the original template path for existing links and bookmarks; maintain the authoring requirements in the canonical
+template.
