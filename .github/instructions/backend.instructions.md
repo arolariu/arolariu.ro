@@ -35,8 +35,8 @@ Endpoints -> Management -> Processing -> Orchestration -> Foundation -> Brokers
 - Never make Foundation-to-Foundation calls.
 - Apply the direct-domain collaborator budget owned by root `AGENTS.md`; framework/support dependencies such as `ILoggerFactory` do not
   count.
-- Follow the existing partial-class structure for validations and TryCatch classification. Do not add an empty `*.Validations.cs` for
-  symmetry.
+- Follow the existing partial-class structure for validations and TryCatch classification, retaining approved layer extension points. Create
+  additional `*.Validations.cs` files when validation logic needs that boundary.
 - Start an Activity for observable service work and add non-sensitive domain tags.
 - Use existing marker interfaces and exception-to-HTTP mapping.
 - Register new services in the owning bounded-context extension.
