@@ -26,6 +26,48 @@ describe("Copilot setup workflow", () => {
   });
 });
 
+describe("website build workflow", () => {
+  const read = (): string => readFileSync(join(workflows, "official-website-build.yml"), "utf8").replaceAll("\r\n", "\n");
+  const exportStep = 'node scripts/cli.ts exp env --label "$SITE_ENV" --format github-env >> "$GITHUB_ENV"';
+  const jobs = (workflow: string): {header: string; test: string; build: string} => {
+    const [header = "", jobsSection = ""] = workflow.split(/^jobs:$/mu);
+    const [, test = "", build = ""] = jobsSection.split(/^  (?:test|build):$/mu);
+    return {header, test, build};
+  };
+
+  it("keeps only the exp origin and the label input at workflow level", () => {
+    const {header} = jobs(read());
+    expect(header).toContain("EXP_PROXY_URL: https://exp.arolariu.ro");
+    expect(header).toMatch(/^ {2}SITE_ENV: .*PRODUCTION.*DEVELOPMENT/mu);
+    expect(header).not.toMatch(/^\s+(SITE_NAME|SITE_URL|NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY):/mu);
+  });
+
+  it.each(["test", "build"] as const)(
+    "reads the public build values from exp in the %s job after Azure login and workspace setup",
+    (job) => {
+      const body = jobs(read())[job];
+      const login = body.indexOf("uses: Azure/login@");
+      const setup = body.indexOf("uses: ./.github/actions/setup-workspace");
+      const exported = body.indexOf(exportStep);
+      const consumer = body.indexOf(job === "test" ? "npx next typegen" : "docker build -f infra/containers/Dockerfile.frontend");
+      expect(login).toBeGreaterThan(-1);
+      expect(setup).toBeGreaterThan(login);
+      expect(exported).toBeGreaterThan(setup);
+      expect(consumer).toBeGreaterThan(exported);
+      expect(body.slice(exported - 120, exported)).toContain('working-directory: "."');
+    },
+  );
+
+  it("passes the exp-derived values to docker build instead of workflow constants or a GitHub secret", () => {
+    const {build} = jobs(read());
+    const dockerBuild = build.slice(build.indexOf("docker build -f"), build.indexOf("-t ${{ secrets.AZURE_CONTAINER_REGISTRY_ADDRESS }}"));
+    for (const name of ["SITE_ENV", "SITE_URL", "SITE_NAME", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"]) {
+      expect(dockerBuild).toContain(`--build-arg "${name}=\${${name}}"`);
+    }
+    expect(build).not.toMatch(/secrets\.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY|\$\{\{ env\.SITE_(URL|NAME) \}\}/u);
+  });
+});
+
 describe("docs deployment workflow", () => {
   it("uses the Static Web Apps deployment token without granting OIDC", () => {
     const workflow = readFileSync(join(workflows, "official-docs-trigger.yml"), "utf8");
