@@ -16,10 +16,11 @@ flowchart TB
 
         subgraph DevPlan["Development App Service Plan"]
             DEV[dev.arolariu.ro<br/>Next.js Dev]
+            EXP[exp-arolariu-ro<br/>Configuration Service]
         end
 
         subgraph Static["Static Web Apps"]
-            DOCS[docs.arolariu.ro<br/>DocFX]
+            DOCS[docs.arolariu.ro<br/>Docusaurus]
             CV[cv.arolariu.ro<br/>SvelteKit]
         end
     end
@@ -33,8 +34,8 @@ flowchart TB
 
     subgraph Config["⚙️ Configuration"]
         KV[Azure Key Vault<br/>Secrets]
-        AC[App Configuration<br/>Feature Flags]
-        KV <--> AC
+        AC[App Configuration<br/>Key-Values]
+        AC -.-> KV
     end
 
     subgraph Storage["📦 Storage Layer"]
@@ -47,31 +48,33 @@ flowchart TB
     subgraph Observability["📊 Observability"]
         LAW[Log Analytics<br/>Workspace]
         AI[Application Insights<br/>APM]
-        GRAF[Managed Grafana<br/>Dashboards]
-        LAW --> AI --> GRAF
+        LAW --> AI
     end
 
     subgraph AIServices["🤖 AI Services"]
-        OAI[Azure OpenAI<br/>GPT Models]
-        AIF[AI Foundry<br/>ML Hub]
-        OAI <--> AIF
+        AIF[AI Foundry Account<br/>AI Services]
+        AIP[AI Foundry Project<br/>arolariu-ro]
+        AIF --> AIP
     end
 
     %% Connections
     AFD --> FE
-    AFD --> BE
-    AFD --> DEV
-    AFD --> DOCS
-    AFD --> CV
+    DNS --> BE
+    DNS --> DEV
+    DNS --> DOCS
+    DNS --> CV
 
     UAMI_FE --> FE
     UAMI_FE --> DEV
     UAMI_BE --> BE
-    UAMI_BE --> OAI
+    UAMI_BE --> EXP
+    UAMI_BE --> AIF
     UAMI_INFRA --> FED
 
-    FE --> KV
-    BE --> KV
+    FE --> EXP
+    BE --> EXP
+    EXP --> AC
+    EXP --> KV
     BE --> SQL
     BE --> COSMOS
     FE --> SA
@@ -79,13 +82,16 @@ flowchart TB
 
     AI --> FE
     AI --> BE
+    AI --> EXP
 
     ACR --> FE
     ACR --> BE
+    ACR --> DEV
+    ACR --> EXP
 
     style AFD fill:#0078d4,color:#fff
     style FE fill:#38bdf8,color:#000
     style BE fill:#22c55e,color:#000
     style KV fill:#f59e0b,color:#000
     style SQL fill:#6366f1,color:#fff
-    style OAI fill:#10b981,color:#fff
+    style AIF fill:#10b981,color:#fff

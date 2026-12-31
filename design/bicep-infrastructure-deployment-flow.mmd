@@ -11,7 +11,7 @@ flowchart TB
 
     subgraph Deployment["Deployment Modules"]
         facade --> identity["🔐 Identity<br/>Deployment"]
-        facade --> rbac["🛡️ RBAC<br/>Deployment"]
+        facade --> rbac["🛡️ RBAC<br/>Modules"]
         facade --> config["⚙️ Configuration<br/>Deployment"]
         facade --> observe["📊 Observability<br/>Deployment"]
         facade --> storage["📦 Storage<br/>Deployment"]
@@ -23,19 +23,25 @@ flowchart TB
     end
 
     %% Dependencies
-    identity --> rbac
     identity --> observe
     identity --> storage
     identity --> compute
+    identity --> sites
+    config --> observe
     config --> sites
     observe --> sites
     storage --> sites
     compute --> sites
     sites --> network
-    identity --> ai
     network --> bindings
     sites --> bindings
     compute --> bindings
+    identity --> rbac
+    config --> rbac
+    observe --> rbac
+    storage --> rbac
+    sites --> rbac
+    ai --> rbac
 
     style main fill:#1e3a5f,color:#fff
     style facade fill:#2d5a87,color:#fff
