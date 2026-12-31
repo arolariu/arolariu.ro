@@ -31,6 +31,17 @@ internal static class Constants
   public const string AzuriteDataVolumeV3_35_0 = "arolariu-azurite-data-3.35.0";
   public const string AzuriteEmulatorImageSha256 =
       "647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37";
+  // The emulator's data directory is /app/.aace; keep the volume paired with the tested emulator image.
+  public const string AppConfigurationDataVolumeV1_2_0 = "arolariu-appconfig-data-1.2.0";
+  public const string AppConfigurationEmulatorImageSha256 =
+      "bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51";
+
+  /// <summary>
+  /// Development-only HMAC credential for the loopback App Configuration emulator. It guards no real data and
+  /// is committed on purpose; the emulator is never exposed beyond localhost.
+  /// </summary>
+  public const string AppConfigurationHmacId = "arolariu-local";
+  public const string AppConfigurationHmacSecret = "bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx";
 
   // ── Fixed dev ports — match infra/Local/Storage/docker-compose.yml ──
   public const int ApiPort = 5000;
@@ -45,4 +56,5 @@ internal static class Constants
   public const int CosmosGatewayPort = 8081;
   public const int AzuriteBlobPort = 10000;
   public const int AzuriteQueuePort = 10001;
+  public const int AppConfigurationPort = 8483;
 }

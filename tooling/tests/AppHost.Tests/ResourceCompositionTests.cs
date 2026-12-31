@@ -74,7 +74,7 @@ public sealed class ResourceCompositionTests
     var graph = CreateGraph();
     string[] names = graph.Builder.Resources.Select(resource => resource.Name).ToArray();
     string[] expected = ["mssql", "arolariu-sql", "cosmos", "primary", "invoices", "merchants",
-      "storage", "blobs", "queues", "tables", "redis", "local-bootstrap", "exp", "local-identities",
+      "storage", "blobs", "queues", "tables", "redis", "appconfig", "local-bootstrap", "exp", "local-identities",
       "api", "website", "cv", "docs", "status", "npm-install"];
     foreach (string name in expected) { CollectionAssert.Contains(names, name); }
   }
@@ -275,6 +275,7 @@ public sealed class ResourceCompositionTests
   [DataRow("storage", "mcr.microsoft.com/azure-storage/azurite@sha256:647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37")]
   [DataRow("mssql", "mcr.microsoft.com/mssql/server@sha256:cf8f0ab2ebe61feec2eed2629061a07d247f791c2a8ddda74a4ac9f06a291718")]
   [DataRow("redis", "docker.io/library/redis@sha256:4d25e2fe601f7ffaeb4437cb6ced3518bc36edf34ebe98863c80836943d94529")]
+  [DataRow("appconfig", "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator@sha256:bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51")]
   public void Compose_InfrastructureImages_UsesImmutableDigests(string name, string expectedImage)
   {
     var graph = CreateGraph();
@@ -301,6 +302,25 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual("4535ddbd27bba762f3e068f7585feb0022a2559ceccc9394b23aa38d91d77c38", image.SHA256);
     Assert.IsFalse(graph.Builder.Resources.SelectMany(resource => resource.Annotations.OfType<ContainerMountAnnotation>())
       .Any(annotation => annotation.Source == "arolariu-cosmos-data"));
+  }
+
+  /// <summary>Verifies the configuration emulator keeps its data in one named volume and exposes fixed loopback port 8483.</summary>
+  [TestMethod]
+  public void Compose_AppConfiguration_UsesPinnedImageAndSinglePersistedVolume()
+  {
+    var graph = CreateGraph();
+    IResource appConfiguration = graph.Infrastructure.Configuration.Resource;
+    ContainerMountAnnotation[] mounts = appConfiguration.Annotations.OfType<ContainerMountAnnotation>().ToArray();
+    Assert.HasCount(1, mounts);
+    Assert.AreEqual("arolariu-appconfig-data-1.2.0", mounts[0].Source);
+    Assert.AreEqual("/app/.aace", mounts[0].Target);
+    Assert.AreEqual(ContainerMountType.Volume, mounts[0].Type);
+    Assert.IsFalse(mounts[0].IsReadOnly);
+    ContainerImageAnnotation image = appConfiguration.Annotations.OfType<ContainerImageAnnotation>().Single();
+    Assert.AreEqual("bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51", image.SHA256);
+    EndpointAnnotation endpoint = appConfiguration.Annotations.OfType<EndpointAnnotation>().Single();
+    Assert.AreEqual(8483, endpoint.Port);
+    Assert.AreEqual("http", endpoint.UriScheme);
   }
 
   /// <summary>Verifies Cosmos ownership partition paths stay unchanged.</summary>
