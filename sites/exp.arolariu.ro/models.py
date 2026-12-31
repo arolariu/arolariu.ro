@@ -173,20 +173,18 @@ class ApiRunTimeConfig(ApiBuildTimeConfig):
 
 
 class WebsiteBuildTimeConfig(ExpModel):
-    """Configuration values needed to build and boot the website server runtime.
+    """Configuration values needed to build the website and boot its server runtime.
 
-    Includes both server-side infrastructure config AND build-time env vars
-    (Site:*, Auth:Clerk:*) that the CI/CD pipeline injects into the container
-    via the generated .env file.
+    Only values that are safe to hand to the compiler belong here: server-side
+    infrastructure config and the public build inputs (Site:*, the Clerk
+    publishable key) that the launcher passes to the build as environment
+    variables or build arguments. Private values such as the Clerk secret key
+    are delivered only by the run-time document.
     """
 
     clerk_publishable_key: str = Field(
         alias="Auth:Clerk:PublishableKey",
         description="Clerk publishable key inlined into the Next.js client bundle at build time.",
-    )
-    clerk_secret_key: str = Field(
-        alias="Auth:Clerk:SecretKey",
-        description="Clerk secret key for server-side authentication.",
     )
     jwt_issuer: str = Field(
         alias="Auth:JWT:Issuer",
@@ -227,10 +225,14 @@ class WebsiteRunTimeConfig(WebsiteBuildTimeConfig):
     """Configuration values used by the website during server-side request execution.
 
     Run-time website config extends the build-time document with server-only
-    secrets such as the JWT signing secret and optional communication-provider
-    credentials.
+    secrets such as the Clerk secret key, the JWT signing secret and optional
+    communication-provider credentials.
     """
 
+    clerk_secret_key: str = Field(
+        alias="Auth:Clerk:SecretKey",
+        description="Clerk secret key for server-side authentication. Never forward this value to the browser.",
+    )
     jwt_secret: str = Field(
         alias="Auth:JWT:Secret",
         description=(

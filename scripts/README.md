@@ -35,6 +35,8 @@ arolariu dev aspire [--engine <rancher|podman>]
 arolariu dev selfhost [start|stop|logs] [--engine <rancher|podman>]
 arolariu containers build|run --target <frontend|backend|cv|exp> [--engine <rancher|podman>]
 arolariu containers compose --file <path> [--engine <rancher|podman>] -- <compose arguments...>
+arolariu exp env [--label <DEVELOPMENT|PRODUCTION>] [--format <json|github-env|build-args>]
+arolariu exp run [--label <DEVELOPMENT|PRODUCTION>] -- <command...>
 arolariu test e2e <all|backend|frontend|cv>
 arolariu format <all|packages|cv|website|api|status|exp> [patterns...]
 arolariu lint <all|packages|cv|website|api|status|exp> [patterns...]
@@ -451,6 +453,29 @@ the processes it stops are gone within three seconds.
 ```powershell
 npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\container-runtime scripts\commands\dev scripts\commands\containers scripts\commands\e2e scripts\platform\cancellation.integration.test.ts scripts\architecture.test.ts
 npx eslint scripts\container-runtime scripts\commands\dev scripts\commands\containers scripts\commands\e2e
+```
+
+## Exp launcher (`exp env`, `exp run`)
+
+The exp service is the only source of configuration, so builds receive their public build inputs from it instead of from a dotenv file.
+`exp env` and `exp run` ([`commands/exp/cli.ts`](./commands/exp/cli.ts)) read the website build-time document from `EXP_PROXY_URL`
+(required, no default) for `--label` (case-insensitive; default `PRODUCTION` only when `SITE_ENV` is `PRODUCTION`, otherwise `DEVELOPMENT`).
+
+- **Allow-listed mapping.** Only `Site:Environment`→`SITE_ENV`, `Site:Name`→`SITE_NAME`, `Site:Url`→`SITE_URL`, and
+  `Auth:Clerk:PublishableKey`→`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` are exported. The website build-time document carries no secret.
+- **Strict values.** A value that is missing, not a string, blank, or contains a control character or line break fails with
+  `ExpBuildConfigurationInvalid`, naming the keys and never echoing a value, so output appended to `$GITHUB_ENV` cannot inject lines. An
+  unreachable exp, a missing `EXP_PROXY_URL`, or a non-success status fails with `ExpUnavailable`.
+- **`exp env`.** Writes only the selected format to stdout (`json`; `github-env` as `NAME=value` lines; `build-args` as
+  `--build-arg NAME=value` lines) and no log lines.
+- **`exp run -- <command…>`.** Runs the command with the build environment plus `COMMIT_SHA` (`COMMIT_SHA`, else `GITHUB_SHA`, else
+  `git rev-parse HEAD`, else `N/A`) and `TIMESTAMP`. The command is not started when exp fails; a non-zero child exit fails with exit `1`
+  and names the child's exit code.
+- **Cloud authentication.** Only `https://exp.arolariu.ro` obtains a token (`@azure/identity`, `AzureCliCredential` in CI, otherwise
+  `DefaultAzureCredential`); loopback exp instances are called anonymously.
+
+```powershell
+npx vitest run --dir scripts --coverage.enabled=false scripts\commands\exp
 ```
 
 ## Setup orchestrator (`npm run setup`)

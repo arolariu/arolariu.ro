@@ -1,0 +1,214 @@
+/**
+ * @fileoverview Fetches the public website build environment from the exp service.
+ * @module scripts/commands/exp/env
+ *
+ * @remarks
+ * exp is the only store of configuration. This helper reads exp's build-time document
+ * (`GET /api/v1/build-time?for=website&label=<label>`) and keeps exactly four public values by
+ * allow-list, so a private key exp might return never reaches a compiler, a build argument, or a
+ * log. A missing, blank, or multi-line value fails naming the key; nothing partial is ever returned.
+ * The exp base URL comes only from `EXP_PROXY_URL`; a bearer token is acquired only for the cloud
+ * origin. This module writes no log lines, so a caller can pipe its output.
+ */
+
+import {Effect, Redacted} from "effect";
+import {HttpClient, HttpClientRequest} from "effect/http";
+
+import {Environment} from "../../platform/Environment.ts";
+import {readBoundedText} from "../../platform/Http.ts";
+import {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
+
+/** App Configuration label an exp document is read from. */
+export type ExpLabel = "DEVELOPMENT" | "PRODUCTION";
+
+/** Output formats of `exp env`. */
+export type BuildEnvironmentFormat = "json" | "github-env" | "build-args";
+
+/** The public values every website build needs, keyed by the variable name the build reads. */
+export type WebsiteBuildEnvironment = Readonly<{
+  SITE_ENV: string;
+  SITE_NAME: string;
+  SITE_URL: string;
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: string;
+}>;
+
+/** Cloud exp origin; the only one that requires a bearer token. */
+const AZURE_EXP_ORIGIN = "https://exp.arolariu.ro";
+
+/** Azure AD token scope for authenticating to the cloud exp service. */
+const EXP_TOKEN_SCOPE = "api://950ac239-5c2c-4759-bd83-911e68f6a8c9/.default";
+
+/** Upper bound of the exp build-time request, covering the request and the bounded body read. */
+const EXP_REQUEST_TIMEOUT = "30 seconds";
+
+/** Path and query of the website build-time document, without the label. */
+const BUILD_TIME_PATH = "/api/v1/build-time?for=website";
+
+/**
+ * Parses a label given by a person or a variable.
+ *
+ * @param value - Raw label text, in any letter case.
+ * @returns The label, or `undefined` when it is neither `DEVELOPMENT` nor `PRODUCTION`.
+ */
+export function parseExpLabel(value: string): ExpLabel | undefined {
+  const normalized = value.trim().toUpperCase();
+  return normalized === "DEVELOPMENT" || normalized === "PRODUCTION" ? normalized : undefined;
+}
+
+/**
+ * Derives the label used when none is requested: `PRODUCTION` only when `SITE_ENV` says so.
+ *
+ * @param variables - The invocation environment variables.
+ * @returns `PRODUCTION` or `DEVELOPMENT`.
+ */
+export function defaultExpLabel(variables: Readonly<Record<string, string | undefined>>): ExpLabel {
+  return parseExpLabel(variables["SITE_ENV"] ?? "") === "PRODUCTION" ? "PRODUCTION" : "DEVELOPMENT";
+}
+
+/**
+ * Renders a build environment for a consumer.
+ *
+ * @param environment - The public build environment.
+ * @param format - `json` (pretty JSON), `github-env` (`NAME=value` lines for `$GITHUB_ENV`), or
+ * `build-args` (`--build-arg NAME=value` lines).
+ * @returns The rendered text, ending with a newline.
+ */
+export function formatBuildEnvironment(environment: WebsiteBuildEnvironment, format: BuildEnvironmentFormat): string {
+  const entries = Object.entries(environment);
+  switch (format) {
+    case "json":
+      return `${JSON.stringify(environment, null, 2)}\n`;
+    case "github-env":
+      return entries.map(([name, value]) => `${name}=${value}\n`).join("");
+    case "build-args":
+      return entries.map(([name, value]) => `--build-arg ${name}=${value}\n`).join("");
+  }
+}
+
+/**
+ * Reads one public value from an exp document.
+ *
+ * @param config - The exp `config` object.
+ * @param key - The exp configuration key.
+ * @returns The value, or `undefined` when it is not a non-blank single-line string.
+ */
+function readPublicValue(config: Readonly<Record<string, unknown>>, key: string): string | undefined {
+  const value = config[key];
+  if (typeof value !== "string" || value.trim() === "") {
+    return undefined;
+  }
+  // A line break or other control character could inject another assignment into `$GITHUB_ENV`.
+  return [...value].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f) ? undefined : value;
+}
+
+/**
+ * Acquires an exp bearer token through `@azure/identity`, loaded lazily.
+ *
+ * @remarks
+ * In CI (GitHub Actions) `azure/login` sets up `AzureCliCredential`; elsewhere
+ * `DefaultAzureCredential` is used.
+ *
+ * @param isCI - Whether the command runs in CI.
+ * @returns The redacted token, failing with {@link ExpUnavailable} when none can be acquired.
+ */
+function acquireBearerToken(isCI: boolean): Effect.Effect<Redacted.Redacted<string>, ExpUnavailable> {
+  const unavailable = (error: unknown): ExpUnavailable =>
+    new ExpUnavailable({message: `Could not acquire an exp access token: ${error instanceof Error ? error.message : String(error)}`});
+  return Effect.gen(function* () {
+    const identity = yield* Effect.tryPromise({try: () => import("@azure/identity"), catch: unavailable});
+    const credential = isCI ? new identity.AzureCliCredential() : new identity.DefaultAzureCredential();
+    const token = yield* Effect.tryPromise({try: () => credential.getToken(EXP_TOKEN_SCOPE), catch: unavailable});
+    if (!token?.token) {
+      return yield* unavailable("the credential returned an empty token");
+    }
+    return Redacted.make(token.token);
+  });
+}
+
+/**
+ * Resolves the exp base URL from `EXP_PROXY_URL`.
+ *
+ * @param variables - The invocation environment variables.
+ * @returns The URL without a trailing slash, failing with {@link ExpUnavailable} when it is unset or invalid.
+ */
+function resolveExpBaseUrl(variables: Readonly<Record<string, string | undefined>>): Effect.Effect<string, ExpUnavailable> {
+  const configured = variables["EXP_PROXY_URL"]?.trim() ?? "";
+  if (configured === "" || !URL.canParse(configured)) {
+    return Effect.fail(
+      new ExpUnavailable({
+        message:
+          "EXP_PROXY_URL must be set to a valid exp URL (http://localhost:5002 for local development, https://exp.arolariu.ro for cloud).",
+      }),
+    );
+  }
+  return Effect.succeed(configured.replace(/\/+$/u, ""));
+}
+
+/**
+ * Fetches the public website build environment from exp.
+ *
+ * @param label - The App Configuration label to read.
+ * @returns The four public build variables. Fails with {@link ExpUnavailable} when exp cannot be
+ * reached, answers with a non-2xx status, or returns an unusable body, and with
+ * {@link ExpBuildConfigurationInvalid} naming every key whose value is missing, blank, or multi-line.
+ */
+export function fetchWebsiteBuildEnvironment(
+  label: ExpLabel,
+): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient> {
+  return Effect.gen(function* () {
+    const environment = yield* Environment;
+    const client = yield* HttpClient.HttpClient;
+    const baseUrl = yield* resolveExpBaseUrl(environment.variables);
+    const token = new URL(baseUrl).origin === AZURE_EXP_ORIGIN ? yield* acquireBearerToken(environment.isCI) : undefined;
+
+    const url = `${baseUrl}${BUILD_TIME_PATH}&label=${label}`;
+    const request = HttpClientRequest.get(url, {headers: {"X-Exp-Target": "website"}});
+    const unavailable = (error: {readonly message: string}): ExpUnavailable =>
+      new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`});
+    const {response, body} = yield* Effect.gen(function* () {
+      const sent = yield* client.execute(token === undefined ? request : HttpClientRequest.bearerToken(request, token));
+      return {response: sent, body: yield* readBoundedText(sent)};
+    }).pipe(
+      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+      Effect.timeout(EXP_REQUEST_TIMEOUT),
+      Effect.mapError(unavailable),
+    );
+
+    if (response.status < 200 || response.status >= 300) {
+      return yield* new ExpUnavailable({message: `exp returned ${response.status} for ${BUILD_TIME_PATH}`, status: response.status});
+    }
+
+    const payload = yield* Effect.try({
+      try: (): unknown => JSON.parse(body),
+      catch: (error) => new ExpUnavailable({message: error instanceof Error ? error.message : String(error), status: response.status}),
+    });
+    const config = typeof payload === "object" && payload !== null && "config" in payload ? payload.config : undefined;
+    if (typeof config !== "object" || config === null) {
+      return yield* new ExpUnavailable({message: "exp build-time response missing 'config' object", status: response.status});
+    }
+    const document = config as Readonly<Record<string, unknown>>;
+
+    const siteEnvironment = readPublicValue(document, "Site:Environment");
+    const siteName = readPublicValue(document, "Site:Name");
+    const siteUrl = readPublicValue(document, "Site:Url");
+    const publishableKey = readPublicValue(document, "Auth:Clerk:PublishableKey");
+    if (siteEnvironment === undefined || siteName === undefined || siteUrl === undefined || publishableKey === undefined) {
+      const keys = [
+        ["Site:Environment", siteEnvironment],
+        ["Site:Name", siteName],
+        ["Site:Url", siteUrl],
+        ["Auth:Clerk:PublishableKey", publishableKey],
+      ].flatMap(([key, value]) => (value === undefined && key !== undefined ? [key] : []));
+      return yield* new ExpBuildConfigurationInvalid({
+        message: `The exp build-time document has missing, empty, or multi-line values for: ${keys.join(", ")}.`,
+        keys,
+      });
+    }
+    return {
+      SITE_ENV: siteEnvironment,
+      SITE_NAME: siteName,
+      SITE_URL: siteUrl,
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: publishableKey,
+    };
+  });
+}

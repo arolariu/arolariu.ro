@@ -21,6 +21,7 @@ import {makeDevCommand} from "./commands/dev/cli.ts";
 import {makeDocsCommand} from "./commands/docs/cli.ts";
 import {makeDoctorCommand} from "./commands/doctor/cli.ts";
 import {makeE2eCommand} from "./commands/e2e/cli.ts";
+import {makeExpCommand} from "./commands/exp/cli.ts";
 import {JsonFlag, requestsJsonOutput, VerboseFlag} from "./commands/flags.ts";
 import {makeGenerateCommand} from "./commands/generate/cli.ts";
 import {makeQualityCommands} from "./commands/quality/cli.ts";
@@ -92,6 +93,7 @@ export const rootCommand: RootCommand = makeRootCommand([
   makeDevCommand(),
   makeContainersCommand(),
   makeE2eCommand(),
+  makeExpCommand(),
   ...makeQualityCommands(),
 ]);
 

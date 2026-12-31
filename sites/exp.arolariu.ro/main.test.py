@@ -103,12 +103,12 @@ class TestOperationalProbes:
         assert config_response.status_code == 200
         assert health_response.status_code == 200
         assert body["configResponsesServed"] == 2
-        assert body["configValuesServed"] == 10
+        assert body["configValuesServed"] == 9
         assert body["configResponsesByEndpoint"] == {"build-time": 1, "config": 1}
         assert body["configResponsesByTarget"] == {"website": 2}
         assert body["configResponsesByCaller"] == {"local:website": 2}
-        assert body["configValuesByTarget"] == {"website": 10}
-        assert body["configValuesByCaller"] == {"local:website": 10}
+        assert body["configValuesByTarget"] == {"website": 9}
+        assert body["configValuesByCaller"] == {"local:website": 9}
         assert body["configValuesByName"]["Endpoints:Service:Api"] == 2
         assert body["requestsServed"] == 3
 
