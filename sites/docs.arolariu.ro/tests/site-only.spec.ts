@@ -18,7 +18,7 @@ test("keyboard navigation uses the visible rows and ignores editable targets", a
   await page.keyboard.press("k");
   await expect(active).toHaveAttribute("href", "/monorepo/rfc/domain-driven-design-architecture/");
   for (let index = 0; index < 15; index++) await page.keyboard.press("j");
-  await expect(active).toHaveAttribute("href", "/monorepo/rfc/advanced-frontend-patterns/");
+  await expect(active).toHaveAttribute("href", "/monorepo/frontend/");
 
   await page.evaluate(() => {
     const input = document.createElement("input");
@@ -27,12 +27,12 @@ test("keyboard navigation uses the visible rows and ignores editable targets", a
   });
   await page.getByRole("textbox", {name: "Keyboard boundary"}).fill("j");
   await page.getByRole("textbox", {name: "Keyboard boundary"}).press("k");
-  await expect(active).toHaveAttribute("href", "/monorepo/rfc/advanced-frontend-patterns/");
+  await expect(active).toHaveAttribute("href", "/monorepo/frontend/");
   await page.getByRole("textbox", {name: "Keyboard boundary"}).blur();
   await page.keyboard.press("Escape");
   await expect(active).toHaveCount(0);
   await page.keyboard.press("ArrowDown");
   for (let index = 0; index < 15; index++) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/monorepo\/rfc\/advanced-frontend-patterns\/$/);
+  await expect(page).toHaveURL(/\/monorepo\/frontend\/$/);
 });

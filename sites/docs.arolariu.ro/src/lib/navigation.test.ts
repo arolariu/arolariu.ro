@@ -17,7 +17,7 @@ describe("documentation navigation", () => {
     expect(full.startHere).toHaveLength(4);
     expect(full.resources).toHaveLength(3);
     expect(full.allRows[0]).toEqual({label: "hit the api from code", href: "/internals/dotnet/arolariu.Backend.Core/"});
-    expect(full.allRows[12]).toEqual({label: "frontend patterns", href: "/monorepo/rfc/advanced-frontend-patterns/"});
+    expect(full.allRows[12]).toEqual({label: "frontend guides", href: "/monorepo/frontend/"});
   });
 
   it("retains seven authored-prose destinations without local reference links", async () => {
@@ -26,11 +26,11 @@ describe("documentation navigation", () => {
     expect(preview.allRows.map((row) => row.href)).toEqual([
       "/monorepo/rfc/domain-driven-design-architecture/",
       "/monorepo/rfc/",
-      "/monorepo/rfc/opentelemetry-backend-observability/",
+      "/monorepo/backend/opentelemetry-guide/",
       "/monorepo/",
       "/monorepo/rfc/",
-      "/monorepo/rfc/the-standard-implementation/",
-      "/monorepo/rfc/advanced-frontend-patterns/",
+      "/monorepo/backend/",
+      "/monorepo/frontend/",
     ]);
     expect(preview.iWantTo).toHaveLength(3);
     expect(preview.startHere).toHaveLength(1);

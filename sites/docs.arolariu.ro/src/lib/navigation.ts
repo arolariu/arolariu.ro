@@ -19,7 +19,7 @@ const iWantTo: readonly DocumentationRow[] = [
   {label: "understand the architecture", href: "/monorepo/rfc/domain-driven-design-architecture/"},
   {label: "use the component library", href: "/reference/typescript/components/"},
   {label: "add a new RFC", href: "/monorepo/rfc/"},
-  {label: "configure telemetry", href: "/monorepo/rfc/opentelemetry-backend-observability/"},
+  {label: "configure telemetry", href: "/monorepo/backend/opentelemetry-guide/"},
   {label: "debug the config proxy", href: "/internals/experimental/config/loader/"},
 ];
 
@@ -32,8 +32,8 @@ const startHere: readonly DocumentationRow[] = [
 
 const resources: readonly DocumentationRow[] = [
   {label: "rfcs", href: "/monorepo/rfc/"},
-  {label: "backend services", href: "/monorepo/rfc/the-standard-implementation/"},
-  {label: "frontend patterns", href: "/monorepo/rfc/advanced-frontend-patterns/"},
+  {label: "backend guides", href: "/monorepo/backend/"},
+  {label: "frontend guides", href: "/monorepo/frontend/"},
 ];
 
 function createNavigation(mode: DocsSiteMode): DocumentationNavigation {

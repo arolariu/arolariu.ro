@@ -102,7 +102,7 @@ function renderSection(title: string, entries: readonly Page[], limit = 12): str
 }
 
 /**
- * Bucket pages by section (docs / reference / RFCs) and
+ * Bucket pages by section (docs / reference / guides / RFCs) and
  * compose the final `llms.txt` body. The bucketing heuristic keys
  * off each page's `pathFromBuild` prefix.
  */
@@ -111,6 +111,8 @@ export function buildShortIndex(pages: readonly Page[]): string {
     landing: pages.filter((p) => p.pathFromBuild === "index.html"),
     intro: pages.filter((p) => p.pathFromBuild.startsWith("intro/")),
     rfc: pages.filter((p) => p.pathFromBuild.startsWith("monorepo/rfc/") && !p.pathFromBuild.startsWith("monorepo/rfc/TEMPLATE")),
+    backend: pages.filter((p) => p.pathFromBuild.startsWith("monorepo/backend/")),
+    frontend: pages.filter((p) => p.pathFromBuild.startsWith("monorepo/frontend/")),
     dotnet: pages.filter((p) => p.pathFromBuild.startsWith("internals/dotnet/") && p.pathFromBuild.split("/").length <= 3),
     ts: pages.filter((p) => p.pathFromBuild.startsWith("reference/typescript/") && p.pathFromBuild.split("/").length <= 4),
     python: pages.filter((p) => p.pathFromBuild.startsWith("internals/experimental/") && p.pathFromBuild.split("/").length <= 4),
@@ -123,6 +125,8 @@ export function buildShortIndex(pages: readonly Page[]): string {
     renderSection("Reference — .NET internals", groups.dotnet),
     renderSection("Reference — TypeScript", groups.ts),
     renderSection("Reference — Experimental (Python)", groups.python),
+    renderSection("Guides — Backend", groups.backend),
+    renderSection("Guides — Frontend", groups.frontend),
     renderSection("RFCs", groups.rfc, groups.rfc.length),
   ]
     .filter(Boolean)
