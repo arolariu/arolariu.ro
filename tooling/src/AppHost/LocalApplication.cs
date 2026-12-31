@@ -57,7 +57,8 @@ internal static class LocalApplication
     var local = new LocalResources(bootstrap, identity);
     var applications = new LocalApplicationResources(api.Resource, website.Resource, exp.Resource);
     builder.AddLocalDataReset(new(infrastructure, local, applications,
-      new(Constants.CosmosDataVolumeEn20261008, Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5)));
+      new(Constants.CosmosDataVolumeEn20261008, Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5,
+        Constants.AppConfigurationDataVolumeV1_2_0)));
     return new(infrastructure, exp, local, applications);
   }
 

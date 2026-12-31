@@ -29,7 +29,7 @@ internal static class LocalDataResetResourceExtensions
       context => ExecuteAsync(context, resources, coordinator),
       commandOptions: new CommandOptions
       {
-        Description = "Delete local custom Cosmos, storage, and SQL data, then restore Alice, Bob, Charlie, and Dmitryi.",
+        Description = "Delete local custom Cosmos, storage, SQL, and configuration data, then restore Alice, Bob, Charlie, and Dmitryi and the seeded configuration.",
         IconName = "ArrowReset",
         Visibility = ResourceCommandVisibility.UI,
       });
@@ -54,6 +54,7 @@ internal static class LocalDataResetResourceExtensions
     QueueServiceClient? queues = null;
     TableServiceClient? tables = null;
     Func<DbConnection>? createMasterConnection = null;
+    HttpClient? configuration = null;
     ResourceEvent[]? nativeInstances = null;
     ResourceEvent? Current(string name) =>
       notifications.TryGetCurrentState(name, out ResourceEvent? change) ? change : null;
@@ -77,6 +78,11 @@ internal static class LocalDataResetResourceExtensions
         using var master = new SqlConnection(masterSettings.ConnectionString);
         LocalDataResetSafety.ValidateResolvedClients(resources, cosmos, blobs, queues, tables, master);
         createMasterConnection = () => new SqlConnection(masterSettings.ConnectionString);
+        configuration = new HttpClient
+        {
+          BaseAddress = LocalDataResetSafety.ResolveConfigurationEndpoint(resources),
+          Timeout = TimeSpan.FromSeconds(30),
+        };
       }
 
       Task Phase(string name, Func<CancellationToken, Task> action, CancellationToken token, bool requireLiveInfrastructure = false)
@@ -111,16 +117,20 @@ internal static class LocalDataResetResourceExtensions
           tables ?? throw new InvalidOperationException(), ct), token, true),
         token => Phase("clear SQL", ct => SqlDataProvider.ClearAsync(
           createMasterConnection ?? throw new InvalidOperationException(), ct), token, true),
+        token => Phase("clear configuration", ct => LocalDataResetConfiguration.ClearAsync(
+          configuration ?? throw new InvalidOperationException(), ct), token, true),
         token => Phase("provision prerequisites", ProvisionAsync, token, true),
         token => Phase("initialize scenario", lifecycle.RunBootstrapAsync, token, true),
         token => Phase("resume applications", lifecycle.ResumeApplicationsAsync, token, true));
       return await coordinator.ExecuteAsync(async token =>
       {
         InteractionResult<bool> confirmation = await interaction.PromptConfirmationAsync("Reset local data?",
-          "Permanently delete ALL user databases in `cosmos` and `mssql`, and ALL blob containers, queues, "
-          + "tables, and contents in `storage`? Custom data cannot be recovered by this action.\n\n"
-          + "Stop external clients that write directly to these services. The API, website, and initializer "
-          + "will be stopped; Alice, Bob, Charlie, and Dmitryi will be restored before the API and website restart.\n\n"
+          "Permanently delete ALL user databases in `cosmos` and `mssql`, ALL blob containers, queues, "
+          + "tables, and contents in `storage`, and ALL local configuration values (including edits made in the exp admin UI) "
+          + "in `appconfig`? Custom data cannot be recovered by this action.\n\n"
+          + "Stop external clients that write directly to these services. exp, Identity, the API, the website, and the initializer "
+          + "will be stopped; Alice, Bob, Charlie, and Dmitryi and the configuration from `exp.arolariu.ro/config.local.json` "
+          + "will be restored before the API and website restart.\n\n"
           + "SQL system databases, server configuration/logins, Redis, selfhost, and the archived "
           + "`arolariu-cosmos-data` volume are NOT targets.",
           new MessageBoxInteractionOptions
@@ -134,7 +144,11 @@ internal static class LocalDataResetResourceExtensions
         return !confirmation.Canceled && confirmation.Data;
       }, operations, context.CancellationToken).ConfigureAwait(false);
     }
-    finally { cosmos?.Dispose(); }
+    finally
+    {
+      cosmos?.Dispose();
+      configuration?.Dispose();
+    }
   }
 
   private static async Task<string> ResolveConnectionAsync(

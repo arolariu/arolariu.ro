@@ -13,10 +13,12 @@ internal sealed class LocalDataResetLifecycle(
 {
   internal async Task StopWritersAsync(CancellationToken cancellationToken)
   {
+    // exp owns the configuration store and Identity reads its JWT settings from exp; both restart after the store is cleared and re-seeded.
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     timeout.CancelAfter(TimeSpan.FromSeconds(30));
     Task stopped = Task.WhenAll(new[] { resources.Applications.Website, resources.Applications.Api,
-      resources.Helpers.Bootstrap.Resource }.Select(resource => StopWriterAsync(resource, timeout.Token)));
+      resources.Helpers.Bootstrap.Resource, resources.Applications.Exp, resources.Helpers.Identity.Resource }
+      .Select(resource => StopWriterAsync(resource, timeout.Token)));
     try { await stopped.ConfigureAwait(false); }
     catch (Exception) when (stopped.Exception is not null)
     {

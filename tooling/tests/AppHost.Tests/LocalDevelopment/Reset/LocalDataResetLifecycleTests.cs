@@ -82,6 +82,7 @@ public sealed class LocalDataResetLifecycleTests
   [TestMethod]
   [DataRow("website")]
   [DataRow("api")]
+  [DataRow("exp")]
   public async Task StopWritersAsync_WriterStopFails_AttemptsEveryWriterAndAggregatesFailure(string failingWriter)
   {
     LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
@@ -106,10 +107,37 @@ public sealed class LocalDataResetLifecycleTests
     CollectionAssert.AreEquivalent(new[]
     {
       ("website", KnownResourceCommands.StopCommand), ("api", KnownResourceCommands.StopCommand),
-      ("local-bootstrap", KnownResourceCommands.StopCommand),
+      ("local-bootstrap", KnownResourceCommands.StopCommand), ("exp", KnownResourceCommands.StopCommand),
+      ("local-identities", KnownResourceCommands.StopCommand),
     }, runtime.Commands);
     Assert.IsInstanceOfType<AggregateException>(failure);
     Assert.HasCount(1, ((AggregateException)failure).InnerExceptions);
+  }
+
+  /// <summary>exp and its Identity client must be stopped before the store clears, so both reload the re-seeded values.</summary>
+  [TestMethod]
+  public async Task StopWritersAsync_RunningExpAndIdentity_AreRestartedByResume()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.OnCommand = (resource, command) =>
+    {
+      if (command == KnownResourceCommands.StartCommand)
+      {
+        runtime.Publish(resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+      }
+    };
+    LocalDataResetLifecycle lifecycle = runtime.CreateLifecycle();
+
+    await lifecycle.StopWritersAsync(CancellationToken.None);
+    runtime.Commands.Clear();
+    await lifecycle.ResumeApplicationsAsync(CancellationToken.None);
+
+    CollectionAssert.AreEqual(new[]
+    {
+      ("exp", KnownResourceCommands.StartCommand), ("local-identities", KnownResourceCommands.StartCommand),
+      ("api", KnownResourceCommands.StartCommand), ("website", KnownResourceCommands.StartCommand),
+    }, runtime.Commands);
   }
 
   /// <summary>Old health reports cannot report a newly started API ready or start the website early.</summary>

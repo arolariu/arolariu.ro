@@ -72,22 +72,41 @@ public sealed class LocalDataResetSafetyTests
   {
     LocalDataResetResources resources = CreateResources() with
     {
-      Volumes = new("not-the-captured-volume", Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5),
+      Volumes = new("not-the-captured-volume", Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5,
+        Constants.AppConfigurationDataVolumeV1_2_0),
     };
 
     Assert.ThrowsExactly<InvalidOperationException>(() =>
       LocalDataResetSafety.ValidateResourceOwnership(resources, isDevelopment: true, isRunMode: true));
   }
 
-  /// <summary>A substituted SQL or storage image cannot authorize reset against the captured data volumes.</summary>
+  /// <summary>The configuration store's data directory is only owned when mounted from the captured volume.</summary>
+  [TestMethod]
+  [DataRow("not-the-captured-volume")]
+  [DataRow("arolariu-selfhost-appconfig-data")]
+  public void ValidateResourceOwnership_UnexpectedConfigurationVolume_Refuses(string volume)
+  {
+    LocalDataResetResources resources = CreateResources();
+    resources = resources with { Volumes = resources.Volumes with { AppConfiguration = volume } };
+
+    Assert.ThrowsExactly<InvalidOperationException>(() =>
+      LocalDataResetSafety.ValidateResourceOwnership(resources, isDevelopment: true, isRunMode: true));
+  }
+
+  /// <summary>A substituted emulator image cannot authorize reset against the captured data volumes.</summary>
   [TestMethod]
   [DataRow("storage")]
   [DataRow("mssql")]
+  [DataRow("appconfig")]
   public void ValidateResourceOwnership_ReplacedPinnedImage_Refuses(string name)
   {
     LocalDataResetResources resources = CreateResources();
-    IResource resource = name == "storage" ? resources.Infrastructure.Storage.Resource
-      : resources.Infrastructure.SqlDatabase.Resource.Parent;
+    IResource resource = name switch
+    {
+      "storage" => resources.Infrastructure.Storage.Resource,
+      "appconfig" => resources.Infrastructure.Configuration.Resource,
+      _ => resources.Infrastructure.SqlDatabase.Resource.Parent,
+    };
     resource.Annotations.OfType<ContainerImageAnnotation>().Last().SHA256 = new string('a', 64);
 
     Assert.ThrowsExactly<InvalidOperationException>(() =>
@@ -99,6 +118,7 @@ public sealed class LocalDataResetSafetyTests
   [DataRow("storage", "Exited")]
   [DataRow("cosmos", "FailedToStart")]
   [DataRow("mssql", "Waiting")]
+  [DataRow("appconfig", "Exited")]
   public void ValidateLiveInfrastructure_UnavailableNativeInstance_Refuses(string name, string state)
   {
     LocalDataResetResources resources = CreateResources();
@@ -128,6 +148,21 @@ public sealed class LocalDataResetSafetyTests
 
     Assert.ThrowsExactly<InvalidOperationException>(() =>
       LocalDataResetSafety.ValidateLiveInfrastructure(resources, states.GetValueOrDefault, captured));
+  }
+
+  /// <summary>The reset reaches the configuration store only through the loopback port Aspire captured for it.</summary>
+  [TestMethod]
+  public void ResolveConfigurationEndpoint_AllocatedPort_UsesLoopbackAtCapturedPort()
+  {
+    LocalDataResetResources resources = CreateResources();
+    Assert.AreEqual(new Uri($"http://127.0.0.1:{Constants.AppConfigurationPort}/"),
+      LocalDataResetSafety.ResolveConfigurationEndpoint(resources));
+
+    IResource configuration = resources.Infrastructure.Configuration.Resource;
+    EndpointAnnotation endpoint = configuration.Annotations.OfType<EndpointAnnotation>().Single(item => item.Name == "emulator");
+    endpoint.AllocatedEndpoint = new AllocatedEndpoint(endpoint, "localhost", 18483);
+
+    Assert.AreEqual(new Uri("http://127.0.0.1:18483/"), LocalDataResetSafety.ResolveConfigurationEndpoint(resources));
   }
 
   /// <summary>A cloud target in any client, including the final one, invalidates the entire operation.</summary>
@@ -190,13 +225,14 @@ public sealed class LocalDataResetSafetyTests
         graph.Builder.Resources.Single(resource => resource.Name == "api"),
         graph.Builder.Resources.Single(resource => resource.Name == "website"),
         graph.Exp.Resource),
-      new(Constants.CosmosDataVolumeEn20261008, Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5));
+      new(Constants.CosmosDataVolumeEn20261008, Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5,
+        Constants.AppConfigurationDataVolumeV1_2_0));
   }
 
   private static Dictionary<string, ResourceEvent> LiveStates(LocalDataResetResources resources)
   {
     IResource[] targets = [resources.Infrastructure.Cosmos.Resource, resources.Infrastructure.Storage.Resource,
-      resources.Infrastructure.SqlDatabase.Resource.Parent];
+      resources.Infrastructure.SqlDatabase.Resource.Parent, resources.Infrastructure.Configuration.Resource];
     foreach (IResource target in targets)
     {
       foreach (EndpointAnnotation endpoint in target.Annotations.OfType<EndpointAnnotation>())

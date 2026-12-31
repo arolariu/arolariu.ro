@@ -1,5 +1,6 @@
 namespace AppHost.Tests.LocalDevelopment.Reset;
 
+using System.Net;
 using Aspire.Hosting.ApplicationModel;
 using Azure;
 using global::AppHost.LocalDevelopment.Reset;
@@ -24,7 +25,7 @@ public sealed class LocalDataResetCoordinatorTests
     Assert.IsFalse(coordinator.IsBusy);
   }
 
-  /// <summary>Complete target validation and writer quiescence precede every deletion.</summary>
+  /// <summary>Configuration is cleared with the other stores and before any application resumes and re-seeds it.</summary>
   [TestMethod]
   public async Task ExecuteAsync_Confirmed_UsesSafeOrder()
   {
@@ -39,7 +40,7 @@ public sealed class LocalDataResetCoordinatorTests
 
     Assert.IsTrue(result.Success);
     CollectionAssert.AreEqual(
-      new[] { "confirm", "validate", "stop", "cosmos", "storage", "sql", "provision", "new-seed", "resume" }, operations);
+      new[] { "confirm", "validate", "stop", "cosmos", "storage", "sql", "config", "provision", "new-seed", "resume" }, operations);
     Assert.IsFalse(coordinator.IsBusy);
   }
 
@@ -60,6 +61,7 @@ public sealed class LocalDataResetCoordinatorTests
   [DataRow("cosmos")]
   [DataRow("storage")]
   [DataRow("sql")]
+  [DataRow("config")]
   [DataRow("provision")]
   [DataRow("new-seed")]
   [DataRow("resume")]
@@ -204,6 +206,23 @@ public sealed class LocalDataResetCoordinatorTests
     Assert.IsFalse(result.Message.Contains("provider-secret", StringComparison.Ordinal));
   }
 
+  /// <summary>A rejected configuration request names the store and its HTTP status, never the response body.</summary>
+  [TestMethod]
+  public async Task ExecuteAsync_ConfigurationFailure_ReportsAppConfigurationAndStatus()
+  {
+    LocalDataResetOperations actions = CreateOperations([]) with
+    {
+      ClearConfiguration = _ => Task.FromException(new HttpRequestException("body=config-secret", null, HttpStatusCode.ServiceUnavailable)),
+    };
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator()
+      .ExecuteAsync(_ => Task.FromResult(true), actions, CancellationToken.None);
+
+    StringAssert.Contains(result.Message, "appconfig");
+    StringAssert.Contains(result.Message, "503");
+    Assert.IsFalse(result.Message.Contains("config-secret", StringComparison.Ordinal));
+  }
+
   /// <summary>A failed cleanup cannot erase the primary provider failure from diagnostics.</summary>
   [TestMethod]
   public async Task ExecuteAsync_CleanupFails_RetainsPrimaryAndCleanupDiagnostics()
@@ -237,7 +256,7 @@ public sealed class LocalDataResetCoordinatorTests
     }
     return new(token => Step("validate", token), token => Step("stop", token),
       token => Step("cosmos", token), token => Step("storage", token), token => Step("sql", token),
-      token => Step("provision", token), token => Step("new-seed", token), token => Step("resume", token));
+      token => Step("config", token), token => Step("provision", token), token => Step("new-seed", token), token => Step("resume", token));
   }
 
   private sealed class ControlledTimeProvider : TimeProvider

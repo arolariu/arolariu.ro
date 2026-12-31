@@ -38,7 +38,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     BootstrapConnectionGate? bootstrapGate = null, string? websiteHealthFile = null, bool waitForApplications = true)
   {
     Stopwatch elapsed = Stopwatch.StartNew();
-    RequireAvailablePorts(8081, 8082, 10000, 10001);
+    RequireAvailablePorts(8081, 8082, 8483, 10000, 10001);
     await RequireTrustedCertificateAsync(token);
     await RequireCachedImagesAsync(token);
     string hostDirectory = Path.GetFullPath(Path.Combine(
@@ -61,12 +61,11 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     });
     LocalInfrastructure infrastructure = builder.AddInfrastructure(password);
     builder.Resources.Remove(builder.Resources.Single(resource => resource.Name == "redis"));
-    // Nothing in this fixture reads the configuration store; keep it off the developer's volume and fixed port 8483.
-    builder.Resources.Remove(infrastructure.Configuration.Resource);
-    var volumes = new LocalDataResetVolumeNames($"{scope}-cosmos", $"{scope}-storage", $"{scope}-sql");
+    var volumes = new LocalDataResetVolumeNames($"{scope}-cosmos", $"{scope}-storage", $"{scope}-sql", $"{scope}-appconfig");
     ReplaceVolume(infrastructure.Cosmos.Resource, volumes.Cosmos);
     ReplaceVolume(infrastructure.Storage.Resource, volumes.Storage);
     ReplaceVolume(infrastructure.SqlDatabase.Resource.Parent, volumes.Sql);
+    ReplaceVolume(infrastructure.Configuration.Resource, volumes.AppConfiguration);
     string seedDirectory = Path.Combine(AppContext.BaseDirectory, "SeedData");
     var bootstrap = builder.AddProject<Projects.LocalDevelopment_Bootstrap>("local-bootstrap")
       .WithReference(infrastructure.CosmosDatabase)
@@ -108,7 +107,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     var resources = new LocalDataResetResources(infrastructure, new LocalResources(bootstrap, identity),
       new LocalApplicationResources(api.Resource, website.Resource, exp.Resource), volumes);
     LocalDataResetSafety.ValidateResourceOwnership(resources, isDevelopment: true, isRunMode: true);
-    foreach (string volume in new[] { volumes.Cosmos, volumes.Storage, volumes.Sql })
+    foreach (string volume in new[] { volumes.Cosmos, volumes.Storage, volumes.Sql, volumes.AppConfiguration })
     {
       Assert.IsTrue(volume.StartsWith($"{scope}-", StringComparison.Ordinal));
       Assert.IsFalse(volume.StartsWith("arolariu-selfhost-", StringComparison.Ordinal));
@@ -193,7 +192,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     };
     start.ArgumentList.Add("volume");
     start.ArgumentList.Add("rm");
-    foreach (string service in new[] { "cosmos", "storage", "sql" }) { start.ArgumentList.Add($"{scope}-{service}"); }
+    foreach (string service in new[] { "cosmos", "storage", "sql", "appconfig" }) { start.ArgumentList.Add($"{scope}-{service}"); }
     using Process process = Process.Start(start) ?? throw new InvalidOperationException("Cannot clean up fixture volumes.");
     Task<string> output = process.StandardOutput.ReadToEndAsync();
     Task<string> errors = process.StandardError.ReadToEndAsync();
@@ -274,6 +273,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     start.ArgumentList.Add($"mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:{Constants.CosmosEmulatorImageSha256}");
     start.ArgumentList.Add($"mcr.microsoft.com/azure-storage/azurite@sha256:{Constants.AzuriteEmulatorImageSha256}");
     start.ArgumentList.Add($"mcr.microsoft.com/mssql/server@sha256:{Constants.SqlServerImageSha256}");
+    start.ArgumentList.Add($"mcr.microsoft.com/azure-app-configuration/app-configuration-emulator@sha256:{Constants.AppConfigurationEmulatorImageSha256}");
     start.ArgumentList.Add("--format");
     start.ArgumentList.Add("{{.Id}}");
     using Process process = Process.Start(start) ?? throw new InvalidOperationException("Cannot check fixture image availability.");
@@ -283,7 +283,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     await Task.WhenAll(output, errors);
     if (process.ExitCode != 0)
     {
-      Assert.Inconclusive("Native integration requires the three reviewed cached images; this test does not pull missing dependencies.");
+      Assert.Inconclusive("Native integration requires the four reviewed cached images; this test does not pull missing dependencies.");
     }
   }
 }

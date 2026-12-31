@@ -2,6 +2,7 @@ namespace AppHost.LocalDevelopment.Reset;
 
 using System.Data.Common;
 using Aspire.Hosting.ApplicationModel;
+using AppHost.Infrastructure.Configuration;
 using Azure.Data.Tables;
 using Azure.Storage.Blobs;
 using Azure.Storage.Queues;
@@ -17,6 +18,7 @@ internal static class LocalDataResetSafety
       || resources.Infrastructure.Cosmos.Resource.Name != "cosmos"
       || resources.Infrastructure.Storage.Resource.Name != "storage"
       || resources.Infrastructure.SqlDatabase.Resource.Parent.Name != "mssql"
+      || resources.Infrastructure.Configuration.Resource.Name != AppConfigurationResources.ResourceName
       || resources.Helpers.Bootstrap.Resource.Name != "local-bootstrap"
       || resources.Helpers.Identity.Resource.Name != "local-identities"
       || resources.Applications.Exp.Name != "exp"
@@ -27,9 +29,11 @@ internal static class LocalDataResetSafety
     ValidateMount(resources.Infrastructure.Cosmos.Resource, resources.Volumes.Cosmos, "/data");
     ValidateMount(resources.Infrastructure.Storage.Resource, resources.Volumes.Storage, "/data");
     ValidateMount(resources.Infrastructure.SqlDatabase.Resource.Parent, resources.Volumes.Sql, "/var/opt/mssql");
+    ValidateMount(resources.Infrastructure.Configuration.Resource, resources.Volumes.AppConfiguration, "/app/.aace");
     if (!HasImageSha256(resources.Infrastructure.Cosmos.Resource, Constants.CosmosEmulatorImageSha256)
       || !HasImageSha256(resources.Infrastructure.Storage.Resource, Constants.AzuriteEmulatorImageSha256)
       || !HasImageSha256(resources.Infrastructure.SqlDatabase.Resource.Parent, Constants.SqlServerImageSha256)
+      || !HasImageSha256(resources.Infrastructure.Configuration.Resource, Constants.AppConfigurationEmulatorImageSha256)
       || !ReferenceEquals(resources.Infrastructure.Blobs.Resource.Parent, resources.Infrastructure.Storage.Resource)
       || !ReferenceEquals(resources.Infrastructure.Queues.Resource.Parent, resources.Infrastructure.Storage.Resource)
       || !ReferenceEquals(resources.Infrastructure.Tables.Resource.Parent, resources.Infrastructure.Storage.Resource))
@@ -64,11 +68,23 @@ internal static class LocalDataResetSafety
     RequirePort(sqlEndpoint, resources.Infrastructure.SqlDatabase.Resource.Parent, "tcp");
   }
 
+  /// <summary>Returns the loopback address of the captured configuration emulator endpoint.</summary>
+  internal static Uri ResolveConfigurationEndpoint(LocalDataResetResources resources)
+  {
+    ArgumentNullException.ThrowIfNull(resources);
+    EndpointAnnotation? endpoint = resources.Infrastructure.Configuration.Resource.Annotations
+      .OfType<EndpointAnnotation>().SingleOrDefault(item => item.Name == "emulator");
+    int? port = endpoint?.AllocatedEndpoint?.Port ?? endpoint?.Port;
+    return port is int value
+      ? new Uri($"http://127.0.0.1:{value}/")
+      : throw new InvalidOperationException("Local data reset has no captured configuration endpoint.");
+  }
+
   internal static ResourceEvent[] ValidateLiveInfrastructure(LocalDataResetResources resources,
     Func<string, ResourceEvent?> currentState, IReadOnlyList<ResourceEvent>? expected = null)
   {
     IResource[] targets = [resources.Infrastructure.Cosmos.Resource, resources.Infrastructure.Storage.Resource,
-      resources.Infrastructure.SqlDatabase.Resource.Parent];
+      resources.Infrastructure.SqlDatabase.Resource.Parent, resources.Infrastructure.Configuration.Resource];
     if (expected is not null && expected.Count != targets.Length)
     {
       throw new InvalidOperationException("Local data reset has no complete captured native execution.");
@@ -93,6 +109,7 @@ internal static class LocalDataResetSafety
     (IResource Resource, string Endpoint)[] endpoints =
     [
       (targets[0], "emulator"), (targets[1], "blob"), (targets[1], "queue"), (targets[1], "table"), (targets[2], "tcp"),
+      (targets[3], "emulator"),
     ];
     foreach ((IResource resource, string name) in endpoints)
     {

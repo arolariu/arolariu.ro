@@ -1,6 +1,8 @@
 namespace AppHost.LocalDevelopment.Reset;
 
+using System.Net;
 using Aspire.Hosting.ApplicationModel;
+using AppHost.Infrastructure.Configuration;
 using Azure;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Data.SqlClient;
@@ -12,6 +14,7 @@ internal sealed record LocalDataResetOperations(
   Func<CancellationToken, Task> ClearCosmos,
   Func<CancellationToken, Task> ClearStorage,
   Func<CancellationToken, Task> ClearSql,
+  Func<CancellationToken, Task> ClearConfiguration,
   Func<CancellationToken, Task> Provision,
   Func<CancellationToken, Task> Initialize,
   Func<CancellationToken, Task> Resume);
@@ -55,6 +58,8 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
       await operations.ClearStorage(operation.Token).ConfigureAwait(false);
       phase = "SQL clearing";
       await operations.ClearSql(operation.Token).ConfigureAwait(false);
+      phase = "configuration clearing";
+      await operations.ClearConfiguration(operation.Token).ConfigureAwait(false);
       phase = "prerequisite provisioning";
       await operations.Provision(operation.Token).ConfigureAwait(false);
       phase = "scenario initialization";
@@ -94,9 +99,10 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
     "Cosmos clearing" => "cosmos",
     "storage clearing" => "storage",
     "SQL clearing" => "mssql",
+    "configuration clearing" => AppConfigurationResources.ResourceName,
     "scenario initialization" => "local-bootstrap",
     "application resumption" => "exp/local-identities/api/website",
-    "writer shutdown" => "local-bootstrap/api/website",
+    "writer shutdown" => "exp/local-identities/local-bootstrap/api/website",
     _ => "local reset targets",
   };
 
@@ -104,6 +110,9 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
   {
     CosmosException cosmos => FormattableString.Invariant($"CosmosException (HTTP {cosmos.StatusCode:D}, substatus {cosmos.SubStatusCode})"),
     RequestFailedException azure => FormattableString.Invariant($"RequestFailedException (HTTP {azure.Status}, code {SafeErrorCode(azure.ErrorCode)})"),
+    HttpRequestException http => http.StatusCode is HttpStatusCode status
+      ? FormattableString.Invariant($"HttpRequestException (HTTP {status:D})")
+      : "HttpRequestException (no HTTP response)",
     SqlException sql => FormattableString.Invariant($"SqlException (number {sql.Number}, state {sql.State}, class {sql.Class})"),
     OperationCanceledException => "OperationCanceledException (cancellation or operation deadline)",
     AggregateException aggregate => string.Join(" | ", aggregate.Flatten().InnerExceptions.Take(3).Select(DescribeFailure)),

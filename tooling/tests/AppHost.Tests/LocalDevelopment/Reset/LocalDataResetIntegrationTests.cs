@@ -16,6 +16,7 @@ using Azure.Data.Tables;
 using Azure.Storage.Blobs;
 using Azure.Storage.Queues;
 using global::AppHost.Tests.LocalDevelopment.Reset.Fixtures;
+using global::AppHost.LocalDevelopment.Reset;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -306,6 +307,9 @@ public sealed class LocalDataResetIntegrationTests
     var tables = new TableServiceClient(await fixture.ConnectionAsync(fixture.Resources.Infrastructure.Tables.Resource, token));
     await tables.CreateTableAsync("CustomRows", token);
     await tables.GetTableClient("CustomRows").AddEntityAsync(new TableEntity("partition", "row") { ["Value"] = "preserve" }, token);
+    using HttpClient configuration = ConfigurationClient(fixture);
+    using HttpResponseMessage stored = await configuration.PutAsJsonAsync(ConfigurationMarkerPath, new { value = "preserve" }, token);
+    stored.EnsureSuccessStatusCode();
     await using DbConnection sql = await fixture.SqlAsync(token);
     await using DbCommand command = sql.CreateCommand();
     command.CommandText = "CREATE TABLE dbo.PersistedMarker ([Value] nvarchar(32)); INSERT INTO dbo.PersistedMarker VALUES (N'preserve');";
@@ -333,11 +337,19 @@ public sealed class LocalDataResetIntegrationTests
     var tables = new TableServiceClient(await fixture.ConnectionAsync(fixture.Resources.Infrastructure.Tables.Resource, token));
     Assert.AreEqual("preserve", (await tables.GetTableClient("CustomRows").GetEntityAsync<TableEntity>("partition", "row",
       cancellationToken: token)).Value.GetString("Value"));
+    using HttpClient configuration = ConfigurationClient(fixture);
+    using HttpResponseMessage marker = await configuration.GetAsync(ConfigurationMarkerPath, token);
+    Assert.AreEqual(HttpStatusCode.OK, marker.StatusCode);
     await using DbConnection sql = await fixture.SqlAsync(token);
     await using DbCommand command = sql.CreateCommand();
     command.CommandText = "SELECT [Value] FROM dbo.PersistedMarker;";
     Assert.AreEqual("preserve", await command.ExecuteScalarAsync(token));
   }
+
+  private const string ConfigurationMarkerPath = "/kv/Custom%3AMarker?label=DEVELOPMENT&api-version=2023-11-01";
+
+  private static HttpClient ConfigurationClient(NativeResetFixture fixture) =>
+    new() { BaseAddress = LocalDataResetSafety.ResolveConfigurationEndpoint(fixture.Resources) };
 
   private static async Task AssertResetDataAsync(NativeResetFixture fixture, CancellationToken token)
   {
@@ -394,6 +406,9 @@ public sealed class LocalDataResetIntegrationTests
     {
       Assert.AreNotEqual("CustomRows", table.Name);
     }
+    using HttpClient configuration = ConfigurationClient(fixture);
+    using HttpResponseMessage marker = await configuration.GetAsync(ConfigurationMarkerPath, token);
+    Assert.AreEqual(HttpStatusCode.NotFound, marker.StatusCode);
     await using DbConnection sql = await fixture.SqlAsync(token);
     await using DbCommand command = sql.CreateCommand();
     command.CommandText = "SELECT OBJECT_ID(N'dbo.PersistedMarker');";

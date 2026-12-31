@@ -1,0 +1,113 @@
+namespace AppHost.Tests.LocalDevelopment.Reset;
+
+using System.Net;
+using System.Text;
+using global::AppHost.LocalDevelopment.Reset;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+/// <summary>Verifies the reset clears only the local configuration label through the emulator's REST API.</summary>
+[TestClass]
+public sealed class LocalDataResetConfigurationTests
+{
+  private const string Json = "application/json";
+
+  /// <summary>Every key under the development label is deleted, including keys that need escaping.</summary>
+  [TestMethod]
+  public async Task ClearAsync_StoredKeys_DeletesEachKeyUnderTheDevelopmentLabel()
+  {
+    var handler = new RecordingHandler(request => request.Method == HttpMethod.Get
+      ? Respond(HttpStatusCode.OK, """{"items":[{"key":"Site:Name"},{"key":"Endpoints:Database:SQL"}]}""")
+      : Respond(HttpStatusCode.OK, "{}"));
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None);
+
+    CollectionAssert.AreEqual(new[]
+    {
+      "DELETE /kv/Site%3AName?label=DEVELOPMENT&api-version=2023-11-01",
+      "DELETE /kv/Endpoints%3ADatabase%3ASQL?label=DEVELOPMENT&api-version=2023-11-01",
+    }, handler.Requests.Where(request => request.StartsWith("DELETE", StringComparison.Ordinal)).ToArray());
+    Assert.IsTrue(handler.Requests.All(request => request.Contains("label=DEVELOPMENT", StringComparison.Ordinal)));
+  }
+
+  /// <summary>A listing that spans several pages cannot leave later pages behind.</summary>
+  [TestMethod]
+  public async Task ClearAsync_PagedListing_DeletesEveryPage()
+  {
+    var handler = new RecordingHandler(request =>
+    {
+      if (request.Method != HttpMethod.Get) { return Respond(HttpStatusCode.OK, "{}"); }
+      return request.RequestUri!.Query.Contains("after=page2", StringComparison.Ordinal)
+        ? Respond(HttpStatusCode.OK, """{"items":[{"key":"B"}]}""")
+        : Respond(HttpStatusCode.OK, """{"items":[{"key":"A"}],"@nextLink":"/kv?label=DEVELOPMENT&after=page2&api-version=2023-11-01"}""");
+    });
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None);
+
+    CollectionAssert.AreEquivalent(new[] { "A", "B" }, handler.DeletedKeys.ToArray());
+  }
+
+  /// <summary>An empty store is already clear and must not issue deletions.</summary>
+  [TestMethod]
+  public async Task ClearAsync_EmptyStore_DeletesNothing()
+  {
+    var handler = new RecordingHandler(_ => Respond(HttpStatusCode.OK, """{"items":[]}"""));
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None);
+
+    Assert.HasCount(0, handler.DeletedKeys);
+  }
+
+  /// <summary>A key removed concurrently is already gone, so the clear still succeeds.</summary>
+  [TestMethod]
+  public async Task ClearAsync_KeyAlreadyDeleted_Succeeds()
+  {
+    var handler = new RecordingHandler(request => request.Method == HttpMethod.Get
+      ? Respond(HttpStatusCode.OK, """{"items":[{"key":"A"}]}""")
+      : Respond(HttpStatusCode.NotFound, "{}"));
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None);
+
+    CollectionAssert.AreEqual(new[] { "A" }, handler.DeletedKeys.ToArray());
+  }
+
+  /// <summary>A refused deletion is a failed reset rather than silently surviving configuration.</summary>
+  [TestMethod]
+  [DataRow("GET")]
+  [DataRow("DELETE")]
+  public async Task ClearAsync_StoreRejectsRequest_Throws(string failingMethod)
+  {
+    var handler = new RecordingHandler(request => request.Method.Method == failingMethod
+      ? Respond(HttpStatusCode.ServiceUnavailable, "{}")
+      : Respond(HttpStatusCode.OK, """{"items":[{"key":"A"}]}"""));
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    HttpRequestException failure = await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
+      LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None));
+
+    Assert.AreEqual(HttpStatusCode.ServiceUnavailable, failure.StatusCode);
+  }
+
+  private static HttpResponseMessage Respond(HttpStatusCode status, string body) =>
+    new(status) { Content = new StringContent(body, Encoding.UTF8, Json) };
+
+  private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+  {
+    internal List<string> Requests { get; } = [];
+
+    internal List<string> DeletedKeys { get; } = [];
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+      Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
+      if (request.Method == HttpMethod.Delete)
+      {
+        DeletedKeys.Add(Uri.UnescapeDataString(request.RequestUri.AbsolutePath["/kv/".Length..]));
+      }
+      return Task.FromResult(respond(request));
+    }
+  }
+}
