@@ -10,4 +10,6 @@ Open only for reduced-motion, animation meaning, theme, contrast, or forced-colo
 - JavaScript-driven `motion/react` animation needs its own reduced-motion branch (for example `useReducedMotion` or conditional animation
   props); SCSS/media-query handling does not disable JavaScript animation. Inspect `sites/arolariu.ro/src/app/about/_components/Hero.tsx`;
   its missing JS reduced-motion gate is live drift, not a pattern to copy.
+- The website's `focus-ring` mixin emits `&:focus-visible`, so include it on the focusable element itself. Inside a container's
+  `:focus-within` rule it matches only when the container has focus. Shared primitives already style their own focus.
 - Verify focus indicators and contrast in both themes and high-contrast/forced-colors settings when the changed control is visually custom.

@@ -40,8 +40,8 @@ symmetry.
 5. Enforce the action's complete access policy independently. Authenticate and authorize principal-required branches; explicitly validate
    any established anonymous/public branch; verify resource access before reading sensitive data or mutating it; preserve non-disclosing
    failures.
-6. Reuse the current transport wrapper and validate response JSON from `unknown` before returning it. Preserve the caller's typed
-   discriminated result/error contract.
+6. Reuse `fetchWithTimeout`, map an error status with `createHttpErrorResult`, and validate response JSON from `unknown` before returning
+   it. Preserve the caller's typed discriminated result/error contract.
 7. Preserve the RFC 1001 span boundary and events. Record operational context, never tokens, message bodies, secrets, or sensitive payloads.
 8. Bound downstream work with the established timeout/abort mechanism. Define what can be canceled and what remains committed if the caller
    disconnects.
@@ -52,10 +52,11 @@ symmetry.
 
 ## Resource Triggers
 
-| Trigger                                                                                                                                                                           | Resource                                                       |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Before deciding RPC/private helper, trust boundaries, identity, resource authorization, result mapping, timeout, or idempotency, and before selecting security and behavior tests | [RPC boundary decisions](references/rpc-boundary-decisions.md) |
-| Need current invoice, email, or private helper evidence                                                                                                                           | [Live action examples](examples/live-actions.md)               |
+| Trigger                                                                                                                         | Resource                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Before deciding RPC/private helper, trust boundaries, identity, resource authorization, result mapping, timeout, or idempotency | [RPC boundary decisions](references/rpc-boundary-decisions.md)                         |
+| Need current invoice, email, or private helper evidence                                                                         | [Live action examples](examples/live-actions.md)                                       |
+| Before selecting security and behavior tests                                                                                    | [Server Action security test matrix](checklists/server-action-security-test-matrix.md) |
 
 ## Verification
 
@@ -73,5 +74,5 @@ symmetry.
 
 ## Completion Contract
 
-Report why the export is browser-callable, its validation/identity/ authorization and resource policy, transport/result/telemetry/timeout/
-idempotency behavior, exact tests run, and only material residual risk or incomplete validation.
+Report why the export is browser-callable, its validation/identity/authorization and resource policy,
+transport/result/telemetry/timeout/idempotency behavior, exact tests run, and only material residual risk or incomplete validation.

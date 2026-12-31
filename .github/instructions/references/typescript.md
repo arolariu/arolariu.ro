@@ -77,7 +77,8 @@ export class TransportValidationError extends Error {
 ```
 
 `sites/arolariu.ro/src/lib/utils.server.ts` maps a caught `TransportValidationError` to a `"SERVER_ERROR"` `ServerActionResult` rather than
-a generic network failure — see [RFC 1007](../../../docs/rfc/1007-advanced-frontend-patterns.md) for the full mapping.
+a generic network failure — see the frontend catalog's transport-error section and
+[RFC 1007 §2](../../../docs/rfc/1007-advanced-frontend-patterns.md#2-server-result-pattern) for the full mapping.
 
 ## Identifier normalization
 
@@ -98,8 +99,14 @@ the established pattern for converting an `asserts` function into a type predica
 
 ## Discriminated unions
 
-`ServerActionResult<T>` is the repository's established discriminated union for recoverable transport actions
-([RFC 1007](../../../docs/rfc/1007-advanced-frontend-patterns.md) shows the type).
+`ServerActionResult<T>` is the repository's established discriminated union for recoverable transport actions that use the shared result
+contract (see `sites/arolariu.ro/src/lib/utils.server.ts`):
+
+```ts
+type ServerActionFailure = Readonly<{success: false; data?: never; error: {code: ServerActionErrorCode; message: string; status?: number}}>;
+
+export type ServerActionResult<T> = Promise<Readonly<{success: true; data: T; error?: never}> | ServerActionFailure>;
+```
 
 The `error?: never` / `data?: never` pair excludes incompatible payloads on the opposite branch. It does not prohibit reading the optional
 property: after narrowing to success, `result.error` has type `undefined`. Without that optional property, reading it on the narrowed
@@ -113,8 +120,9 @@ that narrowing depends on the active dialog being the only one mounted — read 
 
 ## Generics for reusable stores and entities
 
-`sites/arolariu.ro/src/stores/createEntityStore.ts` ([RFC 1005](../../../docs/rfc/1005-state-management-zustand.md#entity-store-factory))
-generalizes the invoice/merchant entity store shape:
+`sites/arolariu.ro/src/stores/createEntityStore.ts`
+([RFC 1007 §1](../../../docs/rfc/1007-advanced-frontend-patterns.md#1-entity-store-factory)) generalizes the invoice/merchant entity store
+shape:
 
 ```ts
 export interface BaseEntity {
@@ -207,3 +215,25 @@ preset key to `string` and lose the literal `"default" | "midnight" | ...` union
 - Use `import type` for type-only imports as a repository convention and to keep runtime import intent explicit. The current root config
   does not enable `verbatimModuleSyntax`, and the CV and status sites also extend the generated `.svelte-kit/tsconfig.json`, so do not
   diagnose a build failure on that flag without checking the nearest merged live `tsconfig`.
+
+## Anti-pattern corrections summary
+
+| Anti-pattern                                                  | Why it fails here                                                                                      | Correction                                                                 |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `data as Invoice` on a fetch response                         | Skips the transport boundary; a drifted backend field throws deep in the UI instead of at the boundary | Route through `types/invoices/transport.ts` parsers                        |
+| A second UUID regex next to a new guard                       | Duplicates `validateStringIsGuidType`; drifts when one copy is fixed                                   | Import and wrap the existing assertion                                     |
+| Annotating a preset/config object with its interface directly | Widens literal keys, loses union inference                                                             | `as const satisfies Interface`                                             |
+| A new domain guard added to `types/guards.ts`                 | Mixes domain-specific and domain-agnostic validation in one module                                     | Place the guard beside its type (for example `types/invoices/Allergen.ts`) |
+| Adding a component export without updating `src/index.ts`     | Component compiles but is unreachable from `@arolariu/components`                                      | Update the barrel in the same change                                       |
+
+## Live source pointers
+
+- `sites/arolariu.ro/src/types/guards.ts` — domain-agnostic guards
+- `sites/arolariu.ro/src/types/invoices/transport.ts` — transport validation boundary
+- `sites/arolariu.ro/src/lib/utils.generic.ts` — identifier/format helpers
+- `sites/arolariu.ro/src/lib/utils.server.ts` — `ServerActionResult`, error mapping
+- `sites/arolariu.ro/src/stores/createEntityStore.ts` — generic entity store factory
+- `sites/arolariu.ro/src/types/DDD/Entities/BaseEntity.ts` — DDD generic entity
+- `sites/arolariu.ro/src/metadata.ts`, `sites/arolariu.ro/src/lib/theme-presets.ts` — `satisfies` usage
+- `packages/components/src/index.ts` — barrel export contract
+- `sites/arolariu.ro/tsconfig.json`, root `tsconfig.json` — active strict flags

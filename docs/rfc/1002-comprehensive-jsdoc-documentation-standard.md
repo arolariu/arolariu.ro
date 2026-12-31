@@ -1,202 +1,3 @@
-# RFC 1002: JSDoc and TSDoc standard
-
-- **Status**: Implemented
-- **Date**: 2025-01-26
-- **Last Updated**: 2026-12-30
-- **Authors**: Alexandru Olariu
-- **Related Components**: `sites/arolariu.ro/src/`, `packages/components/src/`, `packages/components/scripts/check-jsdoc-contracts.ts`,
-  `typedoc.website.json`, `typedoc.components.json`
-- **Related RFCs**: [RFC 1001](./1001-opentelemetry-observability-system.md), [RFC 1006](./1006-component-library-architecture.md),
-  [RFC 2004](./2004-comprehensive-xml-documentation-standard.md)
-
-## Summary
-
-Exported TypeScript code carries JSDoc that says what its types cannot: purpose, constraints, side effects, and failures. TypeDoc turns the
-comments into the TypeScript reference on the documentation site. A test checks the public API of `@arolariu/components`. The website relies
-on code review.
-
-Paths that start with `src/` are relative to `sites/arolariu.ro/`.
-
-## Context
-
-A TypeScript signature shows the shape of an API, not its intent. It does not say why a component runs in the browser, what a hook changes
-outside itself, or which errors a caller must handle.
-
-Separate documents that hold this information go out of date, because they do not change with the code.
-
-## Decision
-
-### Document the contract
-
-Document every exported function, component, hook, Server Action, and type. Describe what a caller can rely on, not how the code works.
-
-Document a private helper only when its logic is not obvious. Leave out generated code, simple accessors, and test helpers that are not
-shared.
-
-### TypeScript owns the types
-
-Do not repeat a type in a comment. TypeScript reads JSDoc types only in JavaScript files.
-
-### The comment changes with the code
-
-A change in behavior updates the comment in the same pull request.
-
-### TypeDoc publishes the comments
-
-TypeDoc reads the source and writes the reference. Git ignores the output, so do not edit it. The website's pages are not published;
-[Publish and check](#publish-and-check) lists what TypeDoc reads.
-
-### The component library has a stricter contract
-
-`@arolariu/components` documents every public prop, and a test enforces most of the rules.
-[Document the component library](#document-the-component-library) lists them.
-
-## Consequences
-
-- No lint rule checks JSDoc, and no automated check covers the website. Reviewers have to notice a missing or wrong comment.
-- Comments in `src/app/` help people who read the source, but they are not published.
-- TypeDoc does not define `@fileoverview`. It logs a warning for each one and keeps the text.
-
-## Alternatives considered
-
-- **Lint rules from `eslint-plugin-jsdoc`.** An earlier version of this RFC described a rule set. The plugin is not installed, so those
-  rules are not part of the standard.
-
-## Working with it
-
-### Choose the tags
-
-| Element             | Always                              | When it helps the caller                  |
-| ------------------- | ----------------------------------- | ----------------------------------------- |
-| Function or utility | Summary, `@param`, `@returns`       | `@remarks`, `@example`, `@throws`, `@see` |
-| React component     | Summary, `@param props`, `@returns` | `@remarks`, `@example`                    |
-| Hook                | Summary, `@param`, `@returns`       | `@remarks`, `@example`                    |
-| Server Action       | Summary, `@param`, `@returns`       | `@remarks`, `@throws`, `@example`         |
-| Type or interface   | Summary, a comment on each field    | `@remarks`, `@example`                    |
-| Module              | `@fileoverview`, `@module`          | `@remarks`, `@see`                        |
-
-- Describe a generic parameter with `@template` or `@typeParam`. TypeDoc accepts both, and the source uses both.
-- Name the replacement in `@deprecated`.
-- Link a symbol or a URL with `{@link}`. Cite an RFC as plain text: `@see RFC 1003 - Internationalization System documentation`.
-
-### Write the summary
-
-Write one sentence of at most 80 characters, because editors show it in a tooltip. Start a function summary with a verb, such as "Formats"
-or "Fetches". Start a type summary with "Represents" or "Defines".
-
-### Explain the reason
-
-Use `@remarks` for what the signature cannot show: the reason for a design, a limit, or an effect on other code. This comment is from
-`src/lib/telemetry/healthPolicy.ts`:
-
-```typescript
-/**
- * Determines whether telemetry should be suppressed for a path.
- * @param path The request path, with or without a query string.
- * @returns True when telemetry must be suppressed.
- * @remarks
- * Fails safe toward suppression: an unset or malformed env var leaves suppression
- * enabled, so cost control holds even when the environment is misconfigured. Only the
- * literal `false` re-enables health telemetry.
- */
-export function shouldSuppressTelemetry(path: string | undefined): boolean;
-```
-
-### Describe inputs and outcomes
-
-- `@param` gives the purpose, the valid values, and the default.
-- `@returns` says when the result is `null`, `undefined`, or empty.
-- `@throws` gives the condition.
-- `@example` shows a call that compiles against the current signature. Add one when the signature does not make the use obvious.
-
-This comment is from `src/lib/actions/storage/fetchConfig.ts`:
-
-```typescript
-/**
- * Fetches a single configuration value from the exp config proxy.
- *
- * @param key - Config key to read (must be declared in the website exp registry).
- * @returns The string value for `key`, or an empty string if the key is
- *   optional and absent.
- * @throws When `key` is required and the proxy cannot resolve it.
- */
-export default async function fetchConfigurationValue(key: string): Promise<string>;
-```
-
-### State where the code runs
-
-- **Component:** say whether it is a Server Component or a Client Component. For a Client Component, say what it needs from the browser.
-  Name the providers it depends on, and give the reason for memoization or a dynamic import.
-- **Hook:** name its side effects and what makes it run again.
-- **Server Action:** describe it as an RPC that the browser can call and that runs on the server. Treat its input as untrusted. Say how it
-  derives the caller's identity, what enforces access, what it changes, and which error results it returns.
-
-### Start a module with a header
-
-```typescript
-/**
- * @fileoverview Generic utilities and environment-derived constants.
- * @module sites/arolariu.ro/src/lib/utils.generic
- */
-```
-
-TypeDoc publishes a header only when it contains `@module`. The value becomes the module's name in the reference.
-
-### Document the component library
-
-[RFC 1006](./1006-component-library-architecture.md) owns the library's exports and migration notes. These rules cover its comments:
-
-- Give every public prop that a component declares its own description. This includes an inherited prop that the component declares again.
-- Give an optional prop with a default a `@default` tag that matches the code. A required prop has no `@default`.
-- When a wrapper changes an inherited default, declare the prop again with its own description and `@default`.
-- A prop that passes through unchanged can rely on the primitive's documentation.
-- Name the primitive that owns the state. Do not describe a polymorphic ref as a fixed element, a nullable value as string-only, or a
-  callback that receives state as stateless.
-- In package documents, name the command that verifies a claim and what it covers. Do not record run logs, counts, or review identifiers.
-
-`packages/components/src/jsdoc-contracts.test.ts` fails when:
-
-- an export has no summary;
-- a component has no `@example`, unless the package re-exports it from a dependency;
-- a hook or utility has a named parameter without `@param`, or returns a value without `@returns`;
-- a prop or type member that the package declares has no description;
-- a `@default` value differs from the default in the code;
-- a `{@link}` does not resolve.
-
-The test does not notice a missing `@default`.
-
-### Publish and check
-
-| Configuration             | Reads                     | Leaves out                                                                                                                      | Writes to     |
-| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `typedoc.website.json`    | `sites/arolariu.ro/src`   | Declarations, tests, stories, generated code, `src/app/`, and the components named in `sites/arolariu.ro/tsconfig.typedoc.json` | `website/`    |
-| `typedoc.components.json` | `packages/components/src` | Declarations, tests, stories, and build output                                                                                  | `components/` |
-
-The output folders are in `sites/docs.arolariu.ro/_generated/ts-reference/`. `npm run docs:assemble` runs both configurations before the
-documentation site is built. The site shows the result under `/reference/typescript`. A `{@link}` resolves only to a symbol in this
-reference.
-
-```bash
-npm run docs:typedoc
-npm run test:unit --workspace @arolariu/components
-```
-
-The first command writes both references. The second runs the contract test with the library's other tests.
-
-## References
-
-- Source:
-  [`check-jsdoc-contracts.ts`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/scripts/check-jsdoc-contracts.ts),
-  [`typedoc.website.json`](https://github.com/arolariu/arolariu.ro/blob/main/typedoc.website.json),
-  [`typedoc.components.json`](https://github.com/arolariu/arolariu.ro/blob/main/typedoc.components.json)
-- [RFC 1006: component library](./1006-component-library-architecture.md)
-- [RFC 2004: XML documentation for C#](./2004-comprehensive-xml-documentation-standard.md)
-- [TSDoc](https://tsdoc.org/)
-- [JSDoc](https://jsdoc.app/)
-- [TypeDoc](https://typedoc.org/)
-
-<!-- OLD TEXT STARTS HERE. Delete from this line to the end of the file. -->
-
 # RFC 1002: Comprehensive JSDoc/TSDoc Documentation Standard
 
 - **Status**: Implemented
@@ -239,7 +40,7 @@ standalone prop/state names accompany supported namespaces through explicit pack
 Version-scoped MIGRATION/README/EXAMPLES/CHANGELOG entries must distinguish canonical APIs from removed ones, with exact before/after
 imports and composition. Preserve historical guides rather than overwriting old-version instructions. Document breaking defaults, native
 tags, error/count limits, value/nullability, callback/render ownership, retained extensions and intentional no-ops. Private underscore
-helpers must not appear as advertised package APIs.
+helpers must not appear as advertised package APIs. The docs site publishes their reference pages only because public pages link to them.
 
 Source tests/types, built/packed declarations/modules/CSS, React-floor source evidence, React-floor packed evidence and physical-browser
 limits are different claims; attribute each to its own evidence. Shipped documentation and RFCs state the verification commands and what
@@ -336,6 +137,7 @@ Our JSDoc/TSDoc standard addresses these challenges by:
 | **Detailed Explanation** | Developers       | Multi-paragraph context, usage, design decisions     | `@remarks`, `@description` |
 | **Parameter Context**    | API Consumers    | Parameter types, constraints, valid ranges, defaults | `@param`                   |
 | **Return Value**         | API Consumers    | What gets returned, when undefined, edge cases       | `@returns`                 |
+| **Failures**             | API Consumers    | Which errors are thrown, and when                    | `@throws`                  |
 | **Examples**             | Learners         | Real code samples showing typical usage              | `@example`                 |
 | **Cross-References**     | Architects       | Links to related types, components, patterns, RFCs   | `@see`, `@link`            |
 | **Type Context**         | TypeScript Users | Generic type parameters, constraints, variance       | `@template`                |
@@ -585,6 +387,7 @@ export function formatCurrency(possibleAmount: number, options: FormatCurrencyOp
 - `@see {@link TypeName}` - Link to local type/function/class
 - `@see {@link https://example.com}` - Link to external URL
 - Inline: `{@link TypeName}` - Link within prose
+- `@see RFC 1003 - Internationalization System` - Cite an RFC as plain text
 
 **Examples**:
 
@@ -1141,6 +944,8 @@ export function FontContextProvider({children}: Readonly<{children: React.ReactN
  *
  * **Why Memoize?**
  * - Header takes no props, so a parent re-render never changes its input
+ * - A skipped render also skips the navigation and the buttons inside it
+ * - Its hooks still re-render it when the viewport size or the messages change
  *
  * **When Not to Memoize?**
  * - If header needs to react to every route change (dynamic breadcrumbs)
@@ -1199,7 +1004,7 @@ function greet(name, age) {
 }
 ```
 
-But in TypeScript files, **use TypeScript types directly**:
+But in TypeScript files, **use TypeScript types directly** and do not repeat them in the comment:
 
 ```typescript
 /**
@@ -1471,14 +1276,16 @@ export function FontContextProvider({children}: Readonly<{children: React.ReactN
 **How it Works**:
 
 - JSDoc comments appear in IntelliSense tooltips when hovering over types/functions
-- `@param` descriptions show in signature help
+- First line (summary) shows first in quick info, followed by the tags
+- `@param`, `@returns` show in signature help
+- `@example` code blocks render as code in the same tooltip
 - TypeScript checks JSDoc type annotations only in JavaScript files (`checkJs` is on in the root `tsconfig.json`)
 
 **Best Practices**:
 
 - Keep summary concise (80 chars) for tooltip readability
-- Use `@remarks` for extended information
-- Provide `@example` for complex APIs
+- Use `@remarks` for extended information (shows below the summary)
+- Provide `@example` for complex APIs (shows as a code block)
 
 ### 2. TypeDoc Documentation Generation
 
@@ -1486,7 +1293,7 @@ export function FontContextProvider({children}: Readonly<{children: React.ReactN
 
 - TypeDoc parses TypeScript files and extracts JSDoc comments
 - Generates a Markdown API reference (via `typedoc-plugin-markdown`) into the git-ignored `sites/docs.arolariu.ro/_generated/ts-reference/`
-  folder, which the docs site renders under `/reference/typescript`
+  folder, which the docs site renders under `/reference/typescript`, including the pages of `_`-prefixed modules
 - Supports Markdown in JSDoc comments
 - `{@link}` references resolve to symbols that the generated reference documents
 - Publishes a file header only when it contains `@module` (or `@packageDocumentation`, which this repository does not use); the `@module`
@@ -1522,9 +1329,16 @@ npm run docs:typedoc:website
 npm run docs:typedoc:components
 ```
 
+`npm run docs:assemble` runs both configurations before the docs site is built or started.
+
 ### 3. GitHub Copilot Context
 
-AI assistants such as GitHub Copilot can read JSDoc as context. This repository does not measure the effect.
+**How it Works**:
+
+- AI assistants such as GitHub Copilot can read JSDoc comments as context for the purpose of a function
+- `@param` and `@returns` tell an assistant which inputs are valid and what comes back
+- `@example` blocks provide usage patterns for AI suggestions
+- This repository does not measure the effect on suggestions
 
 **Best Practices**:
 
@@ -1893,8 +1707,9 @@ self-documenting, educational material. This documentation serves as:
 
 ✅ **Document Framework Patterns**: Server/Client Components, Server Actions, SSR/CSR, dynamic imports, Suspense
 
-This standard aims for TypeScript/React code that is self-documenting and contextually rich. Only the public API of `@arolariu/components`
-is checked automatically; website coverage depends on review.
+This standard aims for TypeScript/React code that is **self-documenting, contextually rich, and pedagogically valuable**, so that the
+frontend codebase works as a **living technical manual** that teaches Next.js/React patterns while it functions. Only the public API of
+`@arolariu/components` is checked automatically; website coverage depends on review.
 
 ---
 
@@ -1911,4 +1726,4 @@ is checked automatically; website coverage depends on review.
 
 ---
 
-**Document Version**: 1.1.0 **Last Updated**: 2026-12-30 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))
+**Document Version**: 1.1.0 **Last Updated**: 2026-12-31 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))

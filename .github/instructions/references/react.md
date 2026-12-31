@@ -2,21 +2,21 @@
 
 Owner: `.github/instructions/react.instructions.md`. This catalog holds extensive React-specific examples, anti-patterns, edge cases, and
 rationale for `**/*.tsx`/`**/*.jsx` across the monorepo (website and component library). It does not define a workflow. The generic
-instruction's Artifact Routing table selects the skill; client/server runtime edge cases live in `react-client.md` and `react-server.md`,
-while Next.js/product architecture belongs to `frontend.md` and `nextjs.md`.
+instruction's Artifact Routing table selects the skill, and the table below adds how to prove which artifact you have; client/server runtime
+edge cases live in `react-client.md` and `react-server.md`, while Next.js/product architecture belongs to `frontend.md` and `nextjs.md`.
 
-## Proving which artifact you have
+## Artifact workflow decisions
 
-| Signal                                                                               | Proof                                                                              |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Direct hook, event handler, browser API, client Context, or interactive state        | The file itself needs a client capability and carries or inherits the client graph |
-| Page/layout, route metadata/boundary, async server rendering, or private server data | Trace consumers/imports; absence of `"use client"` alone is not proof              |
-| Reusable `use*` API with lifecycle/state logic and no owned markup                   | Multiple consumers or a cohesive reusable lifecycle contract                       |
-| File-level/function-level `"use server"` export                                      | Treat every export as browser-callable public RPC                                  |
-| Zustand implementation/persistence/hydration/selectors                               | Global state is approved and narrower owners are insufficient                      |
-| Dictionary/schema/selector/ICU/generated-message change                              | Message artifacts change, even when invoked secondarily from a component task      |
-| Matcher/redirect/visibility/ownership/authorization behavior                         | Security behavior change has explicit approval                                     |
-| Compiler lint/transform readiness or adoption                                        | Distinguish installed package, registered lint rules, and active transform         |
+| Signal                                                                               | Primary skill                | Boundary proof                                                                     |
+| ------------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------- |
+| Direct hook, event handler, browser API, client Context, or interactive state        | `react-client-component`     | The file itself needs a client capability and carries or inherits the client graph |
+| Page/layout, route metadata/boundary, async server rendering, or private server data | `react-server-component`     | Trace consumers/imports; absence of `"use client"` alone is not proof              |
+| Reusable `use*` API with lifecycle/state logic and no owned markup                   | `react-client-hook`          | Multiple consumers or a cohesive reusable lifecycle contract                       |
+| File-level/function-level `"use server"` export                                      | `react-server-action`        | Treat every export as browser-callable public RPC                                  |
+| Zustand implementation/persistence/hydration/selectors                               | `react-client-store`         | Global state is approved and narrower owners are insufficient                      |
+| Dictionary/schema/selector/ICU/generated-message change                              | `react-internationalization` | Message artifacts change, even when invoked secondarily from a component task      |
+| Matcher/redirect/visibility/ownership/authorization behavior                         | `react-auth`                 | Security behavior change has explicit approval                                     |
+| Compiler lint/transform readiness or adoption                                        | `react-compiler`             | Distinguish installed package, registered lint rules, and active transform         |
 
 `sites/arolariu.ro` contains both large client and server-default graphs. `react-client.md` and `react-server.md` are subordinate semantic
 catalogs, not path instructions: they load only after directives, consumers, and transitive imports establish the execution boundary. Do not

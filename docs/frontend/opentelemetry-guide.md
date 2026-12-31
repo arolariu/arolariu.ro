@@ -664,7 +664,7 @@ const sdk = new NodeSDK({
 | 3     | Neither set                                 | None from `createExporters()`; `logWithTrace` writes to the console only (see the SDK fallback below)                                       |
 
 The code applies no default OTLP endpoint. Production sets `APPLICATIONINSIGHTS_CONNECTION_STRING` and `AZURE_CLIENT_ID` in
-`infra/Azure/Bicep/sites/arolariu-ro.bicep`. The SDK starts before the website loads its configuration from exp, so telemetry variables must
+`infra/Azure/Bicep/sites/arolariu-ro.bicep`. The SDK starts before the website loads its configuration from exp, so exporter variables must
 be in the process environment.
 
 Case 3 is meant to disable export, and its startup log says so. However, the code then passes `NodeSDK` no trace exporter or metric reader,

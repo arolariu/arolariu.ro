@@ -5,6 +5,7 @@
 - **Authors**: arolariu
 - **Related Components**: `sites/arolariu.ro`, `src/instrumentation.server.ts`, `src/instrumentation.ts`,
   `src/lib/telemetry/healthPolicy.ts`
+- **Related RFCs**: [RFC 2002](./2002-opentelemetry-backend-observability.md) (backend telemetry and end-to-end traces)
 
 ---
 
@@ -149,6 +150,9 @@ const sdk = new NodeSDK({
 
 **Design Decisions**:
 
+- **One Module**: `src/instrumentation.server.ts` holds the configuration and the helpers, and no other module under `src/` imports an
+  `@opentelemetry/*` package. It is exempt from the maximum file length, because splitting it would separate closely related code. It
+  imports `server-only`, so a Client Component cannot use it.
 - **Exporter Selection**: Azure Monitor exporters when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (production); OTLP HTTP exporters when
   `OTEL_EXPORTER_OTLP_ENDPOINT` is set (local collector); otherwise `createExporters()` returns no exporters (instrumentation and
   propagation stay active). The code applies no default OTLP endpoint, to avoid connection storms from auto-instrumented export requests to
@@ -161,7 +165,8 @@ const sdk = new NodeSDK({
   health-probe requests are ignored (`src/lib/telemetry/healthPolicy.ts`)
 - **Package Versions**: The website manifest declares each package as `*`; the root `package.json` pins the versions. The pins follow the
   release line that `@azure/monitor-opentelemetry-exporter` depends on, so that npm installs one copy of `@opentelemetry/sdk-logs`. Upgrade
-  them together.
+  them together. `next.config.ts` keeps `@opentelemetry/auto-instrumentations-node` out of the server bundle (`serverExternalPackages`) and
+  bundles the hooks `import-in-the-middle` and `require-in-the-middle` (`transpilePackages`), so review both settings as well.
 
 **Resource Attributes** (traces, metrics, and logs):
 
@@ -178,6 +183,9 @@ const sdk = new NodeSDK({
 `next.config.ts` inlines `COMMIT_SHA` and `SITE_ENV` at build time and turns an unset value into an empty string, so their code fallbacks do
 not apply in a Next.js build. The `Dockerfile` sets `HOSTNAME=0.0.0.0` as the server's bind address, so every container reports that
 instance ID unless the host overrides it. On traces and metrics, the SDK's environment, process, and host detectors add further attributes.
+
+Application Insights joins `service.namespace` and `service.name` into the cloud role name `arolariu.ro.arolariu-website` and uses
+`service.instance.id` as the role instance. It does not use `cloud.role`.
 
 #### 2.2.2 Type System
 
@@ -213,7 +221,8 @@ type MetricName =
 **Benefits**:
 
 - TypeScript rejects names without an approved prefix at compile time
-- The rest of the name is not checked: `"api.usr.get"` compiles as well as `"api.user.get"`
+- The JSDoc of `SpanOperationType` lists the approved prefixes, and the editor shows it on hover
+- Prevents a wrong prefix such as `"user-get"`, but not a typo after the prefix: `"api.usr.get"` compiles as well as `"api.user.get"`
 
 ##### Semantic Attribute Interfaces
 
@@ -287,7 +296,9 @@ function recordSpanError(error: Error | unknown, message?: string): void;
 ```
 
 `withSpan` sets the status to OK when `fn` resolves. When `fn` throws, it records the exception, sets the status to ERROR, and rethrows.
-`recordSpanError` marks the active span, but `withSpan` overwrites that status with OK if the callback then returns normally.
+`recordSpanError` marks the active span, but `withSpan` overwrites that status with OK if the callback then returns normally. `withSpan`
+always ends the span. `notFound()` and `redirect()` work by throwing, so call them outside `withSpan`. Without an active span,
+`addSpanEvent`, `setSpanAttributes`, and `recordSpanError` do nothing.
 
 ##### Metrics API
 
@@ -298,6 +309,8 @@ function createHistogram(name: MetricName, description?: string, unit?: string):
 
 function createUpDownCounter(name: MetricName, description?: string, unit?: string): UpDownCounter;
 ```
+
+Create each instrument once, at module scope.
 
 ##### Logging API
 
@@ -336,7 +349,9 @@ function getMeter(name?: string): Meter; // Defaults to "arolariu-website"
 
 - `stopTelemetry()` is also registered on `SIGTERM` and `SIGINT` when the module loads; the handlers then exit the process.
 - `injectTraceContextHeaders()` injects the active context with the global propagator and mirrors the trace ID to `X-Request-Id` when that
-  header is absent. It is used by `src/lib/utils.server.ts`, `src/lib/config/configProxy.ts`, and `src/app/api/health/route.ts`.
+  header is absent. It is used by `src/lib/utils.server.ts`, `src/lib/config/configProxy.ts`, and `src/app/api/health/route.ts`. Call the
+  API with `fetchWithTimeout`, which does this for you. [RFC 2002](./2002-opentelemetry-backend-observability.md) describes how the API
+  continues the trace.
 - `getTraceparentHeader()` has no production callers; use `injectTraceContextHeaders()`.
 
 #### 2.2.4 Semantic Helper Functions
@@ -374,6 +389,9 @@ function createAuthAttributes(authenticated: boolean, options?: {role?: string; 
 function createErrorAttributes(error: Error | unknown, handled: boolean): ErrorAttributes;
 ```
 
+Spread a helper's result into the attribute object, as the examples in §3 do. Most helpers return an interface, which TypeScript does not
+accept as a plain attribute record.
+
 ---
 
 ## 3. Implementation Examples
@@ -384,8 +402,8 @@ function createErrorAttributes(error: Error | unknown, handled: boolean): ErrorA
 > `user.api.requests`, `user.guest.requests`, and `user.authenticated.requests` and the histogram `api.user.duration` (ms). It wraps the
 > handler in an `api.user.get` span with child spans `api.user.authenticated` and `api.user.guest`. On error it calls
 > `recordSpanError(error, "Failed to process /api/user request")` and returns guest fallback information with status 200, so `withSpan` ends
-> the span with an OK status. The examples in §3.2–§3.4 have no live counterpart: the website emits no `component.*`, `page.*`, `db.*`, or
-> `cache.*` spans.
+> the span with an OK status. The examples in §3.2–§3.4 have no live counterpart: only route handlers, Server Actions, and server utilities
+> create spans, so the website emits no `component.*`, `page.*`, `db.*`, or `cache.*` spans.
 
 ```typescript
 export async function GET(request: NextRequest) {
@@ -554,20 +572,26 @@ const attrs = createHttpServerAttributes("get", 200);
 Log levels (`debug`, `info`, `warn`, `error`), render contexts (`server`, `client`, `edge`, `api`), and HTTP methods are string-literal
 unions, so editors can complete them. Span and metric names are template-literal types: the compiler checks the prefix only.
 
+- **Span names**: No completion; the compiler checks prefixes like `api.`, `http.server.`, `db.`
+- **Metric names**: No completion; the compiler checks the prefix in the same way
+- **Log levels**: `debug`, `info`, `warn`, `error`
+- **Render contexts**: `server`, `client`, `edge`, `api`
+- **Attribute keys**: Semantic attribute keys, where a function takes `TelemetryAttributes`; any other string key compiles too
+
 ---
 
 ## 5. Performance Considerations
 
 ### 5.1 Overhead Analysis
 
-This repository records no overhead measurements for the telemetry stack.
+This repository records no overhead measurements for the telemetry stack, so the table describes the work instead of its duration.
 
-| Operation         | Mitigation Strategy                             |
-| ----------------- | ----------------------------------------------- |
-| Span creation     | Batch span processor (reduces network calls)    |
-| Metric recording  | Periodic export (60s intervals)                 |
-| Log correlation   | Conditional debug logging (production-disabled) |
-| Attribute setting | Helper functions create minimal attributes      |
+| Operation         | Overhead                                                      | Mitigation Strategy                             |
+| ----------------- | ------------------------------------------------------------- | ----------------------------------------------- |
+| Span creation     | In memory; the request does not wait for the export           | Batch span processor (reduces network calls)    |
+| Metric recording  | In memory; values are combined until the next export          | Periodic export (60s intervals)                 |
+| Log correlation   | Reads the active span and writes one JSON line to the console | Conditional debug logging (production-disabled) |
+| Attribute setting | In memory; one object per helper call                         | Helper functions create minimal attributes      |
 
 ### 5.2 Production Optimizations
 
@@ -576,6 +600,16 @@ This repository records no overhead measurements for the telemetry stack.
 3. **Serialization**: Batched OTLP/HTTP (JSON) export locally; Azure Monitor exporters in production
 4. **On-Demand Lookup**: `getTracer()` and `getMeter()` read the global OpenTelemetry API on each call
 5. **Low-Cardinality Attributes**: Helpers and guidelines discourage high-cardinality attributes
+
+### 5.3 Resource Requirements
+
+This repository records no resource measurements either. The code and the defaults of the pinned SDK packages set these limits:
+
+- **Memory**: The span queue and the log queue each hold at most 2,048 entries and drop any further ones. Each metric keeps at most 2,000
+  attribute combinations, one of which collects the overflow
+- **CPU**: Instrumentation, serialization, and export run in the website's own Node.js process
+- **Network**: Spans leave within about 5 seconds and log records within about 1 second, in batches of up to 512; metrics leave every 60
+  seconds. The volume depends on traffic
 
 ---
 
@@ -607,9 +641,18 @@ COMMIT_SHA=<git sha>   # service.version
 HOSTNAME=<host>        # service.instance.id
 SITE_ENV=PRODUCTION    # deployment.environment ("DEVELOPMENT" or "PRODUCTION")
 
+# Optional: read by the OpenTelemetry SDK, not by website code
+OTEL_SDK_DISABLED=true               # Turns NodeSDK off, as the container smoke test does; the separate log provider still exports
+OTEL_TRACES_SAMPLER=<sampler>        # Default: parent-based, always on
+OTEL_SERVICE_NAME=<name>             # Overrides service.name on traces and metrics, not on logs
+OTEL_RESOURCE_ATTRIBUTES=<key=value> # Overrides the other resource attributes on traces and metrics, not on logs
+OTEL_LOG_LEVEL=<level>               # Turns on the SDK's own diagnostic log
+
 # Node environment (debug logs are skipped when "production")
 NODE_ENV=production
 ```
+
+The SDK starts before the website loads its configuration from exp (§6.2), so exporter settings must be in the process environment.
 
 ### 6.2 Initialization
 
@@ -641,19 +684,69 @@ export async function register(): Promise<void> {
 Exporters are selected at startup by `createExporters()`. Azure Monitor (Application Insights) is used when
 `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, which is the production path configured in `infra/Azure/Bicep/sites/arolariu-ro.bicep`. OTLP
 HTTP is used when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Otherwise `createExporters()` selects no exporter and the SDK's environment defaults
-apply (§6.1). The code supports two destinations:
+apply (§6.1). The code supports two destinations: Azure Monitor, and one OTLP/HTTP endpoint that receives traces, metrics, and logs as JSON.
+These backends can receive the data:
 
-| Destination                | Traces | Metrics | Logs | Notes                                                             |
-| -------------------------- | ------ | ------- | ---- | ----------------------------------------------------------------- |
-| Azure Application Insights | ✅     | ✅      | ✅   | Production (Azure Monitor exporters, managed identity)            |
-| Any OTLP/HTTP receiver     | ✅     | ✅      | ✅   | The receiver must accept OTLP over HTTP with JSON for all signals |
+| Backend                    | Traces | Metrics | Logs | Notes                                                                                        |
+| -------------------------- | ------ | ------- | ---- | -------------------------------------------------------------------------------------------- |
+| Azure Application Insights | ✅     | ✅      | ✅   | Production (Azure Monitor exporters, managed identity)                                       |
+| Any OTLP/HTTP receiver     | ✅     | ✅      | ✅   | The receiver must accept OTLP over HTTP with JSON for all signals                            |
+| Jaeger                     | ✅     | ❌      | ❌   | Native OTLP support in v1.35+                                                                |
+| Prometheus                 | ❌     | ✅      | ❌   | Via OpenTelemetry Collector, or its own OTLP receiver (`--web.enable-otlp-receiver`)         |
+| Grafana Tempo              | ✅     | ❌      | ❌   | Native OTLP support                                                                          |
+| Grafana Loki               | ❌     | ❌      | ✅   | Via OpenTelemetry Collector                                                                  |
+| Elastic APM                | ✅     | ✅      | ✅   | Via OpenTelemetry Collector; its own OTLP/HTTP intake (8.0+) accepts Protobuf, not JSON      |
+| Datadog                    | ✅     | ✅      | ✅   | Via Datadog Agent with OTLP receiver                                                         |
+| New Relic                  | ✅     | ✅      | ✅   | Native OTLP support (Protobuf recommended); needs an API key in `OTEL_EXPORTER_OTLP_HEADERS` |
+| Honeycomb                  | ✅     | ✅      | ✅   | Native OTLP support; needs an API key in `OTEL_EXPORTER_OTLP_HEADERS`                        |
 
-No other backend is configured or tested in this repository.
+The website sends all three signals to the same endpoint, so put a Collector (§7.2) in front of a backend that does not accept all of them.
+Only Azure Application Insights is configured in this repository, and none of the other backends is tested here.
 
 ### 7.2 OpenTelemetry Collector
 
-For local development, an OpenTelemetry Collector can receive OTLP data. This repository ships no Collector configuration; use one with an
-OTLP HTTP receiver and separate traces, metrics, and logs pipelines, because the website exports all three signals.
+For local development, an OpenTelemetry Collector can receive OTLP data (example configuration, not part of this repository):
+
+```yaml
+# otel-collector-config.yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+
+exporters:
+  otlp_grpc/jaeger: # named "otlp" in older Collector versions
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  prometheus:
+    endpoint: 0.0.0.0:9090
+  debug: {}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_grpc/jaeger]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+```
+
+The website exports all three signals, so the Collector needs a pipeline for each. Its core distribution has no Jaeger exporter, so traces
+go to Jaeger over OTLP, and `debug` prints the logs.
 
 ---
 
@@ -672,7 +765,8 @@ npm run lint
 ### 8.2 Runtime Validation
 
 ```bash
-# Start an OTLP/HTTP receiver on port 4318 first (this repository does not ship one)
+# Start local OpenTelemetry Collector (its default configuration prints what it receives)
+docker run -p 4318:4318 otel/opentelemetry-collector:latest
 
 # Start the development server with the code's OTLP exporters enabled
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 npm run dev:website
@@ -680,6 +774,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 npm run dev:website
 # Make requests and verify telemetry data (the dev server uses --experimental-https; trailingSlash redirects /api/user)
 curl -k https://localhost:3000/api/user/
 ```
+
+In development, the startup line that begins with `>>> 📡` names the selected exporter. No test covers the SDK configuration, so repeat this
+check after you change it and confirm that traces, metrics, and logs arrive.
 
 ### 8.3 Automated Tests
 
@@ -690,6 +787,9 @@ invoice actions. The `website-lean` project has no server aliases and includes t
 covers health-probe suppression. Coverage excludes `instrumentation.server.ts` and `instrumentation.ts`.
 `src/workers/host/telemetryBridge.test.ts` covers the Web Worker telemetry bridge, which logs to the console and is not yet wired to
 OpenTelemetry.
+
+Storybook replaces the module with `.storybook/mocks/instrumentation.server.ts`. Update the stub and the mock when you add or remove an
+export.
 
 ---
 
@@ -726,6 +826,9 @@ await withSpan("api.user.get", async (span) => {
 3. **Phase 3**: Add type-safe telemetry to critical paths (API routes, Server Actions)
 4. **Phase 4**: Expand to server components; client components need a browser SDK (§10.1)
 5. **Phase 5**: Add custom metrics and business logic spans
+
+Phases 1 and 2 are complete. Phase 3 covers the `/api/user` route and the invoice Server Actions. Phase 5 has started with the metrics in
+Appendix B. Phase 4 is open.
 
 ---
 
@@ -767,10 +870,13 @@ logWithTrace("info", "User login", {password: user.password});
 logWithTrace("info", "User login", {userId: user.id});
 ```
 
+Credentials, tokens, personal data such as email addresses, request and response bodies, file names, and storage URLs are all sensitive.
+Record an internal identifier, a count, a status, or a duration instead.
+
 ### 11.2 Attribute Redaction
 
-No redaction processor is implemented, so callers must keep sensitive data out of attributes. A future processor could start from this
-sketch; a complete one must also implement the remaining `SpanProcessor` methods and handle attributes added after `onStart`:
+Each caller keeps sensitive data out of attributes. An attribute processor could redact it in addition. This sketch shows the idea; a
+complete one must also implement the remaining `SpanProcessor` methods and handle attributes added after `onStart`:
 
 ```typescript
 // Future enhancement
@@ -791,7 +897,7 @@ Production exports through Azure Monitor and authenticates with managed identity
 If OTLP is ever used in production:
 
 - **HTTPS Only**: Configure OTLP exporters with HTTPS endpoints
-- **Authentication**: Use API keys or mTLS for collector authentication
+- **Authentication**: Use API keys (`OTEL_EXPORTER_OTLP_HEADERS`) or mTLS for collector authentication
 - **Network Policies**: Restrict collector access to internal network only
 
 ---
@@ -851,9 +957,13 @@ attribute keys.
 
 - ✅ Type-safe API with compile-time prefix checks
 - ✅ Semantic-convention attribute interfaces and helpers (HTTP and database use legacy keys; see §12.2)
-- ✅ Render-context labels (`server`, `client`, `edge`, `api`); only the Node.js runtime is instrumented
+- ✅ Next.js architecture awareness: render-context labels (`server`, `client`, `edge`, `api`); only the Node.js runtime is instrumented
+- ✅ Low-overhead export: batched spans and logs, periodic metrics
 - ✅ Azure Monitor exporters in production; standards-compliant OTLP HTTP exporters for local collectors
 - ✅ Comprehensive helper functions
+- ✅ Production configuration with managed identity
+
+The system is extensible and configured for production. §10 lists its current limits.
 
 ---
 
@@ -993,4 +1103,4 @@ examples in the table are illustrative.
 
 ---
 
-**Document Version**: 1.1.0 **Last Updated**: 2026-12-30 **Reviewed By**: arolariu **Status**: ✅ Implemented and Production-Ready
+**Document Version**: 1.1.0 **Last Updated**: 2026-12-31 **Reviewed By**: arolariu **Status**: ✅ Implemented and Production-Ready

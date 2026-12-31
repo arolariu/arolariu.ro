@@ -1,66 +1,65 @@
 # Hook Ownership and Lifecycle Decisions
 
-Use this before you implement a custom Hook, and again before you select its tests.
+Use this before implementing a custom hook. The [hook test matrix](../checklists/hook-test-matrix.md) has the matching test cases.
 
 ## Ownership
 
-| Signal                                                        | Owner                                                                |
-| ------------------------------------------------------------- | -------------------------------------------------------------------- |
-| It knows one route's reducer, action, or types                | The route's `_hooks/`                                                |
-| Unrelated website routes use it, with website-wide types only | `sites/arolariu.ro/src/hooks/`                                       |
-| One component needs it                                        | That component, unless extraction gives you a lifecycle you can test |
-| It coordinates unrelated branches or survives navigation      | Look at state ownership again; do not hide a store in a Hook         |
+| Signal                                                                    | Owner                                                                                                  |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Knows one route's reducer, action, upload model, or route-only types      | The route's `_hooks/` directory                                                                        |
+| Used by unrelated website routes and depends only on website-shared types | `sites/arolariu.ro/src/hooks/`                                                                         |
+| Only one component needs the behavior                                     | Keep it in that component unless extraction creates a testable lifecycle boundary                      |
+| Coordinates unrelated mounted branches or persists across navigation      | Re-evaluate state ownership; route to the approved store workflow rather than hiding a store in a hook |
 
-The consumers decide the location, not a generic name. Moving a route Hook to `src/hooks/` widens its contract, so read every consumer
-first.
+A hook's location follows its consumers, not its generic-sounding name. Moving a route hook into `src/hooks/` widens its contract and
+requires reading every consumer first.
 
-## Render, State, Callback, or Effect
+## Derivation, state, event, or effect
 
-| Need                                              | Choice                                                                 |
-| ------------------------------------------------- | ---------------------------------------------------------------------- |
-| Filter, clamp, sort, or combine current inputs    | Derive during render; memoize only for a structural or measured reason |
-| Remember a choice that may differ from the inputs | Local state or a reducer                                               |
-| Work that a consumer asks for                     | A returned command                                                     |
-| Synchronize with a browser or external system     | An effect with cleanup                                                 |
-| A stable callback that reads the latest value     | A ref that a narrow effect refreshes                                   |
+| Need                                                                                    | Choice                                                             |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Filter, clamp, sort, paginate, or combine current inputs                                | Derive during render; memoize only for structural or measured need |
+| Remember a user's choice that may diverge from inputs                                   | Local state/reducer                                                |
+| Run work because a consumer called a returned function                                  | Event/callback                                                     |
+| Subscribe to or synchronize with a browser/external system                              | Effect with cleanup                                                |
+| Keep a stable callback while reading the latest payload during later invocation/cleanup | Ref refreshed by a narrow effect                                   |
 
-Do not copy props into state to synchronize them. Document what resets when an input changes.
+Do not copy props into state merely to synchronize them. Document intentional reset behavior when an input changes.
 
-## Latest-Value Ref
+## Latest-ref pattern
 
-Use one only when both are true:
+Use a latest ref only when both are true:
 
-1. the callback or cleanup must keep its identity for a consumer or a registration; and
-2. it must read the newest value later, without registering again.
+1. callback or cleanup identity must remain stable for a consumer/external registration; and
+2. that later callback must read the newest value without resubscribing.
 
-Refresh the ref in an effect keyed to the value. Do not use it to hide a missing dependency or to skip a render that the UI needs.
+Refresh the ref in a narrow effect keyed to the current value, then let the stable callback read `ref.current`. Do not use a ref to conceal
+an ordinary missing dependency or to bypass rerendering that the UI contract needs.
 
-## Cleanup and Async Work
+## Cleanup and async ownership
 
-| Resource                            | Decide                                                                           |
-| ----------------------------------- | -------------------------------------------------------------------------------- |
-| Timer or animation frame            | Cancel on replacement and unmount, and whether queued work is dropped or flushed |
-| Listener, observer, or subscription | Remove the exact registered instance                                             |
-| Object URL                          | Revoke it once, only when owned, after its last consumer                         |
-| Request                             | Which call is current, who cancels it, and what a stale result does              |
+For each disposable resource, name its owner and terminal event:
 
-Aborting is not enough, because later code or a `finally` can still commit. Check a token, a sequence number, or the owned signal before
-every state change. Aborts from cleanup or a newer call are expected; report only unexpected failures.
+| Resource                                 | Required decision                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| Timer / animation frame                  | Cancel on replacement and unmount; decide whether queued work is discarded or flushed |
+| Event listener / observer / subscription | Remove the exact registered instance                                                  |
+| Object URL                               | Revoke once, only if owned, after the final consumer                                  |
+| Request / async operation                | Identify current invocation, cancellation source, and stale-result policy             |
 
-## Contract
+Abort is not sufficient by itself: downstream code can still resolve or enter `finally`. Pair cancellation with an invocation token,
+sequence number, or owned signal check before every state commit. Cleanup and supersession aborts are expected outcomes; surface only
+unexpected failures. `sites/arolariu.ro/src/app/domains/invoices/_hooks/analysis/useAnalysisSubmission.tsx` shows the sequence number.
 
-State the required and default inputs, whether their identity matters, which callbacks are stable and why, what a rerender resets, the
-loading, success, empty, error, and canceled states, and who cleans up. Prefer a named command over a raw setter.
+## Consumer contract
 
-## Tests
+Specify:
 
-Use `renderHook`, `act`, `rerender`, and `unmount`, and select what the contract owns:
+- required/defaulted inputs and whether input identity matters;
+- returned state and commands;
+- which callbacks are stable and why;
+- what rerendering with changed inputs resets or preserves;
+- loading, success, empty, error, and cancellation states when applicable;
+- whether cleanup is automatic or a returned command transfers ownership.
 
-- initial values and commands, and boundary inputs such as an empty list or a clamped page;
-- what a rerender keeps, resets, or derives again;
-- a stable callback that still reads current data;
-- delayed or coalesced work, and pending work after unmount;
-- one registration for each dependency change, and release of the exact resource;
-- success and failure, and a stale result that cannot overwrite the winner;
-- quiet cancellation, with no state change after unmount;
-- two instances that share nothing.
+Avoid returning raw setters when a named command can preserve invariants.

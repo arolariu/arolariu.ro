@@ -39,14 +39,15 @@ Owns rules unique to `sites/arolariu.ro`. Generic TypeScript and React behavior 
 
 ## Reference Catalogs
 
-Read the owning RFC when the task needs one of:
+Open `references/frontend.md` only when the task needs one of:
 
-- choosing among Zustand, Context, URL, or local state, or changing a store: RFC 1005;
-- changing messages or page metadata: RFC 1003 and RFC 1004;
-- mapping a new transport/server-action failure to a `ServerActionResult`, or changing the invoice dialogs: RFC 1007.
+- choosing among Zustand, Context, URL, or local state for website state;
+- changing i18n message/metadata generation or frontend observability spans;
+- mapping a new transport/server-action failure to a `ServerActionResult`;
+- touching the Clerk boundary, a `shared.legacy` message, or the CSS Module access rule.
 
-Open `references/frontend.md` only when the task touches the Clerk boundary, escalates Context state to a store, reads `shared.legacy`
-messages, adds frontend observability spans, or needs the CSS Module access rule.
+The RFCs own the decisions behind these topics: RFC 1005 for state and stores, RFC 1003 for messages, RFC 1004 for page metadata, RFC 1007
+for Server Action results and invoice dialogs, and RFC 1001 for telemetry.
 
 Open `references/nextjs.md` only when the task needs one of:
 

@@ -1,39 +1,58 @@
 # Live Authentication and Authorization Surfaces
 
-These pointers show where each decision lives. Read the source and its tests before proposing a change. Paths are relative to
-`sites/arolariu.ro/src/`.
+These pointers describe current behavior. Read source and tests before proposing a change.
 
-## Middleware
+## Clerk matcher
 
-`proxy.ts` and `proxy.test.ts`.
+- `sites/arolariu.ro/src/proxy.ts`
+- `sites/arolariu.ro/src/proxy.test.ts`
 
-The admin check is the custom `isProtectedAdminPath()`, not a Clerk route matcher. It decodes the path (malformed encoding throws
-`MalformedAdminPathError` with status 400), collapses repeated slashes, and tests the case-insensitive prefix `/^\/admin.*$/iu` before it
-calls `auth.protect()`. `proxy.test.ts` pins that behavior to Clerk's `createRouteMatcher(["/admin(.*)"])` for guests and signed-in users,
-including the malformed path. No admin route exists yet.
+Admin protection is the custom `isProtectedAdminPath()` check, not a Clerk route matcher. It decodes the path (malformed encoding throws
+`MalformedAdminPathError` with `statusCode` 400), collapses repeated slashes, and tests the case-insensitive prefix `/^\/admin.*$/iu` before
+calling `auth.protect()`, so `/administrator` matches too. `proxy.test.ts` pins that behavior, including the malformed-path failure, to
+Clerk's `createRouteMatcher(["/admin(.*)"])` for guest and authenticated requests. It also proves that a failed `auth.protect()` call
+propagates instead of letting the request through. No admin route currently exists. The broader Next matcher also runs middleware for
+dynamic pages and API routes, but that does not make all of them protected. Changing either the admin path test or the Next matcher is auth
+behavior and requires explicit approval.
 
-The wider Next.js matcher decides where the middleware runs. It does not decide what is protected. Changing either one is an auth change and
-needs approval.
+## Server-page redirect
 
-## Server Redirect
+- `sites/arolariu.ro/src/app/auth/page.tsx`
+- `sites/arolariu.ro/src/app/auth/page.spec.tsx`
+- `sites/arolariu.ro/src/lib/actions/user/fetchUser.ts`
 
-`app/auth/page.tsx` redirects a signed-in visitor on the server, before it renders the island. Keep that decision there. A redirect change
-needs deterministic guest and signed-in tests.
+The auth page performs its authenticated-user redirect on the server before rendering the client island. It asks
+`fetchAaaSUserFromAuthService` and sends a signed-in visitor to `/`. That helper rethrows a failed lookup, so the segment's `error.tsx`
+renders instead of the sign-in choices. Preserve that ownership. The existing browser spec is broad; an approved redirect change needs
+deterministic guest and authenticated coverage.
 
-## Invoice Access
+## Invoice guest/public/shared/owner policy
 
-`app/domains/invoices/view-invoice/[id]/page.tsx` decides guest, public, shared, and owner access on the server. Its island uses the owner
-state only for presentation. The invoice actions are separate public endpoints, so check the policy in each action and never infer it from
-the page.
+- `sites/arolariu.ro/src/app/domains/invoices/view-invoice/[id]/page.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/view-invoice/[id]/island.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.ts`
+
+The server page permits public invoices (`sharedWith` contains `LAST_GUID`), or authenticated owners and explicitly shared users, and shows
+the forbidden screen to other actors. A missing or soft-deleted invoice goes to the route's `not-found.tsx`. The API answers first: for a
+signed-in visitor who does not own the invoice, it returns `404` before it looks for a shared or public one, so that visitor sees not-found.
+The island uses owner state for presentation; it is not the access boundary. `fetchInvoice` is a public Server Action and its documented
+owner/shared behavior must be independently verified rather than inferred from the page.
 
 ## Route Handlers
 
-- `app/api/auth/clerk/route.ts` verifies the webhook signature before it changes user metadata.
-- `app/api/user/route.ts` derives the identity from Clerk on the server and has an established guest result.
+- `sites/arolariu.ro/src/app/api/auth/clerk/route.ts`
+- `sites/arolariu.ro/src/app/api/user/route.ts`
 
-Both failure behaviors are security-sensitive.
+The Clerk webhook verifies its signature before user metadata mutation and answers an invalid request with `400`. `/api/user` derives Clerk
+identity server-side and has an established guest fallback, which also covers an internal error. It answers `200` with
+`Cache-Control: no-store` in every case, so that no cache replays one visitor's identity to another. Either failure/fallback contract is
+security-sensitive.
 
-## Server Actions
+## Server Action authorization evidence
 
-`lib/actions/email/sendEmail.ts` requires a session. For any action, `react-server-action` owns the mechanics, and this skill owns an
-approved policy change.
+- `sites/arolariu.ro/src/lib/actions/email/sendEmail.ts`
+- `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/createInvoice.ts`
+
+`sendEmail` requires a Clerk session. `createInvoice` builds its API token from the server session. Neither is a template for an ownership
+policy: derive the owner on the server in new code, and do not silently alter the policy of an existing action. Use `react-server-action`
+for RPC mechanics and this skill for any approved auth-policy decision.

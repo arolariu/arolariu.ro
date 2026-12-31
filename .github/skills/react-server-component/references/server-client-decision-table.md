@@ -1,58 +1,82 @@
 # Server/Client and Data Ownership Decisions
 
-[RFC 1007](../../../../docs/rfc/1007-advanced-frontend-patterns.md) owns the server-first rule. This file owns how to apply it: which side
-renders, who reads the data, and what may cross. Paths are relative to `sites/arolariu.ro/src/`.
+Use this resource before selecting a page boundary. Live source has authority; the table narrows the inspection needed rather than replacing
+it. [RFC 1007](../../../../docs/rfc/1007-advanced-frontend-patterns.md) owns the server-first rule.
 
-## Rendering Boundary
+## Rendering boundary
 
-| Signal                                                           | Owner                                        | Live example                                                            |
-| ---------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
-| Layout, metadata, configuration, cookies, secrets, or first data | Server `page.tsx` or `layout.tsx`            | `app/layout.tsx`, `app/about/page.tsx`                                  |
-| A Hook, handler, browser API, client Context, or animation state | The smallest `island.tsx` or route component | `app/about/island.tsx`, `app/domains/invoices/view-invoices/island.tsx` |
-| Presentation with serializable props                             | Server-compatible, without a directive       | `packages/components/src/components/ui/card.tsx`                        |
-| Application providers                                            | One client boundary under the root layout    | `app/providers.tsx`                                                     |
+| Signal                                                                         | Default owner                                                          | Evidence to inspect                                                                                                 | Avoid                                                                     |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Route shell, layout, metadata, server config, cookies, or initial request data | Server `page.tsx` / `layout.tsx`                                       | `sites/arolariu.ro/src/app/layout.tsx`, `sites/arolariu.ro/src/app/about/page.tsx`                                  | Adding `"use client"` to make one descendant interactive                  |
+| Hooks, browser APIs, event handlers, client contexts, animation state          | Smallest `island.tsx` or route-local client component                  | `sites/arolariu.ro/src/app/about/island.tsx`, `sites/arolariu.ro/src/app/domains/invoices/view-invoices/island.tsx` | Moving server fetching, secrets, or raw provider payloads into the island |
+| Pure presentational child with serializable props                              | Keep server-compatible unless its consumer boundary requires otherwise | `packages/components/src/components/ui/card.tsx`                                                                    | A client directive with no client-only reason                             |
+| Shared application providers                                                   | One explicit client boundary beneath the root layout                   | `sites/arolariu.ro/src/app/providers.tsx`                                                                           | Recreating providers in each route                                        |
 
-A client requirement decides the split, not the size of the page. When only one subtree needs the client, split below the page and keep the
-page on the server.
+The island threshold is a concrete client requirement, not page complexity. Split below the page whenever only one subtree needs
+interaction.
 
 A missing `"use client"` proves nothing by itself, so trace imports in both directions. The
 [React server catalog](../../../instructions/references/react-server.md) defines server-only, server-compatible, and client-bundled code.
-`app/domains/invoices/_components/homepage/FeatureItem.tsx` is an example of the last one: it has no directive, but a client module imports
-it.
 
-## Data and Mutations
+## Data and mutation ownership
 
-| Need                                                                     | Use                                                                                                |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| A read that a Server Component, metadata function, or Route Handler owns | A private helper that imports `server-only`, such as `lib/actions/storage/fetchConfig.ts`          |
-| A mutation or authenticated call that the browser starts                 | A `"use server"` action through `react-server-action`                                              |
-| A stream, worker, clipboard, observer, or device API                     | `react-client-component` for markup, `react-client-hook` for reusable lifecycle                    |
-| State                                                                    | The [state placement table](../../react-client-store/references/state-placement-decision-table.md) |
+| Need                                                                                          | Choose                                                                                | Live pointer / check                                                                                                        |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Request-time data, cookies, locale, feature flags, secrets, or initial authenticated snapshot | Server Component calling a private `server-only` helper                               | `sites/arolariu.ro/src/app/layout.tsx`; `sites/arolariu.ro/src/lib/actions/storage/fetchConfig.ts`                          |
+| Mutation or authenticated API call initiated by the client                                    | Existing/new `"use server"` action through `react-server-action`                      | `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.ts`; `sites/arolariu.ro/src/lib/utils.server.ts` |
+| Browser-only stream, worker, clipboard, observer, or device API                               | `react-client-component` for markup; `react-client-hook` for reusable lifecycle logic | `sites/arolariu.ro/src/app/playground/workers/island.tsx`; `sites/arolariu.ro/src/hooks/useScrollToTop.tsx`                 |
+| Bookmarkable/shareable filters, sort, view mode, or pagination contract                       | URL search params                                                                     | `sites/arolariu.ro/src/app/domains/invoices/view-invoices/_hooks/useInvoiceFilters.tsx`                                     |
+| Ephemeral interaction owned by one component                                                  | Local state                                                                           | `sites/arolariu.ro/src/app/domains/invoices/_dialogs/DeleteInvoiceDialog.tsx`                                               |
+| State shared by one mounted subtree                                                           | Context                                                                               | `sites/arolariu.ro/src/app/domains/invoices/create-invoice/_context/CreateInvoiceContext.tsx`                               |
+| Existing cross-route client cache/preferences                                                 | Existing Zustand store, after inspecting its hydration contract                       | `sites/arolariu.ro/src/stores/`; use the `react-client-store` skill                                                         |
 
-`"use server"` makes an export callable from any browser, so do not add it to let server code share a function. Fetch from the browser only
-when the browser must own the lifecycle and a safe transport already exists.
+The [state placement table](../../react-client-store/references/state-placement-decision-table.md) owns the full order for client state.
 
-## What May Cross
+Do not create a Server Action merely to share server-owned data with a Server Component: `"use server"` makes the export RPC-callable.
+Client fetch is appropriate only when the browser must own the lifecycle and live code already exposes a safe browser transport boundary.
 
-The React server catalog lists what may never cross to the client. In this website, also:
+## Trust and serialization boundary
 
-- parse unknown data before you render it or pass it on; `types/invoices/transport.ts` owns the invoice parsers;
-- check that a normalized type, such as a parsed date, already crosses a current boundary before you copy it;
-- map a failed action result to not-found, forbidden, retry, or an inline state in the route that uses it.
+- Treat `response.json()` as `unknown`. Route it through the established parser before rendering or passing it to an island. The invoice
+  boundary is `sites/arolariu.ro/src/types/invoices/transport.ts`.
+- Pass only the smallest React-serializable contract across the RSC boundary. Never pass functions, class instances with behavior,
+  request/response objects, secrets, or caught `Error` objects.
+- Preserve intentional data normalization such as parsed dates; confirm that the same type crosses a current page/island boundary before
+  copying it.
+- Server Action failures remain typed results owned by `react-server-action`. Map them to not-found, forbidden, retryable error, or inline
+  state at the consuming route boundary.
 
-## Suspense and Segment Boundaries
+## Suspense and segment boundaries
 
-| Condition                                               | Boundary                                               |
-| ------------------------------------------------------- | ------------------------------------------------------ |
-| The whole segment waits and navigation needs a fallback | `loading.tsx`                                          |
-| One slower subtree can stream alone                     | A local `<Suspense>` with a fallback of the same shape |
-| A failure should offer recovery                         | A client `error.tsx` that receives `error` and `reset` |
-| A known resource is absent                              | `notFound()` with the route's `not-found.tsx`          |
-| A successful result is empty                            | A normal empty state                                   |
+| Condition                                                                    | Boundary                                              |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------- |
+| The whole segment waits on asynchronous work and needs a navigation fallback | Segment `loading.tsx`                                 |
+| One slower subtree can stream independently                                  | Local `<Suspense>` with a shape-matched fallback      |
+| A render/data failure should offer segment recovery                          | Client `error.tsx` receiving `error` and `reset`      |
+| A known absent dynamic resource                                              | `notFound()` plus route `not-found.tsx`               |
+| Successful empty collection                                                  | Normal page/island empty state, not an error boundary |
 
-Add only the boundaries the behavior needs.
+Inspect `sites/arolariu.ro/src/app/loading.tsx`, `sites/arolariu.ro/src/app/error.tsx`,
+`sites/arolariu.ro/src/app/domains/invoices/view-invoices/page.tsx`, and
+`sites/arolariu.ro/src/app/domains/invoices/view-invoice/[id]/not-found.tsx`. Do not add every boundary mechanically.
 
-## Access and Telemetry
+## Authentication ownership
 
-- Access rules, redirects, and the middleware belong to `react-auth`. Preserve them, and never add an authorization check in client code.
-- Rendering a route does not need its own span. Reuse the spans of the action or transport below it, and follow RFC 1001 for new ones.
+`sites/arolariu.ro/src/proxy.ts` is the live middleware boundary and protects only paths that start with `/admin`, through its own path
+check. Other established routes also model guest/public behavior in server code, for example
+`sites/arolariu.ro/src/app/domains/invoices/view-invoice/[id]/page.tsx`, while `sites/arolariu.ro/src/app/auth/page.tsx` performs a server
+redirect for an already authenticated user.
+
+Therefore:
+
+- inspect `sites/arolariu.ro/src/proxy.ts` before making any auth assumption;
+- preserve existing guest/public behavior when the task does not change it;
+- do not add ad hoc client-side authorization;
+- invoke `react-auth` and stop for approval before changing the middleware or its matcher, access rules, redirect behavior, or data
+  visibility.
+
+## Observability boundary
+
+Route rendering does not automatically justify a custom span. Reuse current instrumented action/transport boundaries such as
+`sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.ts`. If new telemetry is requested, inspect RFC 1001 and live
+instrumentation helpers, keep sensitive values out of attributes, and do not duplicate a span already owned below.

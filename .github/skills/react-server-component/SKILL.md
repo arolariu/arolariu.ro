@@ -50,8 +50,9 @@ description:
 ## Core Procedure
 
 1. Inspect the target, its parent and consumers, the nearest route layout, a same-category sibling, and colocated tests.
-2. Trace imports in both directions. Absence of `"use client"` is not proof of server-only execution. A server-compatible shared component
-   may be consumed below a client boundary, but it must not import server-only APIs.
+2. Trace imports in both directions. Absence of `"use client"` is not proof of server-only execution; the
+   [React server catalog](../../instructions/references/react-server.md) defines the three cases. A server-compatible shared component may
+   be consumed below a client boundary, but it must not import server-only APIs.
 3. Define the server-owned contract: input parameters, data source, cache/freshness, validation, access checks, and serializable output.
 4. Use private `server-only` helpers for server-owned reads. Do not add `"use server"` merely so a Server Component can call a function.
 5. Keep hooks, event handlers, browser APIs, mutable client state, and client Context below the smallest `react-client-component` boundary,
@@ -69,11 +70,16 @@ description:
 
 ## Resource Triggers
 
-| Trigger                                                                                                                                            | Load                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Before deciding route/server/client/data ownership                                                                                                 | [Server/client decision table](references/server-client-decision-table.md) |
-| Loading/error/empty/not-found, hydration, URL/search-parameter, route accessibility, responsive, theme, or motion edge case, or a new public route | [Route, hydration, and URL edge cases](references/route-ui-edge-cases.md)  |
-| Need a current route or server component sibling, or a live test for one                                                                           | [Live server components](examples/live-server-components.md)               |
+| Trigger                                                                                     | Load                                                                               |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Before deciding route/server/client/data ownership                                          | [Server/client decision table](references/server-client-decision-table.md)         |
+| New route or change spanning multiple server/route artifacts                                | [Server component artifact matrix](checklists/server-component-artifact-matrix.md) |
+| Hydration or URL/search-parameter edge case                                                 | [Hydration and URL edge cases](references/hydration-and-url-edge-cases.md)         |
+| Loading/error/empty/not-found, route accessibility, responsive, theme, or motion edge case  | [Route UI edge cases](references/route-ui-edge-cases.md)                           |
+| Need a current route or isolated server component sibling                                   | [Live server components](examples/live-server-components.md)                       |
+| A live sibling confirms a matching route/server-component shape                             | [Stable server component patterns](templates/stable-server-component-patterns.md)  |
+| Before selecting server-component/page test categories                                      | [Server component test matrix](checklists/server-component-test-matrix.md)         |
+| Concrete import-graph, serialization, metadata, hydration, route-boundary, or build failure | [Troubleshooting](references/troubleshooting.md)                                   |
 
 ## Verification
 
