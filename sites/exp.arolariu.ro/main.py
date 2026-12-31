@@ -16,6 +16,7 @@ from api.common import is_non_cacheable_path
 from api.config import router as config_router
 from api.health import router as health_router
 from api.run_time import router as run_time_router
+from config.emulator import seed_emulator_from_environment
 from config.loader import load_config
 from runtime.metrics import record_request
 from telemetry.bootstrap import (
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Prime the in-memory configuration snapshot during application startup."""
+    """Seed the local emulator when configured, then prime the in-memory configuration snapshot."""
 
     initialize_telemetry(_app)
     try:
@@ -43,6 +44,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             instrumentation_scope=__name__,
             attributes={"exp.lifecycle.phase": "startup"},
         ):
+            seed_emulator_from_environment()
             load_config()
         yield
     finally:

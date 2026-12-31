@@ -1,0 +1,182 @@
+"""Local Azure App Configuration emulator store for exp.arolariu.ro.
+
+The emulator is the only local home of configuration values. exp seeds it once from a developer-owned JSON file,
+reads snapshots from it, and writes ``/admin`` edits back to it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from azure.appconfiguration import AzureAppConfigurationClient, ConfigurationSetting
+from azure.core.exceptions import ResourceExistsError
+
+from config.catalog import get_config_registry
+from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
+
+logger = logging.getLogger(__name__)
+
+type SeedOverrides = dict[str, str]
+
+SEED_LABEL = "DEVELOPMENT"
+_OVERRIDE_PREFIX = "EXP_SEED_OVERRIDE__"
+_CONNECTION_TIMEOUT_SECONDS = 5
+_READ_TIMEOUT_SECONDS = 10
+_RETRY_TOTAL = 2
+
+
+@dataclass(frozen=True, slots=True)
+class SeedResult:
+    """Counts describing what one seeding pass did to the emulator."""
+
+    added: int
+    preserved: int
+    upserted: int
+
+
+def _create_client() -> AzureAppConfigurationClient:
+    """Create the SDK client for the emulator; the single patch point for tests."""
+
+    connection_string = get_appconfig_connection_string()
+    if connection_string is None:
+        raise RuntimeError("EXP_APPCONFIG_CONNECTION_STRING is required to reach the App Configuration emulator")
+
+    return AzureAppConfigurationClient.from_connection_string(
+        connection_string,
+        retry_total=_RETRY_TOTAL,
+        connection_timeout=_CONNECTION_TIMEOUT_SECONDS,
+        read_timeout=_READ_TIMEOUT_SECONDS,
+    )
+
+
+def read_seed_overrides(environ: Mapping[str, str]) -> SeedOverrides:
+    """Collect AppHost-owned keys from ``EXP_SEED_OVERRIDE__<Section>__<Name>`` variables.
+
+    A double underscore stands for ``:`` so ``EXP_SEED_OVERRIDE__Endpoints__Database__SQL`` becomes
+    ``Endpoints:Database:SQL``. Windows reports variable names in upper case; :func:`seed_emulator` restores the
+    spelling of known keys.
+    """
+
+    overrides: SeedOverrides = {}
+    for name, value in environ.items():
+        if not name.upper().startswith(_OVERRIDE_PREFIX):
+            continue
+
+        key = name[len(_OVERRIDE_PREFIX) :].replace("__", ":")
+        if not key.strip(":"):
+            raise ValueError(f"Environment variable {name} does not name a configuration key after {_OVERRIDE_PREFIX}")
+
+        overrides[key] = value
+
+    return overrides
+
+
+def load_emulator_config(label: str) -> dict[str, str]:
+    """Load every key stored under ``label`` from the emulator.
+
+    Raises:
+        RuntimeError: The emulator is unreachable or rejected the request. exp never serves an empty snapshot.
+    """
+
+    try:
+        client = _create_client()
+        return {setting.key: setting.value or "" for setting in client.list_configuration_settings(label_filter=label)}
+    except Exception as exception:
+        raise RuntimeError(
+            f"Failed to load configuration (label={label}) from the App Configuration emulator: "
+            f"{type(exception).__name__}"
+        ) from exception
+
+
+def write_emulator_value(key: str, value: str, label: str) -> bool:
+    """Persist one value and return ``True`` when the key already existed."""
+
+    client = _create_client()
+    setting = ConfigurationSetting(key=key, value=value, label=label)
+    try:
+        client.add_configuration_setting(setting)
+    except ResourceExistsError:
+        client.set_configuration_setting(setting)
+        return True
+
+    return False
+
+
+def _stringify_seed_value(key: str, value: object, seed_path: Path) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool | int | float):
+        return json.dumps(value)
+
+    kind = "null" if value is None else "an object" if isinstance(value, dict) else "an array"
+    raise ValueError(f"Seed file {seed_path}: key '{key}' must be a string, number, or boolean, but is {kind}")
+
+
+def _read_seed_file(seed_path: Path) -> dict[str, str]:
+    if not seed_path.is_file():
+        raise FileNotFoundError(
+            f"Seed file {seed_path} does not exist; copy config.local.example.json to config.local.json and edit it"
+        )
+
+    payload = json.loads(seed_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Seed file {seed_path} must contain a JSON object, but contains {type(payload).__name__}")
+
+    return {str(key): _stringify_seed_value(str(key), value, seed_path) for key, value in payload.items()}
+
+
+def _canonical_key(key: str, known_keys: Iterable[str]) -> str:
+    lookup = {known.lower(): known for known in known_keys}
+    return lookup.get(key.lower(), key)
+
+
+def seed_emulator(seed_path: Path, overrides: SeedOverrides, label: str) -> SeedResult:
+    """Seed the emulator from a developer-owned JSON file.
+
+    Developer keys are added only when missing, so values edited later through ``/admin`` survive restarts.
+    ``overrides`` carry AppHost-owned infrastructure keys that are upserted on every start.
+    """
+
+    entries = _read_seed_file(seed_path)
+    known_keys = [*get_config_registry(), *entries]
+    resolved_overrides = {_canonical_key(key, known_keys): value for key, value in overrides.items()}
+    client = _create_client()
+
+    added = preserved = 0
+    for key, value in entries.items():
+        if key in resolved_overrides:
+            continue
+
+        try:
+            client.add_configuration_setting(ConfigurationSetting(key=key, value=value, label=label))
+            added += 1
+        except ResourceExistsError:
+            preserved += 1
+
+    for key, value in resolved_overrides.items():
+        client.set_configuration_setting(ConfigurationSetting(key=key, value=value, label=label))
+
+    return SeedResult(added=added, preserved=preserved, upserted=len(resolved_overrides))
+
+
+def seed_emulator_from_environment() -> SeedResult | None:
+    """Seed the emulator when exp runs locally with a connection string and ``EXP_SEED_FILE``; otherwise do nothing."""
+
+    seed_file = os.getenv("EXP_SEED_FILE", "").strip()
+    if get_runtime_infra_mode() != "local" or get_appconfig_connection_string() is None or not seed_file:
+        return None
+
+    result = seed_emulator(Path(seed_file), read_seed_overrides(os.environ), SEED_LABEL)
+    logger.info(
+        "Seeded the App Configuration emulator (label=%s): %d added, %d preserved, %d upserted",
+        SEED_LABEL,
+        result.added,
+        result.preserved,
+        result.upserted,
+    )
+    return result

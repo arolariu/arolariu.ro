@@ -13,7 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from config.settings import get_refresh_interval_seconds, get_runtime_infra_mode
+from config.emulator import load_emulator_config
+from config.settings import (
+    get_appconfig_connection_string,
+    get_refresh_interval_seconds,
+    get_runtime_infra_mode,
+    supports_label_selection,
+)
 from telemetry.bootstrap import (
     record_config_load_metric,
     record_current_span_exception,
@@ -86,8 +92,8 @@ def _normalize_config_snapshot(payload: Mapping[object, object]) -> ConfigSnapsh
     return {str(key): str(value) for key, value in payload.items()}
 
 
-def _resolve_environment_label() -> str:
-    """Resolve the Azure App Configuration label for the current environment."""
+def resolve_environment_label() -> str:
+    """Resolve the App Configuration label for the current environment."""
 
     environment = (
         os.getenv("EXP_ENVIRONMENT")
@@ -138,7 +144,7 @@ def _load_azure_config(label: str | None = None) -> ConfigSnapshot:
     Args:
         label: The Azure App Configuration label to load. When ``None``, the
             label is resolved automatically from the environment via
-            :func:`_resolve_environment_label`.
+            :func:`resolve_environment_label`.
     """
 
     from azure.appconfiguration.provider import AzureAppConfigurationKeyVaultOptions, SettingSelector, load
@@ -151,7 +157,7 @@ def _load_azure_config(label: str | None = None) -> ConfigSnapshot:
     if not endpoint:
         raise RuntimeError("AZURE_APPCONFIG_ENDPOINT env var is required in azure mode")
 
-    resolved_label = label if label is not None else _resolve_environment_label()
+    resolved_label = label if label is not None else resolve_environment_label()
     logger.info("Loading config from Azure App Configuration (endpoint=%s, label=%s)", endpoint, resolved_label)
 
     config = load(
@@ -167,7 +173,22 @@ def _load_azure_config(label: str | None = None) -> ConfigSnapshot:
 def _load_config_for_infrastructure(infra: str) -> ConfigSnapshot:
     """Load configuration for the resolved infrastructure mode."""
 
-    return _load_azure_config() if infra == "azure" else _load_local_config()
+    if infra == "azure":
+        return _load_azure_config()
+
+    if get_appconfig_connection_string() is not None:
+        return load_emulator_config(resolve_environment_label())
+
+    return _load_local_config()
+
+
+def _load_config_for_label(label: str) -> ConfigSnapshot:
+    """Load one label from the active label-aware store."""
+
+    if get_runtime_infra_mode() == "azure":
+        return _load_azure_config(label=label)
+
+    return load_emulator_config(label)
 
 
 def load_config() -> ConfigSnapshot:
@@ -249,20 +270,19 @@ _ALLOWED_LABELS: frozenset[str] = frozenset({"DEVELOPMENT", "PRODUCTION"})
 
 
 def get_config_for_label(label: str) -> ConfigSnapshot:
-    """Return a configuration snapshot for the given Azure App Configuration label.
+    """Return a configuration snapshot for the given App Configuration label.
 
     Only ``DEVELOPMENT`` and ``PRODUCTION`` labels are accepted. Unknown labels
-    fall back to the default snapshot.  In local/non-azure mode the label is
-    ignored and the standard :func:`get_config` snapshot is returned, since
-    the local JSON file has no concept of labels.
+    fall back to the default snapshot. When the active store is not label-aware
+    (the legacy local JSON file), the label is ignored and the standard
+    :func:`get_config` snapshot is returned.
     """
 
     label = label.strip().upper()
     if label not in _ALLOWED_LABELS:
         return get_config()
 
-    infra = get_runtime_infra_mode()
-    if infra != "azure":
+    if not supports_label_selection():
         return get_config()
 
     refresh_interval = get_refresh_interval_seconds(allow_zero=True)
@@ -278,7 +298,7 @@ def get_config_for_label(label: str) -> ConfigSnapshot:
                 return dict(snapshot)
 
         logger.info("Loading label-specific config (label=%s)", label)
-        snapshot = _load_azure_config(label=label)
+        snapshot = _load_config_for_label(label)
         _config_by_label[label] = (snapshot, now)
         return dict(snapshot)
 

@@ -61,6 +61,19 @@ class TestBuildTimeAuthorization:
 
 
 class TestBuildTimeContract:
+    def test_selects_the_requested_label_when_the_store_is_label_aware(self, client: TestClient, appconfig):
+        appconfig.settings[("Site:Name", "PRODUCTION")] = "arolariu.ro"
+
+        with patch("api.build_time.get_config_for_label", return_value=_FULL_WEBSITE_CONFIG) as for_label:
+            response = client.get(
+                "/api/v1/build-time",
+                params={"for": "website", "label": "production"},
+                headers={"X-Exp-Target": "website"},
+            )
+
+        assert response.status_code == 200
+        for_label.assert_called_once_with("PRODUCTION")
+
     def test_returns_build_time_config_for_website(self, client: TestClient):
         with patch("api.build_time.get_config", return_value=_FULL_WEBSITE_CONFIG):
             response = client.get(

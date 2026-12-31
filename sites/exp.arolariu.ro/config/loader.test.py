@@ -119,6 +119,46 @@ class TestLoadLocalConfig:
         assert result["Feature:Limit"] == "5"
 
 
+class TestEmulatorMode:
+    def test_local_with_connection_string_loads_emulator_snapshot(self, appconfig, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
+        appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
+        appconfig.settings[("Site:Name", "PRODUCTION")] = "arolariu.ro"
+
+        assert config_loader.load_config() == {"Site:Name": "dev.arolariu.ro"}
+
+    def test_local_without_connection_string_keeps_json_path(self, tmp_path, monkeypatch):
+        import config.loader as config_loader
+
+        config_path = tmp_path / "config.json"
+        config_path.write_text(json.dumps({"Site:Name": "from-json"}), encoding="utf-8")
+        monkeypatch.setenv("EXP_LOCAL_CONFIG_PATH", str(config_path))
+
+        assert config_loader.load_config() == {"Site:Name": "from-json"}
+
+    def test_get_config_for_label_is_label_aware_in_emulator_mode(self, appconfig, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
+        appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
+        appconfig.settings[("Site:Name", "PRODUCTION")] = "arolariu.ro"
+        config_loader._config_by_label.clear()
+
+        assert config_loader.get_config_for_label("production") == {"Site:Name": "arolariu.ro"}
+        assert config_loader.get_config_for_label("DEVELOPMENT") == {"Site:Name": "dev.arolariu.ro"}
+
+    def test_get_config_for_label_ignores_the_label_without_a_label_aware_store(self, monkeypatch):
+        import config.loader as config_loader
+
+        config_loader._config = {"Site:Name": "default"}
+        config_loader._loaded = True
+        config_loader._config_by_label.clear()
+
+        assert config_loader.get_config_for_label("PRODUCTION") == {"Site:Name": "default"}
+
+
 class TestRefreshInterval:
     def test_is_refresh_due_when_interval_elapsed(self, monkeypatch):
         import config.loader as config_loader

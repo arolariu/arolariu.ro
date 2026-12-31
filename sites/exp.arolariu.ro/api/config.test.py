@@ -45,6 +45,19 @@ class TestConfigValidation:
 
 
 class TestConfigAuthorization:
+    def test_selects_the_requested_label_when_the_store_is_label_aware(self, client: TestClient, appconfig) -> None:
+        """A label is honored in local emulator mode, not only in Azure mode."""
+
+        with patch("api.config.get_config_for_label", return_value=_CONFIG_SNAPSHOT) as for_label:
+            response = client.get(
+                "/api/v1/config",
+                params={"name": "Endpoints:Service:Api", "label": "PRODUCTION"},
+                headers={"X-Exp-Local-Token": "local-dev-token"},
+            )
+
+        assert response.status_code == 200
+        for_label.assert_called_once_with("PRODUCTION")
+
     def test_requires_local_token_when_configured(self, client: TestClient) -> None:
         """Local mode should enforce the shared token when it is configured."""
 

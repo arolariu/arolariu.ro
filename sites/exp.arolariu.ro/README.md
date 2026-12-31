@@ -50,8 +50,10 @@ flowchart LR
     LOADER --> TELEMETRY
 
     subgraph LocalSources[Local mode]
-        LOCAL_JSON[config.json]
-        TEMPLATE_JSON[config.template.json]
+        EMULATOR[App Configuration emulator]
+        SEED_JSON[config.local.json seed]
+        LOCAL_JSON[config.json legacy]
+        TEMPLATE_JSON[config.template.json legacy]
     end
 
     subgraph AzureSources[Azure mode]
@@ -59,6 +61,8 @@ flowchart LR
         KEY_VAULT[Azure Key Vault references]
     end
 
+    LOADER --> EMULATOR
+    SEED_JSON -. seeds at startup .-> EMULATOR
     LOADER --> LOCAL_JSON
     LOADER --> TEMPLATE_JSON
     LOADER --> APP_CONFIG
@@ -72,6 +76,7 @@ The service keeps source and tests side-by-side directly under the service root:
 ```text
 api/
   admin.py
+  admin.test.py
   build_time.py
   build_time.test.py
   common.py
@@ -83,6 +88,8 @@ api/
 config/
   catalog.py
   catalog.test.py
+  emulator.py
+  emulator.test.py
   loader.py
   loader.test.py
   settings.py
@@ -105,7 +112,7 @@ conftest.py
 ```
 
 - `api/*` owns the public HTTP slices (`health`, `build-time`, `run-time`, `config`) and the operator `admin` UI/API
-- `config/*` owns target indexes, configuration loading, and shared env-driven runtime settings
+- `config/*` owns target indexes, configuration loading, the local emulator store and seeding, and shared env-driven runtime settings
 - `security/*` owns caller authorization
 - `runtime/*` owns process-local diagnostics that are useful for probes but never persisted across restarts
 - `telemetry/*` owns OpenTelemetry resource settings, exporter bootstrap, manual spans, custom metrics, and the health-probe telemetry
@@ -311,9 +318,10 @@ when the caller's identity is allow-listed for more than one of the key's target
 
 ### Optional `label` query parameter
 
-`/build-time`, `/run-time`, and `/config` accept an optional `label` that selects an Azure App Configuration label. The value is trimmed and
-uppercased. Only `DEVELOPMENT` and `PRODUCTION` are honored, and only when `INFRA=azure`. Any other value, and any other mode, uses the
-default snapshot (see `EXP_ENVIRONMENT`). Label-specific snapshots are cached and refreshed on the same interval as the default snapshot.
+`/build-time`, `/run-time`, and `/config` accept an optional `label` that selects an App Configuration label. The value is trimmed and
+uppercased. Only `DEVELOPMENT` and `PRODUCTION` are honored, and only when the store is label-aware: `INFRA=azure`, or a local App
+Configuration emulator (`EXP_APPCONFIG_CONNECTION_STRING` set). Any other value, and the legacy local JSON file, uses the default snapshot
+(see `EXP_ENVIRONMENT`). Label-specific snapshots are cached and refreshed on the same interval as the default snapshot.
 
 The API always sends `label=PRODUCTION`. The website server sends `PRODUCTION` or `DEVELOPMENT`, derived from `SITE_ENV`.
 
@@ -330,6 +338,10 @@ The API always sends `label=PRODUCTION`. The website server sends `PRODUCTION` o
 These routes read and write configuration, including secret values. Outside Azure mode (`INFRA=local` or `proxy`) they apply no
 authentication, so never expose the exp port beyond your machine. In Azure mode they apply a lightweight tenant check implemented in
 `api/admin.py`. The caller authorization described under "Security model" applies to `/api/v1/*` only.
+
+With a local App Configuration emulator (`EXP_APPCONFIG_CONNECTION_STRING` set), `PUT /admin/api/config/{key}` writes the value to the
+emulator under the current environment label (or the body's `label`) and refreshes the snapshot, so the edit survives an exp restart
+(`persisted: true` in the response). Without the emulator the edit stays in memory only and is lost on restart.
 
 ## Endpoint access patterns
 
@@ -723,10 +735,21 @@ az rest --method PUT --headers "Content-Type=application/json" --url "..." --bod
 
 ### Local
 
-- Source: `config.json`
-- Override path: `EXP_LOCAL_CONFIG_PATH`
-- Fallback: `config.template.json`
-- Docker Compose uses `config.docker.json` so containerized callers resolve Docker DNS names like `http://exp`
+With `EXP_APPCONFIG_CONNECTION_STRING` set, exp reads the local Azure App Configuration emulator (label `DEVELOPMENT`) and never reads a
+configuration file at request time:
+
+- The emulator is the only place local values live. It is created by the Aspire stack (`appconfig`, port `8483`).
+- At startup (`INFRA=local`, a connection string, and `EXP_SEED_FILE`) exp seeds the emulator from the developer-owned, git-ignored
+  `config.local.json` (copy `config.local.example.json` to start). Developer keys are added only when missing, so values edited later
+  through `/admin` are never overwritten; JSON strings, numbers, and booleans are stored as text (`true` -> `"true"`), while `null`,
+  objects, and arrays fail startup naming the key.
+- AppHost-owned infrastructure keys are passed as `EXP_SEED_OVERRIDE__<Key with ":" written "__">` (for example
+  `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`) and are upserted on every start so they track the running containers.
+- If the emulator is unreachable, exp fails startup instead of serving an empty snapshot.
+
+Legacy JSON path (deprecated; removed in a later change): without a connection string exp still reads `config.json`, the
+`EXP_LOCAL_CONFIG_PATH` override, or `config.template.json`, and Docker Compose uses `config.docker.json` so containerized callers resolve
+Docker DNS names like `http://exp`.
 
 ### Azure
 
@@ -807,21 +830,24 @@ flowchart LR
 
 ### Application settings (read by exp code)
 
-| Name                                  | Required       | Description                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `INFRA`                               | Yes            | `azure`, `local`, or `proxy`                                                                                                                                                                                                                                                                                       |
-| `AZURE_APPCONFIG_ENDPOINT`            | Azure only     | Azure App Configuration endpoint (e.g., `https://<name>.azconfig.io`)                                                                                                                                                                                                                                              |
-| `AZURE_CLIENT_ID`                     | Azure only     | User-assigned managed identity client ID for App Config + Key Vault access                                                                                                                                                                                                                                         |
-| `EXP_CALLER_API_IDS`                  | Azure only     | Comma-separated principal IDs allowed as `api` target                                                                                                                                                                                                                                                              |
-| `EXP_CALLER_WEBSITE_IDS`              | Azure only     | Comma-separated principal IDs allowed as `website` target                                                                                                                                                                                                                                                          |
-| `EXP_CALLER_INFRA_IDS`                | Azure only     | Comma-separated principal IDs for Infrastructure UAMI (merged into both targets). Alternative: append the infra ID to both `API_IDS` and `WEBSITE_IDS`                                                                                                                                                             |
-| `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` | Optional       | Snapshot refresh interval in seconds (default `300`; `0` disables automatic refresh; invalid or negative values fall back to `300`)                                                                                                                                                                                |
-| `EXP_LOCAL_SHARED_TOKEN`              | Optional       | Shared token for local/proxy mode                                                                                                                                                                                                                                                                                  |
-| `EXP_LOCAL_CONFIG_PATH`               | Optional       | Path (absolute, or relative to the working directory) to an alternate local config JSON (Aspire: `config.aspire.json`; selfhost: `/app/config.docker.json`)                                                                                                                                                        |
-| `EXP_ENVIRONMENT`                     | Optional       | Azure App Configuration label for the default snapshot (requests without an honored `label`): `Production` (exact case) selects `PRODUCTION`; any other value, or unset, selects `DEVELOPMENT`. Falls back to `AZURE_FUNCTIONS_ENVIRONMENT`, then `ENVIRONMENT`. Also used as the telemetry deployment environment |
-| `EXP_ENTRA_APP_CLIENT_ID`             | Azure admin UI | Entra ID app registration client ID used by the `/admin` sign-in; falls back to `MICROSOFT_PROVIDER_AUTHENTICATION_CLIENT_ID`                                                                                                                                                                                      |
-| `AZURE_TENANT_ID`                     | Azure admin UI | Tenant ID for the `/admin` tenant check; falls back to `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`                                                                                                                                                                                                                          |
-| `COMMIT_SHA` / `EXP_SERVICE_VERSION`  | Optional       | Telemetry `service.version` (defaults to the `pyproject.toml` version); `COMMIT_SHA` is also shown on the `/admin` page                                                                                                                                                                                            |
+| Name                                   | Required       | Description                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `INFRA`                                | Yes            | `azure`, `local`, or `proxy`                                                                                                                                                                                                                                                                                       |
+| `AZURE_APPCONFIG_ENDPOINT`             | Azure only     | Azure App Configuration endpoint (e.g., `https://<name>.azconfig.io`)                                                                                                                                                                                                                                              |
+| `AZURE_CLIENT_ID`                      | Azure only     | User-assigned managed identity client ID for App Config + Key Vault access                                                                                                                                                                                                                                         |
+| `EXP_CALLER_API_IDS`                   | Azure only     | Comma-separated principal IDs allowed as `api` target                                                                                                                                                                                                                                                              |
+| `EXP_CALLER_WEBSITE_IDS`               | Azure only     | Comma-separated principal IDs allowed as `website` target                                                                                                                                                                                                                                                          |
+| `EXP_CALLER_INFRA_IDS`                 | Azure only     | Comma-separated principal IDs for Infrastructure UAMI (merged into both targets). Alternative: append the infra ID to both `API_IDS` and `WEBSITE_IDS`                                                                                                                                                             |
+| `EXP_CONFIG_REFRESH_INTERVAL_SECONDS`  | Optional       | Snapshot refresh interval in seconds (default `300`; `0` disables automatic refresh; invalid or negative values fall back to `300`)                                                                                                                                                                                |
+| `EXP_LOCAL_SHARED_TOKEN`               | Optional       | Shared token for local/proxy mode                                                                                                                                                                                                                                                                                  |
+| `EXP_LOCAL_CONFIG_PATH`                | Deprecated     | Path (absolute, or relative to the working directory) to an alternate local config JSON; used only without `EXP_APPCONFIG_CONNECTION_STRING` (Aspire: `config.aspire.json`; selfhost: `/app/config.docker.json`)                                                                                                   |
+| `EXP_APPCONFIG_CONNECTION_STRING`      | Local emulator | Connection string (`Endpoint=http://localhost:8483;Id=...;Secret=...`) of the local App Configuration emulator; when set, local mode reads, seeds, and writes it instead of a JSON file                                                                                                                            |
+| `EXP_SEED_FILE`                        | Local emulator | Path to the developer-owned seed JSON (`config.local.json`); read once at startup to add missing keys to the emulator                                                                                                                                                                                              |
+| `EXP_SEED_OVERRIDE__<Section>__<Name>` | Local emulator | AppHost-owned key (`__` stands for `:`) upserted into the emulator on every start, such as `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`                                                                                                                                                                           |
+| `EXP_ENVIRONMENT`                      | Optional       | Azure App Configuration label for the default snapshot (requests without an honored `label`): `Production` (exact case) selects `PRODUCTION`; any other value, or unset, selects `DEVELOPMENT`. Falls back to `AZURE_FUNCTIONS_ENVIRONMENT`, then `ENVIRONMENT`. Also used as the telemetry deployment environment |
+| `EXP_ENTRA_APP_CLIENT_ID`              | Azure admin UI | Entra ID app registration client ID used by the `/admin` sign-in; falls back to `MICROSOFT_PROVIDER_AUTHENTICATION_CLIENT_ID`                                                                                                                                                                                      |
+| `AZURE_TENANT_ID`                      | Azure admin UI | Tenant ID for the `/admin` tenant check; falls back to `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`                                                                                                                                                                                                                          |
+| `COMMIT_SHA` / `EXP_SERVICE_VERSION`   | Optional       | Telemetry `service.version` (defaults to the `pyproject.toml` version); `COMMIT_SHA` is also shown on the `/admin` page                                                                                                                                                                                            |
 
 ### Telemetry settings
 

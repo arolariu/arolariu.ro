@@ -24,7 +24,7 @@ from api.common import (
 )
 from config.catalog import resolve_runtime_config
 from config.loader import extract_features, get_config, get_config_for_label
-from config.settings import get_runtime_infra_mode
+from config.settings import supports_label_selection
 from models import ApiRunTimeConfigDocumentResponse, WebsiteRunTimeConfigDocumentResponse
 from runtime.metrics import record_config_delivery
 from security.authz import authorize_target_request
@@ -60,7 +60,7 @@ def get_run_time(
         )
 
     requested_label = label.strip().upper()
-    if requested_label and get_runtime_infra_mode() == "azure":
+    if requested_label and supports_label_selection():
         config_snapshot = get_config_for_label(requested_label)
     else:
         config_snapshot = get_config()

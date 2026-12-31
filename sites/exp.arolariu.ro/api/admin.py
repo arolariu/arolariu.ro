@@ -10,8 +10,9 @@ import os
 from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from config.loader import get_config, update_config_value
-from config.settings import get_runtime_infra_mode
+from config.emulator import write_emulator_value
+from config.loader import get_config, refresh_config, resolve_environment_label, update_config_value
+from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +179,9 @@ async def admin_put_config(
 
     When ``label`` is provided in the JSON body and the service runs in Azure
     mode, writes the value directly to Azure App Configuration for that label.
-    Otherwise updates only the in-memory snapshot.
+    With a local App Configuration emulator, writes to it (default label: the
+    current environment) and refreshes the snapshot. Otherwise updates only
+    the in-memory snapshot.
     """
 
     auth_error = _require_auth(authorization)
@@ -204,6 +207,20 @@ async def admin_put_config(
         except Exception as exc:
             logger.warning("Failed to set config key '%s' (label=%s): %s", key, label, exc)
             return JSONResponse({"error": f"Failed to persist: {exc}"}, status_code=500)
+
+    if not _is_azure_mode() and get_appconfig_connection_string() is not None:
+        emulator_label = str(label).strip() if label else resolve_environment_label()
+        try:
+            existed = write_emulator_value(key, str(value), emulator_label)
+            refresh_config()
+        except Exception as exc:
+            logger.warning("Failed to set config key '%s' (label=%s): %s", key, emulator_label, exc)
+            return JSONResponse({"error": f"Failed to persist: {exc}"}, status_code=500)
+
+        return JSONResponse(
+            {"key": key, "value": str(value), "existed": existed, "persisted": True},
+            status_code=200 if existed else 201,
+        )
 
     existed = update_config_value(key, str(value))
     status = 200 if existed else 201

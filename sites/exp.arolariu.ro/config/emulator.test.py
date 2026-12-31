@@ -1,0 +1,168 @@
+"""Tests for the local App Configuration emulator store."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from azure.core.exceptions import ServiceRequestError
+
+import config.emulator as emulator
+
+_CONNECTION_STRING = "Endpoint=http://localhost:8483;Id=a;Secret=b"
+
+
+def _write_seed(tmp_path: Path, payload: object) -> Path:
+    seed_path = tmp_path / "config.local.json"
+    seed_path.write_text(json.dumps(payload), encoding="utf-8")
+    return seed_path
+
+
+class TestSeed:
+    def test_seed_adds_missing_keys_and_preserves_existing_values(self, appconfig, tmp_path):
+        appconfig.settings[("Site:Name", "DEVELOPMENT")] = "edited-in-admin"
+        seed_path = _write_seed(tmp_path, {"Site:Name": "from-seed", "Site:Url": "https://localhost:3000"})
+
+        result = emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert result == emulator.SeedResult(added=1, preserved=1, upserted=0)
+        assert appconfig.settings[("Site:Name", "DEVELOPMENT")] == "edited-in-admin"
+        assert appconfig.settings[("Site:Url", "DEVELOPMENT")] == "https://localhost:3000"
+
+    def test_seed_upserts_override_keys_every_start(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Endpoints:Database:SQL": "from-seed", "Site:Name": "dev"})
+        overrides = {"Endpoints:Database:SQL": "Server=localhost,8082"}
+
+        first = emulator.seed_emulator(seed_path, overrides, "DEVELOPMENT")
+        appconfig.settings[("Endpoints:Database:SQL", "DEVELOPMENT")] = "stale"
+        second = emulator.seed_emulator(seed_path, overrides, "DEVELOPMENT")
+
+        assert first == emulator.SeedResult(added=1, preserved=0, upserted=1)
+        assert second == emulator.SeedResult(added=0, preserved=1, upserted=1)
+        assert appconfig.settings[("Endpoints:Database:SQL", "DEVELOPMENT")] == "Server=localhost,8082"
+
+    def test_seed_writes_override_keys_absent_from_the_seed_file(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Site:Name": "dev"})
+
+        result = emulator.seed_emulator(seed_path, {"Endpoints:Service:Api": "https://localhost:5000"}, "DEVELOPMENT")
+
+        assert result.upserted == 1
+        assert appconfig.settings[("Endpoints:Service:Api", "DEVELOPMENT")] == "https://localhost:5000"
+
+    def test_seed_restores_key_case_lost_by_windows_environment_variables(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Endpoints:Database:SQL": "from-seed"})
+        overrides = {
+            "ENDPOINTS:DATABASE:SQL": "from-apphost",
+            "ENDPOINTS:SERVICE:API": "https://localhost:5000",
+        }
+
+        emulator.seed_emulator(seed_path, overrides, "DEVELOPMENT")
+
+        assert appconfig.settings == {
+            ("Endpoints:Database:SQL", "DEVELOPMENT"): "from-apphost",
+            ("Endpoints:Service:Api", "DEVELOPMENT"): "https://localhost:5000",
+        }
+
+    def test_seed_stringifies_scalars(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Flag:Enabled": True, "Limit:Count": 5, "Ratio:Value": 1.5})
+
+        emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert appconfig.settings[("Flag:Enabled", "DEVELOPMENT")] == "true"
+        assert appconfig.settings[("Limit:Count", "DEVELOPMENT")] == "5"
+        assert appconfig.settings[("Ratio:Value", "DEVELOPMENT")] == "1.5"
+
+    @pytest.mark.parametrize("bad_value", [None, {"nested": "object"}, ["a", "list"]])
+    def test_seed_rejects_null_object_and_array_values(self, appconfig, tmp_path, bad_value):
+        seed_path = _write_seed(tmp_path, {"Good:Key": "ok", "Bad:Key": bad_value})
+
+        with pytest.raises(ValueError, match="Bad:Key"):
+            emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert appconfig.settings == {}
+
+    def test_seed_rejects_a_non_object_root(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, ["not", "an", "object"])
+
+        with pytest.raises(ValueError, match="JSON object"):
+            emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+    def test_seed_names_a_missing_seed_file(self, appconfig, tmp_path):
+        with pytest.raises(FileNotFoundError, match=r"config\.local\.json"):
+            emulator.seed_emulator(tmp_path / "config.local.json", {}, "DEVELOPMENT")
+
+
+class TestReadSeedOverrides:
+    def test_read_seed_overrides_maps_double_underscore_to_colon(self):
+        environ = {
+            "EXP_SEED_OVERRIDE__Endpoints__Database__SQL": "Server=localhost",
+            "EXP_SEED_OVERRIDE__Site__Name": "dev.arolariu.ro",
+            "EXP_APPCONFIG_CONNECTION_STRING": _CONNECTION_STRING,
+            "PATH": "ignored",
+        }
+
+        assert emulator.read_seed_overrides(environ) == {
+            "Endpoints:Database:SQL": "Server=localhost",
+            "Site:Name": "dev.arolariu.ro",
+        }
+
+    def test_read_seed_overrides_rejects_a_variable_without_a_key(self):
+        with pytest.raises(ValueError, match="EXP_SEED_OVERRIDE__"):
+            emulator.read_seed_overrides({"EXP_SEED_OVERRIDE__": "value"})
+
+
+class TestLoadAndWrite:
+    def test_load_emulator_config_scopes_to_label(self, appconfig):
+        appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev"
+        appconfig.settings[("Site:Name", "PRODUCTION")] = "prod"
+
+        assert emulator.load_emulator_config("DEVELOPMENT") == {"Site:Name": "dev"}
+
+    def test_load_emulator_config_raises_when_emulator_unreachable(self, monkeypatch):
+        class UnreachableClient:
+            def list_configuration_settings(self, *, label_filter: str):
+                raise ServiceRequestError("connection refused")
+
+        monkeypatch.setattr(emulator, "_create_client", lambda: UnreachableClient())
+
+        with pytest.raises(RuntimeError, match="DEVELOPMENT"):
+            emulator.load_emulator_config("DEVELOPMENT")
+
+    def test_write_emulator_value_reports_whether_the_key_existed(self, appconfig):
+        created = emulator.write_emulator_value("Site:Name", "first", "DEVELOPMENT")
+        updated = emulator.write_emulator_value("Site:Name", "second", "DEVELOPMENT")
+
+        assert created is False
+        assert updated is True
+        assert appconfig.settings[("Site:Name", "DEVELOPMENT")] == "second"
+
+
+class TestSeedFromEnvironment:
+    def test_seeds_only_when_local_with_connection_string_and_seed_file(self, appconfig, tmp_path, monkeypatch):
+        seed_path = _write_seed(tmp_path, {"Site:Name": "dev"})
+        monkeypatch.setenv("EXP_SEED_FILE", str(seed_path))
+        monkeypatch.setenv("EXP_SEED_OVERRIDE__Site__Url", "https://localhost:3000")
+
+        result = emulator.seed_emulator_from_environment()
+
+        assert result == emulator.SeedResult(added=1, preserved=0, upserted=1)
+        assert appconfig.settings[("Site:Url", "DEVELOPMENT")] == "https://localhost:3000"
+
+    def test_skips_without_a_connection_string(self, appconfig, tmp_path, monkeypatch):
+        monkeypatch.delenv("EXP_APPCONFIG_CONNECTION_STRING")
+        monkeypatch.setenv("EXP_SEED_FILE", str(_write_seed(tmp_path, {"Site:Name": "dev"})))
+
+        assert emulator.seed_emulator_from_environment() is None
+        assert appconfig.settings == {}
+
+    def test_skips_without_a_seed_file(self, appconfig):
+        assert emulator.seed_emulator_from_environment() is None
+        assert appconfig.settings == {}
+
+    def test_skips_in_azure_mode(self, appconfig, tmp_path, monkeypatch):
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_SEED_FILE", str(_write_seed(tmp_path, {"Site:Name": "dev"})))
+
+        assert emulator.seed_emulator_from_environment() is None
+        assert appconfig.settings == {}

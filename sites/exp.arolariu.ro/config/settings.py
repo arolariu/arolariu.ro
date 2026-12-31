@@ -17,6 +17,21 @@ def get_runtime_infra_mode(*, default: str = DEFAULT_INFRA_MODE) -> str:
     return normalized or default
 
 
+def get_appconfig_connection_string() -> str | None:
+    """Return the local App Configuration emulator connection string, or ``None`` when it is blank or unset."""
+
+    return os.getenv("EXP_APPCONFIG_CONNECTION_STRING", "").strip() or None
+
+
+def supports_label_selection() -> bool:
+    """Return whether the active configuration store can serve a specific label.
+
+    Azure App Configuration and the local emulator are label-aware; the legacy local JSON file is not.
+    """
+
+    return get_runtime_infra_mode() == "azure" or get_appconfig_connection_string() is not None
+
+
 def get_refresh_interval_seconds(*, allow_zero: bool = False) -> int:
     """Return the configured snapshot refresh interval in seconds.
 
