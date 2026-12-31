@@ -532,10 +532,9 @@ For properties, use `<value>` tag to describe what the property represents:
 /// </value>
 /// <remarks>
 /// This activity source covers:
-/// - Configuration loading and management
-/// - Key Vault secret retrieval operations
-/// - Validation and utility operations
-/// - Shared service interactions
+/// - Fetching configuration values from the exp service (<c>exp.config.fetch</c>)
+/// - The availability check of the exp service (<c>exp.ping</c>)
+/// - The background refresh cycle of the configuration
 /// </remarks>
 public static readonly ActivitySource CommonPackageTracing = new("arolariu.Backend.Common");
 ```

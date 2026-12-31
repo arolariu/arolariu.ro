@@ -22,10 +22,10 @@ dependencies created by symbolic output references. Add `dependsOn` only when a 
 // 3. Observability → Creates monitoring resources (depends on: Identity, Configuration)
 // 4. Storage       → Creates storage, databases, ACR (depends on: Identity)
 // 5. Compute       → Creates App Service Plans (depends on: Identity)
-// 6. Sites         → Deploys web applications (depends on: Storage, Configuration)
+// 6. Sites         → Deploys web applications (depends on: Identity, Configuration, Observability, Storage, Compute)
 // 7. Network       → Creates Front Door, DNS (depends on: Sites)
-// 8. Bindings      → Configures custom domains (depends on: Sites, Network)
-// 9. AI            → Deploys Azure OpenAI (depends on: Configuration)
+// 8. Bindings      → Configures custom domains (depends on: Compute, Sites, Network)
+// 9. AI            → Deploys Azure AI Foundry (no dependencies)
 // 10. RBAC         → Resource-scoped role assignments (depends on: respective resources)
 ```
 
@@ -45,8 +45,8 @@ The live effective DAG is:
 | RBAC modules  | The resource-producing groups whose outputs each module consumes |
 
 Sites' extra edges come from identity, monitoring, and plan outputs even though its explicit `dependsOn` lists only Storage and
-Configuration. Bindings similarly consumes Compute outputs. Conversely, AI currently has no Configuration reference or explicit dependency
-despite the header comment; treat that as live documentation drift, not an edge to assume or add without an approved infrastructure change.
+Configuration. Bindings similarly consumes Compute outputs. AI references no other module and has no explicit dependency; do not assume or
+add an edge without an approved infrastructure change.
 
 Module groups 1–9 use `deploymentFile.bicep` orchestrators (for example `observability/deploymentFile.bicep` and
 `storage/deploymentFile.bicep`) that wire sub-modules and re-expose only the outputs the facade needs. RBAC is the deliberate exception:
