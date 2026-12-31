@@ -19,7 +19,7 @@ public sealed class LocalIdentityEndpointTests
   [TestMethod]
   public async Task Health_Always_ReturnsHealthyJson()
   {
-    await using var fixture = new IdentityApplication();
+    await using IdentityApplication fixture = await IdentityApplication.CreateAsync();
     DefaultHttpContext context = await fixture.InvokeAsync("/health");
     Assert.AreEqual(200, context.Response.StatusCode);
     using JsonDocument json = ReadBody(context);
@@ -31,7 +31,7 @@ public sealed class LocalIdentityEndpointTests
   [TestMethod]
   public async Task Personas_Always_ReturnsFixedCatalogShape()
   {
-    await using var fixture = new IdentityApplication();
+    await using IdentityApplication fixture = await IdentityApplication.CreateAsync();
     using JsonDocument json = ReadBody(await fixture.InvokeAsync("/personas"));
     JsonElement[] personas = json.RootElement.EnumerateArray().ToArray();
     Assert.HasCount(4, personas);
@@ -53,7 +53,7 @@ public sealed class LocalIdentityEndpointTests
   [DataRow("dmitryi")]
   public async Task Token_KnownPersona_ReturnsSignedTokenAndNoStore(string key)
   {
-    await using var fixture = new IdentityApplication();
+    await using IdentityApplication fixture = await IdentityApplication.CreateAsync();
     DefaultHttpContext context = await fixture.InvokeAsync("/personas/{key}/token", key);
     Assert.AreEqual(200, context.Response.StatusCode);
     Assert.AreEqual("no-store", context.Response.Headers.CacheControl.ToString());
@@ -72,7 +72,7 @@ public sealed class LocalIdentityEndpointTests
   [TestMethod]
   public async Task Token_UnknownPersona_ReturnsNotFoundAndNoStore()
   {
-    await using var fixture = new IdentityApplication();
+    await using IdentityApplication fixture = await IdentityApplication.CreateAsync();
     DefaultHttpContext context = await fixture.InvokeAsync("/personas/{key}/token", "unknown");
     Assert.AreEqual(404, context.Response.StatusCode);
     Assert.AreEqual("no-store", context.Response.Headers.CacheControl.ToString());
@@ -82,7 +82,7 @@ public sealed class LocalIdentityEndpointTests
   [TestMethod]
   public async Task Cors_Startup_PreservesOriginMethodAndHeaderPolicy()
   {
-    await using var fixture = new IdentityApplication();
+    await using IdentityApplication fixture = await IdentityApplication.CreateAsync();
     CorsOptions options = fixture.Application.Services.GetRequiredService<IOptions<CorsOptions>>().Value;
     CorsPolicy policy = options.GetPolicy(options.DefaultPolicyName)
       ?? throw new InvalidOperationException("CORS policy is required.");
@@ -100,12 +100,17 @@ public sealed class LocalIdentityEndpointTests
 
   private sealed class IdentityApplication : IAsyncDisposable
   {
-    private readonly string path = Path.GetTempFileName();
+    private readonly StubExpHandler expHandler;
     internal WebApplication Application { get; }
-    internal IdentityApplication()
+
+    private IdentityApplication(WebApplication application, StubExpHandler expHandler)
     {
-      File.WriteAllText(path,
-        """{"Auth:JWT:Issuer":"issuer","Auth:JWT:Audience":"audience","Auth:JWT:Secret":"local-test-secret-at-least-thirty-two-bytes"}""");
+      Application = application;
+      this.expHandler = expHandler;
+    }
+
+    internal static async Task<IdentityApplication> CreateAsync()
+    {
       WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
       {
         Args = [],
@@ -113,12 +118,16 @@ public sealed class LocalIdentityEndpointTests
       });
       builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
       {
-        ["LOCAL_CONFIG_PATH"] = path,
+        ["EXP_PROXY_URL"] = "http://localhost:5002",
         ["LOCAL_SWAGGER_ORIGIN"] = "http://localhost:5000",
         ["urls"] = "http://localhost:5011",
       });
-      Application = global::LocalDevelopment.Identity.Program.BuildApplication(builder);
+      var handler = new StubExpHandler(StubExpHandler.ValidJwtValues);
+      WebApplication application = await global::LocalDevelopment.Identity.Program
+        .BuildApplicationAsync(builder, handler, CancellationToken.None);
+      return new IdentityApplication(application, handler);
     }
+
     internal async Task<DefaultHttpContext> InvokeAsync(string route, string? key = null)
     {
       RouteEndpoint endpoint = ((IEndpointRouteBuilder)Application).DataSources
@@ -137,7 +146,7 @@ public sealed class LocalIdentityEndpointTests
     public async ValueTask DisposeAsync()
     {
       await Application.DisposeAsync();
-      File.Delete(path);
+      expHandler.Dispose();
     }
   }
 }

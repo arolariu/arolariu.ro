@@ -22,19 +22,16 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 internal sealed class NativeResetFixture : IAsyncDisposable
 {
   private readonly DistributedApplication application;
-  private readonly string identityConfigPath;
   internal LocalDataResetResources Resources { get; }
   internal FixtureInteraction Confirmation { get; }
   internal ResourceCommandService Commands => application.Services.GetRequiredService<ResourceCommandService>();
   internal ResourceNotificationService Notifications => application.Services.GetRequiredService<ResourceNotificationService>();
 
-  private NativeResetFixture(DistributedApplication application, LocalDataResetResources resources, FixtureInteraction confirmation,
-    string identityConfigPath)
+  private NativeResetFixture(DistributedApplication application, LocalDataResetResources resources, FixtureInteraction confirmation)
   {
     this.application = application;
     Resources = resources;
     Confirmation = confirmation;
-    this.identityConfigPath = identityConfigPath;
   }
 
   internal static async Task<NativeResetFixture> StartAsync(string scope, string password, CancellationToken token,
@@ -91,19 +88,15 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     }
     string server = Path.Combine(AppContext.BaseDirectory, "Fixtures", "healthy-process.py");
     var exp = builder.AddExecutable("exp", "python", AppContext.BaseDirectory, "-u", server)
+      .WithEnvironment("EXP_FIXTURE_JWT_ISSUER", "https://local-fixture.invalid")
+      .WithEnvironment("EXP_FIXTURE_JWT_AUDIENCE", "https://local-fixture-api.invalid")
+      .WithEnvironment("EXP_FIXTURE_JWT_SECRET", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)))
       .WithHttpEndpoint(port: FreePort(), env: "PORT", isProxied: false).WithHttpHealthCheck("/health");
-    string identityConfig = Path.Combine(Path.GetTempPath(), $"{scope}.identity.json");
-    await File.WriteAllTextAsync(identityConfig, JsonSerializer.Serialize(new Dictionary<string, string>
-    {
-      ["Auth:JWT:Issuer"] = "https://local-fixture.invalid",
-      ["Auth:JWT:Audience"] = "https://local-fixture-api.invalid",
-      ["Auth:JWT:Secret"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
-    }), token);
     var identity = builder.AddProject<Projects.LocalDevelopment_Identity>("local-identities", launchProfileName: null)
       .WithHttpEndpoint(port: FreePort(), name: "http", isProxied: false)
       .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
       .WithEnvironment("INFRA", "local")
-      .WithEnvironment("LOCAL_CONFIG_PATH", identityConfig)
+      .WithEnvironment("EXP_PROXY_URL", exp.GetEndpoint("http"))
       .WithEnvironment("LOCAL_SWAGGER_ORIGIN", "http://localhost:5000")
       .WithHttpHealthCheck("/health");
     var api = builder.AddExecutable("api", "python", AppContext.BaseDirectory, "-u", server)
@@ -124,10 +117,8 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     var confirmation = (FixtureInteraction)interaction;
     builder.Services.AddSingleton(interaction);
     builder.AddLocalDataReset(resources);
-    DistributedApplication app;
-    try { app = builder.Build(); }
-    catch { File.Delete(identityConfig); throw; }
-    var fixture = new NativeResetFixture(app, resources, confirmation, identityConfig);
+    DistributedApplication app = builder.Build();
+    var fixture = new NativeResetFixture(app, resources, confirmation);
     try
     {
       using var startup = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -186,11 +177,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
   {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
     try { await application.StopAsync(timeout.Token); }
-    finally
-    {
-      try { await application.DisposeAsync(); }
-      finally { File.Delete(identityConfigPath); }
-    }
+    finally { await application.DisposeAsync(); }
   }
 
   internal static async Task DeleteVolumesAsync(string scope)

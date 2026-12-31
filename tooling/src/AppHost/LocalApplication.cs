@@ -29,7 +29,7 @@ internal static class LocalApplication
     LocalInfrastructure infrastructure = builder.AddInfrastructure(sqlPassword);
     var exp = builder.AddExp(layout);
     var bootstrap = builder.AddBootstrap(builder.Configuration["SEED_DATA_DIRECTORY"] ?? "SeedData");
-    var identity = builder.AddIdentity(layout);
+    var identity = builder.AddIdentity();
     var npmInstall = builder.AddSharedNpmInstall(layout.RootDirectory);
     var api = builder.AddApi();
     var website = builder.AddWebsite(layout);
@@ -38,6 +38,7 @@ internal static class LocalApplication
     bootstrap.WithReference(infrastructure.CosmosDatabase)
       .WithReference(infrastructure.Blobs)
       .WithReference(infrastructure.Queues);
+    identity.WithEnvironment("EXP_PROXY_URL", exp.GetEndpoint("http"));
     api.WithReference(exp)
       .WithEnvironment("EXP_PROXY_URL", exp.GetEndpoint("http"))
       .WithEnvironment("LOCAL_DEVELOPMENT_IDENTITY_URL", identity.GetEndpoint("http"));

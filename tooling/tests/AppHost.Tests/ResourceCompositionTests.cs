@@ -461,7 +461,8 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual("Development", identity["DOTNET_ENVIRONMENT"]);
     Assert.AreEqual("local", identity["INFRA"]);
     Assert.AreEqual("https://localhost:5000", identity["LOCAL_SWAGGER_ORIGIN"]);
-    StringAssert.EndsWith((string)identity["LOCAL_CONFIG_PATH"], "config.aspire.json");
+    Assert.IsTrue(identity.ContainsKey("EXP_PROXY_URL"));
+    Assert.IsFalse(identity.ContainsKey("LOCAL_CONFIG_PATH"));
     var exp = await ResolveEnvironmentAsync(graph.Builder, graph.Exp.Resource);
     Assert.AreEqual("http/protobuf", exp["OTEL_EXPORTER_OTLP_PROTOCOL"]);
     Assert.AreEqual("https://localhost:21031", exp["OTEL_EXPORTER_OTLP_ENDPOINT"]);

@@ -11,22 +11,33 @@ using Microsoft.Extensions.DependencyInjection;
 internal static class Program
 {
   /// <summary>Runs the loopback-only local persona service.</summary>
-  public static void Main(string[] args)
+  public static async Task Main(string[] args)
   {
     WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-    BuildApplication(builder).Run();
+    WebApplication app = await BuildApplicationAsync(builder, expHandler: null, CancellationToken.None)
+      .ConfigureAwait(false);
+    await app.RunAsync().ConfigureAwait(false);
   }
 
-  internal static WebApplication BuildApplication(WebApplicationBuilder builder)
+  internal static async Task<WebApplication> BuildApplicationAsync(
+    WebApplicationBuilder builder,
+    HttpMessageHandler? expHandler,
+    CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(builder);
-    string configPath = builder.Configuration["LOCAL_CONFIG_PATH"]
-      ?? throw new InvalidOperationException("LOCAL_CONFIG_PATH is required.");
+    string expUrl = builder.Configuration["EXP_PROXY_URL"]
+      ?? throw new InvalidOperationException("EXP_PROXY_URL is required.");
     string swaggerOrigin = builder.Configuration["LOCAL_SWAGGER_ORIGIN"]
       ?? throw new InvalidOperationException("LOCAL_SWAGGER_ORIGIN is required.");
-    LocalIdentityOptions options = LocalIdentityOptions.Load(
-      configPath,
-      swaggerOrigin);
+
+    using HttpClient exp = expHandler is null
+      ? new HttpClient()
+      : new HttpClient(expHandler, disposeHandler: false);
+    exp.BaseAddress = new Uri(expUrl);
+    exp.Timeout = TimeSpan.FromSeconds(10);
+    LocalIdentityOptions options = await LocalIdentityOptions
+      .LoadAsync(exp, swaggerOrigin, cancellationToken)
+      .ConfigureAwait(false);
 
     string? configuredUrls =
       builder.Configuration[WebHostDefaults.ServerUrlsKey]
