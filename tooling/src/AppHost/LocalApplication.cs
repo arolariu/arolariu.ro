@@ -6,6 +6,7 @@ using AppHost.Applications.Exp;
 using AppHost.Applications.JavaScript;
 using AppHost.Applications.Website;
 using AppHost.Infrastructure;
+using AppHost.Infrastructure.Configuration;
 using AppHost.LocalDevelopment;
 using AppHost.LocalDevelopment.Reset;
 using AppHost.Repository;
@@ -27,7 +28,7 @@ internal static class LocalApplication
     IDistributedApplicationBuilder builder, RepositoryLayout layout, string sqlPassword)
   {
     LocalInfrastructure infrastructure = builder.AddInfrastructure(sqlPassword);
-    var exp = builder.AddExp(layout);
+    var exp = builder.AddExp(layout, AppConfigurationResources.CreateConnectionString(), sqlPassword);
     var bootstrap = builder.AddBootstrap(builder.Configuration["SEED_DATA_DIRECTORY"] ?? "SeedData");
     var identity = builder.AddIdentity();
     var npmInstall = builder.AddSharedNpmInstall(layout.RootDirectory);
@@ -75,6 +76,7 @@ internal static class LocalApplication
     exp.WaitFor(infrastructure.SqlDatabase)
       .WaitFor(infrastructure.Cosmos)
       .WaitFor(infrastructure.Storage)
+      .WaitFor(infrastructure.Configuration)
       .WaitForCompletion(bootstrap);
     identity.WaitFor(exp);
     api.WaitForCompletion(bootstrap).WaitFor(identity).WaitFor(exp);
