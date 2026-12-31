@@ -24,7 +24,8 @@ symmetry.
 - **DTO/domain contract:** keep provider SDK types below the Broker boundary and transport types out of domain services unless the current
   public Management contract explicitly owns them.
 - **Services:** add only the highest owner and lower behavior actually needed; unchanged pass-through layers may need a method but not a new
-  service type.
+  service type. Add a `*.Validations.cs` partial only where the layer has something to validate; Orchestration, Processing, and Management
+  have none today.
 - **Exceptions:** reuse an established family when semantics match. Add a type only when callers must distinguish a new classified outcome.
 - **DI:** update `sites/api.arolariu.ro/src/Invoices/Modules/WebApplicationBuilderExtensions.cs` only for a new/replaced implementation or
   lifetime requirement.
@@ -36,11 +37,14 @@ symmetry.
 
 ## Live Inventory Anchors
 
-- Adapter and mapping: `sites/api.arolariu.ro/src/Invoices/Endpoints/`
+- Adapter and route mapping: `sites/api.arolariu.ro/src/Invoices/Endpoints/`
+- DTO mapping (`From*` and `To*` methods): `sites/api.arolariu.ro/src/Invoices/DTOs/`
 - Services: `sites/api.arolariu.ro/src/Invoices/Services/`
 - Brokers: `sites/api.arolariu.ro/src/Invoices/Brokers/`
 - Registration: `sites/api.arolariu.ro/src/Invoices/Modules/WebApplicationBuilderExtensions.cs`
 - Layer graph test:
   `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceStandardLayeringArchitectureTests.cs`
+- Adapter and public contract test:
+  `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceUnifiedLayeringArchitectureTests.cs`
 
 An `—` is intentional: the hierarchy is a dependency rule, not a scaffolding requirement.

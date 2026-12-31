@@ -168,7 +168,7 @@ Do not use when the page is an API contract, an architecture decision, a generat
 
 ### Provenance
 
-- `docs/rfc/TEMPLATE.md`
+- `docs/RFC_TEMPLATE.md`
 - `docs/rfc/README.md`
 - `.github/agent-governance/operating-protocol.md`
 
@@ -190,7 +190,7 @@ validation, rollout, and index updates from the approval record and current repo
 Do not use without approval, when an existing RFC owns the decision, when the change is only a local implementation detail, or when
 protected-risk choices remain unresolved.
 
-Use the canonical [`docs/rfc/TEMPLATE.md`](../../../../docs/rfc/TEMPLATE.md) instead of copying an RFC skeleton into this skill.
+Use the canonical [`docs/RFC_TEMPLATE.md`](../../../../docs/RFC_TEMPLATE.md) instead of copying an RFC skeleton into this skill.
 
 When completing the canonical template:
 

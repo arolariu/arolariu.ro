@@ -22,7 +22,7 @@ Owns C# language and library-level conventions. API layering belongs to the back
 - Avoid broad null-forgiving operators.
 - Use primary constructors and collection expressions where they improve clarity and match neighboring code.
 - Public APIs have useful XML documentation.
-- Async library/service code uses `.ConfigureAwait(false)`.
+- Async library/service code uses `.ConfigureAwait(false)`. It is optional in tests.
 - Never use `.Result`, `.Wait()`, or another sync-over-async pattern.
 - Preserve cancellation tokens where the public contract provides them.
 - Catch only exceptions that can be classified or enriched.
@@ -35,11 +35,14 @@ Open `references/csharp.md` only when the task needs one of:
 
 - deciding between a primary constructor and a validating conventional constructor;
 - a nullable/null-forgiving decision at a Broker, DTO, or public boundary;
-- an example of a weak XML comment and its correction;
+- writing or correcting XML documentation beyond a one-line summary;
 - an async/cancellation/`ConfigureAwait` or exception-classification edge case not resolved by the rules above;
 - a warnings-as-errors or analyzer-suppression question.
 
-RFC 2004 owns the rules for XML documentation. The catalog adds examples to the rules in this file and does not change them.
+RFC 2004 owns the rules for XML documentation, and `docs/backend/configureawait-best-practices.md` explains `ConfigureAwait`.
+
+The catalog does not redefine these rules or the verification/escalation sections below; it only adds repository-specific examples and
+anti-patterns.
 
 ## Validation
 

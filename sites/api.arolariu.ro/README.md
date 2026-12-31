@@ -1,98 +1,193 @@
 # api.arolariu.ro
 
-The backend of arolariu.ro: a .NET Minimal API that stores invoices and merchants, analyzes receipts, and manages identities.
-
-Versions and commands are in the root [`AGENTS.md`](../../AGENTS.md). The [`AGENTS.md`](./AGENTS.md) in this folder maps the source tree and
-holds the rules for a change.
-
-## Run it
-
-From the repository root:
-
-```bash
-npm run dev -- --engine rancher   # or podman; starts everything through Aspire
-npm run dev:api                   # starts only the API
-```
-
-Start only the API when exp and the data stores already run. The [development guide](../../DEVELOPMENT.md) covers setup, modes, and
-debugging.
-
-The API listens on port 5000. It uses `https` under Aspire and `http` in the other modes.
-
-| Path                       | Serves                              |
-| -------------------------- | ----------------------------------- |
-| `/rest/v1`                 | Invoices and merchants              |
-| `/auth`                    | Sign-in and other identity requests |
-| `/health`                  | Health status                       |
-| `/`                        | Swagger UI                          |
-| `/swagger/v1/swagger.json` | Swagger document                    |
-| `/openapi/v1.json`         | Microsoft OpenAPI document          |
-
-[`playground.http`](./playground.http) holds example requests for an editor with an HTTP client. Under Aspire, Swagger UI can sign you in as
-one of the [local personas](../../infra/Local/readme.md#development-data). Keep that control limited to local development.
+The backend is a .NET Minimal API modular monolith. Root `AGENTS.md` owns repository-wide versions, commands, safety, and testing policy;
+[`AGENTS.md`](./AGENTS.md) owns the API-specific architecture contract.
 
 ## Architecture
 
-The API is a modular monolith: one deployment with four bounded contexts. Each topic has one owner:
+### Bounded contexts
 
-| Topic                                                       | Read                                                                        |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Bounded contexts, folders, and the direction of calls       | [RFC 2001](../../docs/rfc/2001-domain-driven-design-architecture.md)        |
-| Endpoints, services, analysis, product updates, HTTP errors | [RFC 2003](../../docs/rfc/2003-the-standard-implementation.md)              |
-| Traces, metrics, logs, and event IDs                        | [RFC 2002](../../docs/rfc/2002-opentelemetry-backend-observability.md)      |
-| Code comments                                               | [RFC 2004](../../docs/rfc/2004-comprehensive-xml-documentation-standard.md) |
+| Context     | Responsibility                                                           |
+| ----------- | ------------------------------------------------------------------------ |
+| `Core`      | Host composition, middleware, health, OpenAPI, and runtime configuration |
+| `Core.Auth` | ASP.NET Core Identity endpoints and persistence                          |
+| `Invoices`  | Invoice, merchant, product, scan, metadata, and analysis behavior        |
+| `Common`    | Shared HTTP, exception, telemetry, and DDD primitives                    |
 
-## Configuration
+Invoices implements the complete flow-forward chain:
 
-The API loads its settings from [exp](../exp.arolariu.ro/README.md) at startup and does not start without them. A background service
-refreshes them every five minutes. Restart the API when a change must reach everything: clients that are created once, such as the Cosmos DB
-client, keep the value from startup.
+```text
+Endpoints / AnalysisWorker
+  -> InvoiceManagementService
+    -> InvoiceProcessingService
+      -> approved Orchestration services
+        -> capability Foundation services
+          -> Brokers
+```
 
-## Data stores
+- Endpoints and the analysis worker consume only `IInvoiceManagementService`.
+- Management exposes application use cases and delegates to the unified Processing boundary.
+- Processing owns computation, workflow sequencing, persistence order, and durable analysis policy.
+- Orchestration composes approved Foundation capabilities.
+- Foundation validates capability inputs and classifies direct Broker failures.
+- Brokers wrap provider SDKs and map provider records into provider-neutral contracts; they contain no business logic.
+- Services follow the root direct-domain collaborator budget; framework/support dependencies do not count.
 
-| Store               | Holds                                                                           |
-| ------------------- | ------------------------------------------------------------------------------- |
-| Cosmos DB           | Invoices and merchants                                                          |
-| SQL Server          | ASP.NET Core Identity data                                                      |
-| Azure Queue Storage | Analysis messages                                                               |
-| Azure Blob Storage  | Receipt scans. The client uploads them, and the API stores only their location. |
+Core.Auth is a deliberate exception. Framework-owned routes are registered through `MapIdentityApi`, while the custom logout handler uses
+`SignInManager<IdentityUser>` directly. It does not have the Invoices Management/Processing/Orchestration/Foundation hierarchy.
 
-## Category catalogs
+See:
 
-Products, merchants, and invoices each have a flat list of categories. The API and the website ship their own copies, so neither needs a
-lookup request.
+- [`docs/rfc/2001-domain-driven-design-architecture.md`](../../docs/rfc/2001-domain-driven-design-architecture.md)
+- [`docs/rfc/2003-the-standard-implementation.md`](../../docs/rfc/2003-the-standard-implementation.md)
+- [`docs/backend/the-standard-guide.md`](../../docs/backend/the-standard-guide.md)
 
-| Application | Catalog files                                                         | Typed definitions                                                                 |
-| ----------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| API         | `src/Invoices/Resources/Categories/`, embedded in the assembly        | The enums in `src/Invoices/DDD/ValueObjects/Categories/`                          |
-| Website     | [`src/data/categories/`](../arolariu.ro/src/data/categories), bundled | [`src/types/invoices/Category.ts`](../arolariu.ro/src/types/invoices/Category.ts) |
+## Minimal API boundary
 
-- Each list has 100 numeric IDs, including `Other`. Never renumber a released ID, and never use it again for something else.
-- An uncategorized record has the category `null`.
-- In an update request, a missing or `null` category keeps the saved value. Send `-1` to clear it.
-- A product category marked `isFood` makes its products available as ingredients for recipe generation.
+Invoices routes are grouped under `/rest/v1`. The endpoint partials separate mapping, metadata, handlers, and endpoint-only helpers:
 
-To change a catalog:
+| File                                         | Responsibility                                                              |
+| -------------------------------------------- | --------------------------------------------------------------------------- |
+| `src/Invoices/Endpoints/InvoiceEndpoints.cs` | Route registration entry point                                              |
+| `InvoiceEndpoints.Mappings.cs`               | Verbs, paths, policies, timeouts, and route-builder metadata                |
+| `InvoiceEndpoints.Metadata.cs`               | Binding signatures, XML docs, and Swagger annotations                       |
+| `InvoiceEndpoints.Handlers.cs`               | Management calls, DTO projection, protocol results, and endpoint Activities |
+| `InvoiceEndpoints.Internals.cs`              | Cancellation and principal helpers                                          |
 
-1. Edit both copies of the JSON file. They must stay identical, byte for byte.
-2. Update the C# enum, the TypeScript definition, and the English, Romanian, and French dictionaries in the same change.
-3. Run the parity test from the repository root, then the checks of both applications:
+Endpoint handlers catch cancellation before general exceptions. Reads observe request cancellation; writes use an application-owned
+timeout/shutdown scope. Other failures flow through the shared `ExceptionToHttpResultMapper`, which returns safe RFC 7807 responses without
+leaking provider or internal exception details.
 
-   ```bash
-   npm exec --no -- vitest run category-catalog-parity.test.ts --coverage.enabled=false
-   ```
+The global `ExceptionMappingHandler` is defense in depth for failures that escape endpoint handlers or occur earlier in the pipeline.
 
-4. Release the API and the website as a matched pair. They deploy separately.
+## Local development
+
+Aspire is the default full-stack mode:
+
+```powershell
+npm run dev -- --engine rancher
+npm run dev -- --engine podman
+```
+
+Use the standalone API only when full-stack orchestration is unnecessary:
+
+```powershell
+npm run dev:api
+```
+
+The standalone API needs exp, SQL Server, Cosmos DB, and Azurite.
+
+Before the first run, set `Endpoints:Observability:Telemetry` to an empty string in the configuration file that exp reads:
+`config.docker.json` for Aspire and selfhost, `config.json` for a standalone exp. The API reads any other value as an Azure Monitor
+connection string, and it stops at startup when the value is not one.
+
+Direct build from the repository root:
+
+```powershell
+dotnet build sites/api.arolariu.ro/src/Core
+```
+
+The current root command contract and local orchestration details are in:
+
+- [`../../AGENTS.md`](../../AGENTS.md)
+- [`../../infra/Local/readme.md`](../../infra/Local/readme.md)
+
+## HTTP and OpenAPI
+
+The local base URL depends on the development mode: Aspire (the default) serves `https://localhost:5000`; the standalone `npm run dev:api`
+launch profile and the selfhost container serve `http://localhost:5000`.
+
+| Surface                    | Location                   |
+| -------------------------- | -------------------------- |
+| API                        | `<base URL>`               |
+| Invoices and merchants     | `/rest/v1`                 |
+| Identity                   | `/auth`                    |
+| Swagger UI                 | `<base URL>/`              |
+| Swagger document           | `/swagger/v1/swagger.json` |
+| Microsoft OpenAPI document | `/openapi/v1.json`         |
+| Health                     | `/health`                  |
+
+Derive deployed URLs and route inventories from live configuration and source; do not treat this table as an exhaustive endpoint catalog.
+
+[`playground.http`](./playground.http) holds example requests for an editor with an HTTP client. Under Aspire, Swagger UI can sign you in as
+one of the local personas that the [local environment runbook](../../infra/Local/readme.md) describes. Keep that control limited to local
+development.
 
 ## Tests
 
-| Project                               | Covers                      |
-| ------------------------------------- | --------------------------- |
-| `tests/arolariu.Backend.Core.Tests`   | Core, Core.Auth, and Common |
-| `tests/arolariu.Backend.Domain.Tests` | Invoices                    |
+The API test projects use MSTest:
 
-Both use MSTest. [RFC 2003](../../docs/rfc/2003-the-standard-implementation.md#testing) lists the suites that protect each contract.
+```powershell
+dotnet test sites/api.arolariu.ro/tests/arolariu.Backend.Core.Tests/arolariu.Backend.Core.Tests.csproj
+dotnet test sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/arolariu.Backend.Domain.Tests.csproj
+```
 
-The Postman collection in this folder checks a running API over HTTP. The [scripts guide](../../scripts/README.md#end-to-end-tests) explains
-`npm run test:e2e:backend` and its variables. The collection ends by deleting every invoice of the user whose token it uses, so run it only
-with a test user. To run it against Aspire, set `E2E_TEST_ENVIRONMENT=aspire` and use the token of a local persona.
+Tests use `Method_Condition_Expected` names, deterministic builders, and exact exception classification where contractual. Focused service
+tests substitute the real service's direct injected dependency contracts; broader integration, transport, DI, and architecture tests keep
+the repository boundary under test real.
+
+Important contract suites include:
+
+- Invoices constructor/dependency architecture;
+- endpoint status, cancellation, and timeout behavior;
+- transport DTO serialization;
+- queue order and visibility ownership;
+- provider mapping and contract-owned exception translation;
+- telemetry privacy and trace continuity.
+
+[RFC 2003](../../docs/rfc/2003-the-standard-implementation.md#testing-approach) names the test classes for each boundary.
+
+The Postman/Newman collection under this project covers deployed HTTP contracts. Invoke it through the root E2E command so the current
+environment and safety controls are applied. Without `E2E_TEST_ENVIRONMENT`, it targets production.
+
+For the native Aspire API at `https://localhost:5000`, set `E2E_TEST_ENVIRONMENT=aspire` and provide a local persona token through
+`E2E_TEST_AUTH_TOKEN`, then run `npm run test:e2e:backend` from the repository root. Use only a disposable local stack: the collection ends
+by deleting all invoices for that persona. The `local` profile still targets the standalone HTTP API.
+
+## Persistence and external systems
+
+- SQL Server stores ASP.NET Core Identity data.
+- Cosmos DB stores invoice and merchant documents.
+- Azure Blob Storage/Azurite stores invoice scans. Clients upload them, and the API stores only their address.
+- Azure Queue Storage/Azurite carries durable analysis messages.
+- Document Intelligence and generative AI providers are isolated behind Brokers. Category catalogs are embedded resources, not a provider.
+- The [exp configuration service](../exp.arolariu.ro/README.md) supplies the settings. The API does not start without them, and it refreshes
+  them every five minutes. Clients that are created once, such as the Cosmos DB client, keep the value from startup.
+
+Partition selection and provider calls remain in Brokers. Ownership discriminators flow unchanged through Management, Processing,
+Orchestration, and Foundation.
+
+### Category catalogs
+
+Products, merchants, and invoices each have a flat list of 100 numeric category IDs, including `Other`. The API embeds its copies from
+`src/Invoices/Resources/Categories/` and types them with the enums in `src/Invoices/DDD/ValueObjects/Categories/`. The website bundles
+identical copies.
+
+An uncategorized record has the category `null`. In an update request, a missing or `null` category keeps the saved value, and `-1` clears
+it. Never renumber a released ID or use it again. The [development guide](../../DEVELOPMENT.md#invoice-domain-category-catalogs) explains
+how to change a catalog.
+
+## Observability
+
+The API uses OpenTelemetry Activities, metrics, and source-generated logging. ASP.NET Core and HTTP/database dependencies provide automatic
+instrumentation; Invoices endpoint handlers and the Cosmos DB Broker add bounded operation, entity identifier, outcome, and service-layer
+context. Service-layer Activities are named after their methods and carry only a few extra tags.
+
+Never add OCR text, product or merchant names, prompts, scan URLs, credentials, authorization headers, raw provider responses, or customer
+payloads to telemetry. The current shared exception recorder still emits exception type/message/stack; treat that as existing privacy debt
+rather than a safe pattern to extend.
+
+See:
+
+- [`docs/rfc/2002-opentelemetry-backend-observability.md`](../../docs/rfc/2002-opentelemetry-backend-observability.md)
+- [`docs/backend/opentelemetry-guide.md`](../../docs/backend/opentelemetry-guide.md)
+- [`docs/backend/distributed-tracing.md`](../../docs/backend/distributed-tracing.md)
+- [`docs/backend/event-id-registry.md`](../../docs/backend/event-id-registry.md)
+
+## Documentation
+
+Public C# APIs require useful XML documentation. The compiler emits XML files and treats warnings as errors. The documentation pipeline
+invokes the repository-local DefaultDocumentation tool and publishes generated Markdown through the Docusaurus site; generated output is not
+edited by hand.
+
+See [`docs/rfc/2004-comprehensive-xml-documentation-standard.md`](../../docs/rfc/2004-comprehensive-xml-documentation-standard.md).

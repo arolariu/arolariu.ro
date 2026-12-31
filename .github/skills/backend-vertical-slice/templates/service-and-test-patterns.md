@@ -73,7 +73,8 @@ public partial class {{Capability}}Service : I{{Capability}}Service
 
 - Cancellation is rethrown unchanged before general classification.
 - Only direct-dependency and current-layer failures are classified.
-- The original exception remains reachable through the inner chain.
+- The root cause remains reachable through the inner chain. Orchestration and ordinary Processing classification drop the dependency's own
+  wrapper; the other classifiers keep it.
 - Logging is coupled to classification, not duplicated by every public method.
 - Result and no-result overloads follow the same classification semantics.
 
@@ -123,6 +124,7 @@ public partial class {{Capability}}Service
 ### Provenance
 
 - `sites/api.arolariu.ro/src/Invoices/Services/Foundation/InvoiceStorage/InvoiceStorageFoundationService.Validations.cs`
+- `sites/api.arolariu.ro/src/Invoices/Services/Foundation/MerchantStorage/MerchantStorageFoundationService.Validations.cs`
 - `sites/api.arolariu.ro/src/Invoices/Services/Foundation/Analysis/AnalysisFoundationService.Validations.cs`
 
 ### Invariants
@@ -140,7 +142,8 @@ validation belongs on the domain type instead.
 ### Invalidated when
 
 Do not use when the rule is protocol binding, authorization, cross-capability sequencing, provider response translation, or already enforced
-by the aggregate without a service guard.
+by the aggregate without a service guard. Do not add an empty partial for symmetry either: Orchestration, Processing, and Management have no
+validation partial.
 
 ```csharp
 public partial class {{Capability}}Service

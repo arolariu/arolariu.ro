@@ -55,8 +55,8 @@ Guides that live next to the code they describe:
 - [Create-invoice wizard](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/src/app/domains/invoices/create-invoice/README.md)
 
 Generated TypeScript reference is published by the documentation site under `/reference/typescript/website/`. It is generated from live
-source comments and must not be edited directly. It covers the website's `src/` modules, including those in `_`-prefixed folders such as
-`_components/` and `_actions/`.
+source comments and must not be edited directly. It covers the shared modules under `src/`; `tsconfig.typedoc.json` leaves out `src/app/`
+and a few client components.
 
 ## Testing
 

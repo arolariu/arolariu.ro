@@ -15,7 +15,7 @@ Copilot loads matching `*.instructions.md` files by `applyTo` path. Each file ow
 | `components.instructions.md`       | Shared component-library constraints                 |
 | `bicep.instructions.md`            | Azure Bicep conventions                              |
 | `workflows.instructions.md`        | GitHub Actions conventions                           |
-| `python.instructions.md`           | Experimental-service Python rules                    |
+| `python.instructions.md`           | Python rules for the exp configuration service       |
 | `svelte.instructions.md`           | CV Svelte rules                                      |
 | `agent-governance.instructions.md` | AI asset rules                                       |
 
@@ -26,6 +26,9 @@ Subordinate catalogs under `references/` hold optional examples, edge cases, and
 | `frontend.instructions.md` | `frontend.md`, `nextjs.md`                       |
 | `react.instructions.md`    | `react.md`, `react-client.md`, `react-server.md` |
 | `backend.instructions.md`  | `backend.md`, `minimal-apis.md`                  |
+
+The Code Reviewer agent owns the read-only role and tool restrictions; `code-review` owns the repeatable review procedure. Neither is
+globally injected into implementation tasks.
 
 ## Required Frontmatter
 

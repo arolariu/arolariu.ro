@@ -75,7 +75,7 @@ For a whole-folder audit, select resources from the boundaries in the approved s
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | TypeScript, React, Svelte, browser-worker, or Node boundary changed                 | [TypeScript and UI review](references/typescript-review.md)  |
 | .NET API, service, worker, Broker, endpoint, DI, or DTO boundary changed            | [.NET review](references/dotnet-review.md)                   |
-| Experimental Python/FastAPI boundary changed                                        | [Python review](references/python-review.md)                 |
+| Python/FastAPI boundary of the exp configuration service changed                    | [Python review](references/python-review.md)                 |
 | Any changed path is matched by Agent Asset Governance, or MCP configuration changed | [AI asset review](references/ai-assets-review.md)            |
 | Bicep, GitHub Actions, deployment, or local orchestration boundary changed          | [Infrastructure review](references/infrastructure-review.md) |
 

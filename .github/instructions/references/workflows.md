@@ -246,7 +246,7 @@ env:
   E2E_TEST_AUTH_TOKEN: ${{ secrets.E2E_TEST_AUTH_TOKEN }}
 ```
 
-**Live drift, not a safety guarantee:** API, experimental-service, and website image build and push steps currently interpolate the Azure
+**Live drift, not a safety guarantee:** API, configuration-service, and website image build and push steps currently interpolate the Azure
 Container Registry address expression directly into shell commands. Do not copy that pattern or assume all existing `run:` blocks are
 already safe. Moving those values through step-level environment variables is a workflow security change and requires explicit approval.
 

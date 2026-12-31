@@ -1,102 +1,138 @@
 # .NET MSTest Guidance
 
-Use this for tests in `sites/api.arolariu.ro`. Read the implementation, its direct consumers, and the nearest sibling test first.
+Owner: `.github/skills/code-unit-test/SKILL.md`. This reference is decision support for focused .NET tests in `sites/api.arolariu.ro`; it is
+not a second test workflow and intentionally contains no runner commands or tool versions. Read the live implementation, its direct
+consumers, and the nearest sibling test before applying any pattern below.
 
-## Choose the Boundary
+## Select the boundary that owns the assertion
 
-Live anchors are relative to `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/`. Cover the rows that apply, not every row.
+| Contract under test                  | Keep real                                                   | Permitted injected seam                                  | Evidence that belongs here                                                                                         |
+| ------------------------------------ | ----------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Aggregate or value-object invariant  | Domain type and public operation                            | None                                                     | Exact valid value or exact domain/argument failure                                                                 |
+| Foundation validation/classification | Foundation service and its TryCatch/validation partials     | Its direct Broker contract                               | Broker arguments and token; exact Foundation outer exception and retained Broker exception                         |
+| Orchestration coordination           | Orchestration service                                       | Its direct Foundation contracts                          | Required calls, order/branching, result mutation, and no forbidden sideways call                                   |
+| Processing workflow                  | Processing service                                          | Its direct Orchestration contracts                       | Multi-stage order, partial results, persistence/queue policy, exact classification                                 |
+| Management façade                    | Management service                                          | `IInvoiceProcessingService`                              | Delegation through the application boundary and Management classification                                          |
+| Broker provider mapping              | Real Broker and provider-neutral contract                   | Provider SDK client/transport only                       | Wire/provider record mapping, provider call, cancellation, and any error translation owned by that Broker contract |
+| HTTP result or DTO shape             | Real DTO mapper, endpoint, or `ExceptionToHttpResultMapper` | Downstream Management contract where needed              | Status, `ProblemDetails`, exact serialized fields, safe detail, or cancellation result                             |
+| Caller access and caller-scoped data | Access rule, response projection, and handler               | Management contract, for the handler                     | Every access outcome, and that other callers' data is removed                                                      |
+| Worker loop                          | `AnalysisWorker` and its scope per poll                     | Management contract                                      | Fresh scope per poll, survival of a failed iteration, and shutdown                                                 |
+| Constructor graph                    | Real reflected service types                                | None                                                     | Exact approved direct dependencies and adapter-to-Management direction                                             |
+| Registration/lifetime                | Real service collection and owning registration extension   | Only unavoidable external configuration/provider clients | Resolution, implementation, scope/lifetime, and worker scope behavior                                              |
 
-| Contract under test                  | Replace only                                                        | Prove                                                                     | Live anchor                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Aggregate or value object            | Nothing                                                             | The exact value, or the exact domain or argument failure                  | `Invoices/DDD/`                                                                                                |
-| Foundation validation                | The direct Broker contract                                          | The exact validation exception, thrown before any Broker call             | `Invoices/Services/Foundation/StorageValidationCoverageTests.cs`                                               |
-| Foundation classification            | The direct Broker contract                                          | Arguments, token, exact outer exception, and the inner exception it keeps | `Invoices/Services/Foundation/InvoiceStorageFoundationServiceExceptionsTests.cs`                               |
-| Orchestration                        | Its Foundation contracts                                            | Calls, order, result changes, partial results, and classification         | `Invoices/Services/Orchestration/`                                                                             |
-| Processing workflow or queue policy  | Its Orchestration contracts                                         | Stage order, partial results, and the storage and queue sequence          | `Invoices/Services/Processing/InvoiceProcessingServiceCurrentArchitectureTests.cs`                             |
-| Management façade                    | `IInvoiceProcessingService`                                         | Delegation and classification                                             | `Invoices/Services/Management/InvoiceManagementServiceTests.cs`                                                |
-| Broker mapping                       | The provider SDK client or transport                                | Wire mapping, provider call, token, and error translation                 | `Invoices/Brokers/`                                                                                            |
-| Endpoint result or problem details   | Management                                                          | The exact status and safe details from the real handler and mapper        | `Integration/InvoiceEndpointsStatusCodeTests.cs`                                                               |
-| DTO shape                            | Nothing                                                             | Exact serialized fields, and that internal fields are absent              | `Invoices/DTOs/InvoiceResponseTransportContractTests.cs`                                                       |
-| Caller access and caller-scoped data | Nothing for the rule and the projection; Management for the handler | Every access outcome, and that other users' data is removed               | `Invoices/Endpoints/MerchantCollectionAuthorizationTests.cs`, `Integration/InvoiceEndpointsStatusCodeTests.cs` |
-| Endpoint timeout and disconnect      | Management                                                          | Each protocol outcome, kept distinct                                      | `Integration/EndpointCancellationTests.cs`                                                                     |
-| Worker loop                          | Management                                                          | Scope per poll, survival of a failed iteration, and shutdown              | `Invoices/Workers/`                                                                                            |
-| Telemetry                            | An Activity, metric, or log listener                                | Source, name, parent, safe tags, and no payload                           | `Invoices/Telemetry/AnalysisTelemetryTests.cs`                                                                 |
-| Constructor graph                    | Nothing                                                             | Approved direct dependencies only                                         | `Invoices/Architecture/`                                                                                       |
-| Registration and lifetime            | External configuration and provider clients                         | Resolution, implementation, and lifetime from a real service collection   | `CoreAuth/Services/AddAuthServicesTests.cs` in the Core test project                                           |
+Do not turn mapper, DI, provider serialization, or queue ownership behavior into a service unit test by substituting the code that owns it.
+Conversely, an injected direct-layer interface is an approved unit seam only when the real service owns the validation, coordination, or
+classification being asserted.
 
-- Do not replace the code that owns the behavior you are asserting. The [mock-boundary catalog](mock-boundary-catalog.md) owns that rule.
-- For endpoint-to-mapper behavior, call the real handler with a Management double. Host the pipeline only when middleware or registration is
-  itself the behavior.
-- Reflection tests cannot prove registration or lifetime, and a container test cannot prove the approved graph. Use both only when both
-  contracts change.
+## MSTest shape and AAA discipline
 
-## Test Shape
+- Use the current public `[TestClass]`/`[TestMethod]` shape and name methods `Method_Condition_Expected`. Document public test types and
+  members: the test projects inherit warnings as errors from `sites/api.arolariu.ro/Directory.Build.props`.
+- Keep one visible Arrange, Act, and Assert story. Explicit `// Arrange`, `// Act`, and `// Assert` sections are useful when setup is
+  non-trivial, as demonstrated by `InvoiceResponseTransportContractTests` and `InvoiceEndpointsTelemetryPrivacyTests`.
+- Arrange deterministic identifiers, timestamps, provider records, and aggregate state. Change only the value that selects the branch under
+  test.
+- Act through one supported public boundary. Do not call a private validator, classifier, renewal loop, or mapper helper through reflection
+  merely to simplify setup.
+- Assert the result first, then contractually relevant calls, identity, ordering, and forbidden side effects. A mock returning its
+  configured value is not a meaningful assertion.
+- Use strict direct-dependency mocks for interaction-sensitive behavior. Verify exact arguments, exact token, call count, and
+  `VerifyNoOtherCalls` when an extra call would violate the contract. Do not add incidental setups merely to make `VerifyAll` green.
 
-- Use `[TestClass]` and `[TestMethod]`, name methods `Method_Condition_Expected`, and document public test types and members. Warnings are
-  errors in the test projects too.
-- Act through a supported public boundary. Do not reach private validators or classifiers through reflection.
-- Use `Assert.ThrowsExactly` or `Assert.ThrowsExactlyAsync`. A base-type assertion hides a wrong classification.
-- Use strict mocks when the calls are the behavior. Verify the exact arguments, token, and count, then `VerifyNoOtherCalls`.
-- Do not replace real coordination coverage with loose mocks or a broader exception assertion just to pass.
+## Exact failure and exception identity
 
-## MSTest Service Pattern
+Use `Assert.ThrowsExactly` or `Assert.ThrowsExactlyAsync` whenever the exception family is part of The Standard contract. A base-type
+assertion can hide a validation/dependency/service misclassification.
 
-Look up which object the method's classifier keeps in
-[Which Inner Exception Survives](../../backend-vertical-slice/references/exception-telemetry-catalog.md#which-inner-exception-survives),
-then assert its reference identity. `Assert.IsExactInstanceOfType` proves the type but not the identity.
+Read the exact method's live `*.Exceptions.cs` before choosing inner-depth assertions. Current classifiers deliberately differ:
 
-- When the classifier keeps the exception it caught, assert `Assert.AreSame(injected, exception.InnerException)`, and that the cause is one
-  level deeper.
-- When the classifier keeps the cause, assert `Assert.AreSame(cause, exception.InnerException)`, and that the injected wrapper is not there.
+| Current path                                           | Expected identity behavior                                                                                                  |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Invoice Storage Foundation                             | The Foundation outer directly retains the injected Broker exception as `InnerException`.                                    |
+| Orchestration `Classify`                               | The Orchestration outer retains the Foundation exception's inner cause, not the injected Foundation outer.                  |
+| Processing `Classify` for ordinary Orchestration calls | The Processing outer generally retains the Orchestration exception's inner cause, not the injected Orchestration outer.     |
+| Processing `ClassifyAnalysis`                          | Analysis paths can retain the injected Orchestration outer, with its cause one level deeper.                                |
+| Management `Classify`                                  | Marker scanning chooses the Management category but the Management outer retains the injected Processing exception.         |
+| Shared HTTP mapper                                     | It walks the whole chain and maps the deepest classifiable exception; it does not preserve only the outer layer's category. |
 
-```csharp
-/// <summary>Verifies <c>{{Method}}</c> behavior.</summary>
-[TestClass]
-public sealed class {{Service}}Tests
-{
-  /// <summary>Verifies {{condition}} produces {{expected behavior}}.</summary>
-  [TestMethod]
-  public async Task {{Method}}_{{Condition}}_{{Expected}}()
-  {
-    // Arrange
-    using var callerCancellation = new CancellationTokenSource();
-    CancellationToken callerToken = callerCancellation.Token;
-    var cause = new {{CauseException}}({{deterministic values}});
-    var injected = new {{DirectLayerException}}(cause);
-    var dependency = new Mock<I{{DirectDependency}}>(MockBehavior.Strict);
-    dependency
-      .Setup(candidate => candidate.{{DependencyMethod}}({{expected arguments}}, callerToken))
-      .ThrowsAsync(injected);
-    var service = new {{Service}}(dependency.Object, NullLoggerFactory.Instance);
+The [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md#which-inner-exception-survives) owns this
+table's rules.
 
-    // Act
-    {{OuterException}} exception = await Assert
-      .ThrowsExactlyAsync<{{OuterException}}>(() => service.{{Method}}({{arguments}}, callerToken))
-      .ConfigureAwait(false);
+Keep separate variables such as `injectedDependencyException` and `expectedRetainedCause`, then use `Assert.AreSame` for every identity the
+live classifier promises. `Assert.IsExactInstanceOfType` proves type but not object identity; use it only when identity is not contractual.
+Also assert that an unwrapped wrapper is _not_ the retained inner object when that distinction is the regression risk.
 
-    // Assert
-    Assert.AreSame({{cause or injected}}, exception.InnerException);
-    dependency.Verify(candidate => candidate.{{DependencyMethod}}({{expected arguments}}, callerToken), Times.Once);
-    dependency.VerifyNoOtherCalls();
-  }
-}
-```
+Cancellation is a separate branch. Current TryCatch partials catch `OperationCanceledException` before `Exception` and rethrow it unchanged,
+except that `AnalysisFoundationService` reports a cancellation its caller did not request as a dependency `TimeoutException`. Assert the
+exact live subtype when relevant: the retry-delay test currently observes `TaskCanceledException`, while service boundaries generally
+promise uncategorized cancellation rather than a domain failure.
 
-A caller-owned token, matched exactly, is what proves forwarding. Siblings that use `CancellationToken.None` or
-`It.IsAny<CancellationToken>()` prove classification only.
+## Async and cancellation assertions
 
-## Cancellation and Timing
+- Test methods are asynchronous all the way through. Never use `.Result`, `.Wait()`, or another sync-over-async shortcut.
+- Await service/library tasks with `.ConfigureAwait(false)`. Do not copy the few protocol-focused siblings that use another continuation
+  choice when writing a service test.
+- Use a distinct caller-owned `CancellationTokenSource` when forwarding is part of the contract. Match that exact token in setup and
+  verification; an `It.IsAny<CancellationToken>()` setup cannot prove propagation.
+- For pre-cancellation or mid-operation cancellation, assert no later retry, persistence, delete, enqueue, or dependency call occurs.
+- Coordinate races with `TaskCompletionSource` configured for asynchronous continuations, controlled tokens, or provider callbacks. Do not
+  use sleeps to guess that a renewal or cancellation branch has run.
+- Visibility-renewal tests have a special ownership rule: caller/host cancellation propagates, but renewal failure cancels the in-flight
+  operation and surfaces the recorded dependency failure because exclusive queue ownership was lost.
 
-- Test cancellation separately from classification. The two paths that turn a cancellation into a dependency failure are listed in the
-  [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md#two-owned-cancellations).
-- Assert the exact live subtype. The retry-delay test observes `TaskCanceledException`, not its base type.
-- After a cancellation, assert that no later retry, storage, delete, enqueue, or dependency call happens.
-- Coordinate races with controlled tokens or a `TaskCompletionSource` that uses asynchronous continuations. Never sleep.
+## Fixtures and builders
 
-## Fixtures
+Prefer a live builder when it encodes domain invariants without obscuring the condition:
 
-- `Invoices/Helpers/InvoiceScanTestData.cs` and `Invoices/Helpers/ReceiptDocumentTestData.cs` provide fixed scan and provider values.
-- `Builders/InvoiceBuilder.cs` uses randomness and the current time. Override every field that matters, or build a fixed aggregate inline.
-- Use the named category enum members instead of numeric casts.
-- A test that passes alone but fails with its project usually shares static telemetry or builder state. Reset that state; do not add
-  ordering or retries.
+- Use the invoice domain's named category enum members rather than arbitrary numeric casts in valid fixtures.
+- `InvoiceScanTestData` and `ReceiptDocumentTestData` provide focused scan and provider-record fixtures.
+- Fixed inline aggregates are appropriate when exact ownership, ordering, serialization, dates, or exception evidence is the subject.
+
+`InvoiceBuilder.CreateRandomInvoice` uses randomness and current time. It is a live inventory helper, not a suitable default for regression,
+classification, partition, ordering, or transport tests. If it is used for an unrelated broad-shape case, explicitly override every
+behavior-relevant field.
+
+## Architecture and DI coverage
+
+Constructor reflection and container resolution answer different questions:
+
+- `InvoiceStandardLayeringArchitectureTests` pins the complete approved Management-to-Foundation constructor graph.
+- `InvoiceUnifiedLayeringArchitectureTests` additionally pins endpoint/worker entry points, public service contracts, direct capability
+  return types, and absence of obsolete contracts.
+- A reflection test cannot prove that `WebApplicationBuilderExtensions.AddInvoicesDomainConfiguration` registers the implementation once,
+  with the intended lifetime, or that a hosted worker can resolve a scoped Management service. Use a real service collection/resolution test
+  when registration or scope is the behavior.
+- A DI test cannot replace the architecture tests: duplicate or bypassing registrations may still resolve while violating the approved
+  graph.
+
+When a constructor, service contract, endpoint/worker dependency, registration, or lifetime changes, select both forms only if both
+contracts are actually affected. Do not update an architecture expectation merely to bless an unapproved dependency.
+
+## Live source pointers
+
+- `sites/api.arolariu.ro/src/Invoices/Services/Foundation/InvoiceStorage/InvoiceStorageFoundationService.Exceptions.cs` — direct Broker
+  classification and cancellation-first TryCatch.
+- `sites/api.arolariu.ro/src/Invoices/Services/Processing/InvoiceProcessingService.Exceptions.cs` — distinct ordinary and analysis
+  classifier behavior.
+- `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.Exceptions.cs` — marker-chain scanning and retained
+  Processing wrapper.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Processing/InvoiceProcessingServiceCurrentArchitectureTests.cs`
+  — strict direct-layer coordination, ordering, exception identity, and visibility-renewal cases.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Foundation/GenerativeAnalysisRetryPolicyCancellationTests.cs`
+  — cancellation during retry delay and no later attempt.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Brokers/AzureStorageBrokerTests.cs` — provider SDK seam,
+  payload/receipt mapping, and renewed pop receipt.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/DTOs/InvoiceResponseTransportContractTests.cs` — deterministic AAA and
+  exact serialized transport shape.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Endpoints/MerchantCollectionAuthorizationTests.cs` and
+  `Integration/InvoiceEndpointsStatusCodeTests.cs` — caller rule and projection, then the real handler's outcomes.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Workers/` — scope per poll, failed iterations, and cancellation.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/EndpointCancellationTests.cs` — client disconnect, server timeout,
+  and write-scope protocol distinctions.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceStandardLayeringArchitectureTests.cs` and
+  `InvoiceUnifiedLayeringArchitectureTests.cs` — architecture contracts.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Helpers/InvoiceScanTestData.cs` and `Builders/InvoiceBuilder.cs` —
+  deterministic invariant builder versus random-data caveat.
+
+The governing intent is in RFC 2001's testing strategy, RFC 2002's observability/testing sections, and RFC 2003's testing and
+exception-mapping sections. Live source remains authoritative when an RFC example has drifted.

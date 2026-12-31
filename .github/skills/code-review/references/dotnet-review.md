@@ -1,34 +1,50 @@
 # .NET Review
 
-Use this for changes under the API, AppHost, .NET tooling, workers, Brokers, services, endpoints, registration, or DTOs. Read the API guide
-and the C# and backend instructions. Read an RFC only when the finding depends on architectural intent.
+Use for changes under the API, AppHost, .NET tooling, workers, Brokers, services, endpoints, DI, or DTOs. Read the API guide, C# and backend
+instructions, and relevant accepted RFC only where the finding depends on architectural intent.
 
-The rules themselves have these owners:
+## Architecture and dependency direction
 
-- [RFC 2003](../../../../docs/rfc/2003-the-standard-implementation.md) for the service graph, cancellation, the queue contract, and the HTTP
-  mapping;
-- [RFC 2002](../../../../docs/rfc/2002-opentelemetry-backend-observability.md) for spans and telemetry privacy;
-- [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md) for the exception each classifier keeps;
-- [backend edge cases](../../backend-vertical-slice/references/backend-edge-cases.md) for partitions, null results, and partial failure;
-- [layer decision table](../../backend-vertical-slice/references/layer-decision-table.md) for constructors, registration, and lifetimes.
+- Invoices adapters and workers consume Management; Management delegates to Processing; Processing to Orchestration; Orchestration to
+  Foundation; and Foundation to Brokers.
+- Flag Foundation-to-Foundation calls, endpoint/worker bypasses, hidden domain dependencies, or service-locator workarounds that change
+  runtime direction.
+- Respect the documented Core.Auth exception; its direct Identity-manager topology is not an Invoices violation.
+- Check constructor changes together with DI registration, lifetime, architecture tests, and hosted-worker scopes.
 
-## Flag
+## Exceptions, async, and cancellation
 
-- **Direction:** a bypassed layer, a sideways service call, or a domain dependency hidden in a locator, options bag, or factory. The
-  Core.Auth topology is intentional and is not a violation.
-- **Construction:** a constructor change without its registration, lifetime, architecture test, or worker scope.
-- **Exceptions:** a changed marker, category, or retained inner exception; raw exception detail in a response.
-- **Async:** `.Result`, `.Wait()`, an unawaited task, fire-and-forget work, a cancellation turned into a fault, a lost token, or work that
-  continues after cancellation.
-- **Data:** an ownership or partition value that is dropped, defaulted, or taken from the request body; a query that became broader.
-- **Queue:** a stale pop receipt, a changed storage, delete, and enqueue order, a changed attempt count, or a new duplicate or loss window.
-- **Transport:** a changed serialized name, nullability, status, or projection that a consumer uses; a provider type above its Broker, or a
-  provider exception above the Foundation that calls it.
-- **Telemetry:** a changed Activity source, name, or parent; customer content, URLs, credentials, or provider responses in a tag or log.
-- **Performance:** a storage or provider call per item, repeated serialization, a broad scan, or blocking work on a hot path.
+- Preserve exact layer classification, marker semantics, and required inner-exception identity. The
+  [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md#which-inner-exception-survives) lists what each
+  classifier keeps.
+- `OperationCanceledException` must not become a domain/dependency fault, except in the
+  [two places that own one](../../backend-vertical-slice/references/exception-telemetry-catalog.md#two-owned-cancellations).
+- Review token ownership, forwarding, retry termination, cleanup tasks, and no-later-call behavior.
+- Flag `.Result`, `.Wait()`, unawaited tasks, fire-and-forget work, or blocking provider calls on reachable async paths.
+- Endpoint cancellation and safe `ProblemDetails` belong to the shared mapping policy; raw exception details must not escape.
 
-## Accept as Proof
+## Data, queue, and transport contracts
 
-Architecture reflection for constructor direction, a real container for registration, transport tests for serialized shape, controlled
-tokens for cancellation, an operation list for queue order, and exact exception assertions for classification. A direct-layer double proves
-only what the real service under test owns.
+- Preserve partition and ownership discriminators through every layer.
+- Review queue message ID/pop-receipt transitions, visibility ownership, persist/delete/enqueue order, logical attempt count, and
+  duplicate/loss windows.
+- DTOs and endpoint results must retain serialized names, nullability, status, safe projections, and supported consumer compatibility.
+- Provider SDK records/types must not escape Broker mapping into domain or public contracts. When a current Broker contract lets a raw
+  provider exception reach its direct Foundation consumer, Foundation owns classifying it; the provider exception must not escape above that
+  boundary.
+
+## Observability and performance
+
+- Preserve Activity source/name/kind, parent context, safe tags, and source-generated logging where changed.
+- Flag a changed or reused log event ID. The [event ID registry](../../../../docs/backend/event-id-registry.md) lists the ranges in use.
+- Flag customer payload, OCR text, names, prompts, URLs, credentials, or raw provider responses added to telemetry.
+- Review new per-item storage/provider calls, repeated serialization, broad scans, or sync-over-async on hot request/worker paths.
+
+## Test evidence
+
+Use architecture reflection for constructor direction, real DI resolution for registration/lifetime, transport tests for serialized shape,
+controlled tokens for cancellation, deterministic operation lists for queue order, and exact exception assertions for classification. A
+direct-layer mock proves only behavior owned by the real service under test.
+
+Live authorities include `backend.md`, `minimal-apis.md`, C# guidance, API architecture tests, and the .NET resources under the `code-*`
+skills.

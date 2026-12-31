@@ -30,24 +30,36 @@ workflow, or backend API changes.
 
 ## Domain Decision Matrices
 
-**Server versus Client Component** — a page or layout stays on the server, and the smallest child that needs a hook, a handler, or a browser
-API becomes the client boundary. Use the
-[server/client decision table](../skills/react-server-component/references/server-client-decision-table.md) for anything less obvious.
+**Server versus Client Component**:
+
+| Signal                                                              | Placement                                                                     |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Fetches server-owned data, reads secrets/env, or has no interaction | Server Component (`page.tsx`, layout)                                         |
+| Needs a hook, browser API, client state, or an event handler        | Smallest possible client `island.tsx`/component wrapped around only that need |
+| Interaction is confined to one subtree of an otherwise static page  | Push the client boundary down; do not convert the whole page                  |
 
 **Page/island/component/hook/action ownership**:
 
-| Artifact            | Owns                                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `page.tsx` / layout | Route contract, server data, metadata, route boundaries (`loading.tsx`, `error.tsx`, `not-found.tsx`)         |
-| `island.tsx`        | The client-only interaction slice passed the smallest serializable props                                      |
-| `_components/`      | Route-owned pieces not reused elsewhere                                                                       |
-| `src/hooks/`        | Reusable client logic shared across routes                                                                    |
-| `_actions/`         | Server Actions of one domain or route family                                                                  |
-| `src/lib/actions/`  | Website-wide private `server-only` helpers and Server Actions; every `"use server"` export is an RPC boundary |
+| Artifact            | Owns                                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `page.tsx` / layout | Route contract, server data, metadata, route boundaries (`loading.tsx`, `error.tsx`, `not-found.tsx`)            |
+| `island.tsx`        | The client-only interaction slice passed the smallest serializable props                                         |
+| `_components/`      | Route-owned pieces not reused elsewhere                                                                          |
+| `src/hooks/`        | Reusable client logic shared across routes                                                                       |
+| `_actions/`         | Server Actions of one domain or route, such as `src/app/domains/invoices/_actions/`                              |
+| `src/lib/actions/`  | Private `server-only` helpers plus client-invoked Server Actions; every `"use server"` export is an RPC boundary |
 
-**Server data versus URL/local/Context/Zustand state** — choose the narrowest owner before writing state. RFC 1005 owns the order, and the
-[state placement table](../skills/react-client-store/references/state-placement-decision-table.md) shows each owner in the website. A
-server-owned read belongs in a private `server-only` helper. A new store, or a new persisted field, needs approval first.
+**Server data versus URL/local/Context/Zustand state** — choose the narrowest owner before writing state:
+
+1. Can a Server Component call a private `server-only` helper? Use that for server-owned reads. Use an existing Server Action only when a
+   client must invoke the operation and its auth contract is appropriate.
+2. Is it shareable/bookmarkable navigation state? Use URL state.
+3. Is it confined to one component/subtree? Use local state.
+4. Is it shared by a few related components in one mounted subtree? Use Context.
+5. Is it genuinely global client state shared across unrelated mounted route branches or required to persist globally, and does no existing
+   store already own it? Only then is a Zustand store in scope, and only an already-approved store may be extended without further approval.
+
+The [state placement table](../skills/react-client-store/references/state-placement-decision-table.md) helps with unclear cases.
 
 **Route-local versus website-shared versus component-library scope**:
 

@@ -86,30 +86,39 @@ Read-only compatibility research may begin without mutation approval.
 ## Efficient Execution
 
 - Keep one evidence ledger per owner/cohort: original declaration/channel, newest stable, selected version, hold reason, primary source,
-  retrieval time, graph fingerprint, and applicable check results. Reuse it for unchanged selections. Verify older findings and holds
-  against live metadata; never copy them as permanent policy.
-- Batch registry queries with bounded concurrency. Parallelize independent research, not installs and checks that share dependencies or root
-  configuration. Separate lock owners can still share inputs, including tests that inspect another owner's installed packages.
-- Limit concurrent heavy builds/tests so resource contention does not masquerade as a regression.
-- Protect shared running environments. When isolation is needed, use task-owned directories containing only required tracked files and safe
-  generated inputs, not ignored credentials; copy back only reviewed source and native-generated locks.
+  retrieval time, graph fingerprint, and applicable check results. Reuse verified evidence for unchanged selections.
+- Batch/cache registry metadata with bounded concurrency. Reuse recent upgrade-session findings as leads, then verify them against live
+  metadata; never copy historical version holds as permanent policy.
+- Parallelize independent research or disjoint execution graphs, not installs and checks sharing dependencies or imported root
+  configuration. Separate lock owners can still share inputs, including tests that inspect another owner's installed package metadata.
+  Prepare those owners before collecting a baseline. Limit concurrent heavy builds/tests so resource contention does not masquerade as a
+  regression.
+- Protect shared running environments. When isolation is needed, use task-owned source/output directories containing only required tracked
+  files and safe generated inputs, not ignored credentials; copy back only reviewed source and native-generated locks.
+- After a concrete failure, use the matching troubleshooting probe and a controlled comparison. Do not repeatedly rebuild the same graph,
+  retry identical resolutions, weaken gates, or expand installation policy without evidence.
 - Keep resolution, import/compile, behavioral tests, runtime smoke, and live external-service acceptance separate. Passing one is not proof
-  of another.
-- Inspect compound scripts, argument forwarding, and default coverage before scheduling them. A packed gate may already run the full suite,
-  and nested runners may swallow flags. Do not repeat an equivalent successful gate.
-- Check runner selectors and exclusions with test discovery before repeating a broad gate. An accepted flag does not prove that the intended
-  files were excluded.
+  of another; a known limitation does not justify rerunning unrelated successful suites.
+- Inspect compound scripts, argument forwarding, and default coverage before scheduling them. A packed gate may already run the full suite;
+  nested runners may swallow concurrency flags or reject duplicate scalar options. Do not repeat an equivalent successful gate.
+- Verify runner selectors/exclusions with test discovery before repeating a broad gate. Glob syntax is not necessarily native filesystem
+  path syntax; an accepted flag does not prove that the intended files were excluded.
 
 ## Resource Triggers
 
-| Trigger                                                                                                                   | Load                                                                |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| After deriving exact current/target state and before requesting mutation approval; also for phases and rollback           | [Compatibility research](references/compatibility-research.md)      |
-| After confirming the owner is an npm workspace/manifest                                                                   | [npm migrations](references/npm-migrations.md)                      |
-| After confirming central/project NuGet ownership                                                                          | [NuGet migrations](references/nuget-migrations.md)                  |
-| After confirming Python requirements/runtime ownership                                                                    | [Python migrations](references/python-migrations.md)                |
-| After confirming a GitHub Actions `uses:` declaration or action-runtime dependency                                        | [GitHub Actions updates](references/github-actions-updates.md)      |
-| Only after a concrete resolution, peer, generated-artifact, compile/type, runtime, lockfile, or partial-migration failure | [Troubleshooting](references/troubleshooting.md) for that signature |
+| Trigger                                                                                                                   | Load                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| After deriving exact current/target state and before requesting mutation approval                                         | [Compatibility research](references/compatibility-research.md)                         |
+| Before summarizing changelogs, release ranges, advisories, codemods, or an upgrade path                                   | [Release and changelog intelligence](references/release-and-changelog-intelligence.md) |
+| After confirming the owner is an npm workspace/manifest                                                                   | [npm migrations](references/npm-migrations.md)                                         |
+| After confirming central/project NuGet ownership                                                                          | [NuGet migrations](references/nuget-migrations.md)                                     |
+| After confirming Python requirements/runtime ownership                                                                    | [Python migrations](references/python-migrations.md)                                   |
+| After confirming a GitHub Actions `uses:` declaration or action-runtime dependency                                        | [GitHub Actions updates](references/github-actions-updates.md)                         |
+| When locating ownership and representative imports/config/tests                                                           | [Live manifest usage](examples/live-manifest-usage.md), then inspect its live paths    |
+| Before requesting approval or mutating any dependency                                                                     | [Affected-file inventory](checklists/affected-file-inventory.md)                       |
+| Only for a major, framework, runtime, or established-pattern migration                                                    | [Phased rollout](checklists/phased-rollout.md)                                         |
+| Before the first approved mutation                                                                                        | [Rollback checklist](checklists/rollback-checklist.md)                                 |
+| Only after a concrete resolution, peer, generated-artifact, compile/type, runtime, lockfile, or partial-migration failure | [Troubleshooting](references/troubleshooting.md) for that signature                    |
 
 Do not preload all ecosystem resources.
 
@@ -119,7 +128,8 @@ Do not preload all ecosystem resources.
   Actions declarations use the approved exact ref consistently within the intended workflow family.
 - Lockless owners match the recorded resolution evidence within an explicitly documented reproducibility limit; evidence alone is not called
   a lock.
-- Runtime/toolchain constraints match live configuration and official target documentation.
+- Runtime/toolchain constraints match live configuration and official target documentation, and a changed runtime or framework version is
+  also updated in the version table of root `AGENTS.md`.
 - Every affected import, API, config, generated artifact, test, doc, AI guidance claim, and container/runtime surface is accounted for.
 - The smallest affected tests/builds pass after each phase; framework migrations also exercise the relevant runtime boundary.
 - Rollback steps were derived before mutation, restore prior declarations and lock-backed state, and state any lockless graph limitation

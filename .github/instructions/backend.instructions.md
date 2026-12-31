@@ -15,32 +15,44 @@ Owns API-specific DDD, service-layer, telemetry, exception, endpoint, and persis
 - `sites/api.arolariu.ro/AGENTS.md`
 - C# instructions
 - One sibling implementation in the same bounded context and layer
-- RFC 2001-2004 when architecture, observability, exceptions, or docs change
+- RFC 2001-2004 when architecture, observability, exceptions, or docs change, and the matching guide in `docs/backend/`
 
 ## Rules
 
-`sites/api.arolariu.ro/AGENTS.md` sums up the service chain and the service contract. RFC 2003 owns the details. These rules add to them:
+The full chain below applies to the Invoices bounded context:
+
+```text
+Endpoints -> Management -> Processing -> Orchestration -> Foundation -> Brokers
+```
 
 - Endpoints own protocol, caller-claim/access, DTO, and result decisions. Preserve documented existing multi-call behavior when touched, but
   put new domain sequencing behind Management.
-- Preserve partition and ownership boundaries in storage calls.
+- Invoices Management is the endpoint/worker-facing application boundary.
+- Processing owns heavy or multi-stage workflows.
+- Orchestration coordinates Foundation services.
+- Foundation owns CRUD and domain validation.
+- Brokers are thin external-system wrappers.
+- Never make Foundation-to-Foundation calls.
+- Apply the direct-domain collaborator budget owned by root `AGENTS.md`; framework/support dependencies such as `ILoggerFactory` do not
+  count.
+- Follow the existing partial-class structure for validations and TryCatch classification. Do not add an empty `*.Validations.cs` for
+  symmetry.
+- Start an Activity for observable service work and add non-sensitive domain tags.
+- Use existing marker interfaces and exception-to-HTTP mapping.
+- Register new services in the owning bounded-context extension.
 - Core.Auth deliberately injects ASP.NET Core Identity managers from endpoints; do not report that established topology as an Invoices-style
   layer bypass.
+- Preserve partition and ownership boundaries in storage calls.
 - Do not commit connection strings or credentials.
 
 ## Reference Catalogs
 
-Read the owning RFC when the task needs one of:
-
-- the service graph, the durable analysis workflow, or the exception-to-HTTP mapping: RFC 2003;
-- a span, a tag, a metric, an event ID, or telemetry privacy: RFC 2002.
-
 Open `references/backend.md` only when the task needs one of:
 
-- changing the constructor dependencies of a service, which architecture tests check;
-- a queue-message field, a provider failure, or a partial analysis failure;
-- a partition, ownership-flow, or DI-registration decision;
-- deciding how much of the Invoices topology applies to Core.Auth.
+- confirming or extending the Management-to-Broker dependency graph for a bounded context;
+- a CRUD, analysis-composition, durable-queue, or partial-failure architecture pattern not resolved by the rules above;
+- a service-layer exception-classification, internal Activity, persistence, partition, ownership-flow, or DI-registration decision;
+- a new queue-message field, or a new constructor dependency, which the architecture tests check.
 
 Open `references/minimal-apis.md` only when the task needs one of:
 
@@ -48,7 +60,11 @@ Open `references/minimal-apis.md` only when the task needs one of:
   `IResult` / `TypedResults` outcome;
 - aligning `Accepts`, `Produces`, endpoint naming, authorization, rate-limit, request-timeout, Swagger, or OpenAPI metadata with live
   handler behavior;
+- deciding endpoint or global exception-to-ProblemDetails mapping, including timeout-versus-client-disconnect handling;
+- changing endpoint Activity ownership, protocol tags, result telemetry, or telemetry privacy behavior;
 - choosing the test that protects an endpoint contract.
+
+Read `docs/backend/event-id-registry.md` before you add or change a log event.
 
 Open both catalogs only when a change crosses the endpoint-to-Management boundary and needs both protocol and domain-architecture decisions.
 Neither catalog replaces `backend-vertical-slice`, the `code-*` skills, or the rules and escalation below.

@@ -167,7 +167,8 @@ export type {AlertProps, AlertVariant} from "./components/ui/alert";
 
 Anti-pattern correction: adding a component file and its test but forgetting the `src/index.ts` export makes the component invisible to
 `@arolariu/components` consumers even though its local tests pass — the component-library build validation must confirm the barrel, not just
-the component file, before the change is complete.
+the component file, before the change is complete. The same applies to `supportedComponentModules` and `supportedHookModules` in
+`src/index.test.ts`: they are maintained by hand, and a module that is missing there silently skips the export and packed-archive checks.
 
 ## Live pointers
 
@@ -182,4 +183,4 @@ the component file, before the change is complete.
   [Props and exports](../../../docs/rfc/1006-component-library-architecture.md#props-and-exports),
   [Styling](../../../docs/rfc/1006-component-library-architecture.md#styling),
   [Accessibility](../../../docs/rfc/1006-component-library-architecture.md#accessibility) and
-  [Alternatives considered](../../../docs/rfc/1006-component-library-architecture.md#alternatives-considered) (why Base UI and CSS Modules)
+  [Trade-offs](../../../docs/rfc/1006-component-library-architecture.md#trade-offs) (why Base UI and CSS Modules)

@@ -18,5 +18,8 @@ harness.
 | Cannot safely demonstrate fail-without after implementing  | Fix hunk is entangled with user changes or reversal would be destructive                                | Use recorded pre-fix evidence; otherwise isolate an owned inverse edit only if safe and restore it immediately                                   | Reset, checkout, stash, or overwrite unrelated work                                                                              |
 | Related suite fails after regression passes                | Real collateral regression, pre-existing failure, or over-broad selection                               | Reproduce the failing related test alone, compare baseline evidence, and trace shared contract                                                   | Dismiss it, rewrite unrelated tests, or fold a refactor into the fix                                                             |
 
+Before you treat a cancellation result as a defect, rule out the
+[two owned cancellations](../../backend-vertical-slice/references/exception-telemetry-catalog.md#two-owned-cancellations).
+
 Stop when troubleshooting reveals ambiguous intended behavior, a protected risk boundary, or a correction materially larger than the
 isolated defect; route a separate behavior-preserving cleanup to `code-refactor`.

@@ -1,20 +1,23 @@
-# Web Worker foundation (`@/workers`)
+# `@/workers` — Web Worker foundation
 
-Run work off the main thread through one typed host. The host starts a worker when it is first needed, turns failures into typed errors,
-stops an idle worker, and can replace a crashed one. [Comlink](https://github.com/GoogleChromeLabs/comlink) carries the calls.
+This module is the shared substrate for off-main-thread work in `sites/arolariu.ro`. All workers in this codebase use the `createWorkerHost`
+factory from `@/workers`.
 
-The only user today is the [playground](#playground).
+> **Background:** [Comlink](https://github.com/GoogleChromeLabs/comlink) carries the calls. For an overview of the contract this module
+> exposes, read the rest of this README — it covers the public API, lifecycle, errors, and known limitations.
 
-## Add a worker
+The only consumer today is the developer playground (see [Playground](#playground)).
 
-Put the files next to the feature that uses them:
+## Quick start
 
-```text
-src/app/domains/<area>/_workers/
-├── feature-x.api.ts              # types only
-├── feature-x.implementation.ts   # the logic, unit-tested directly
-├── feature-x.worker.ts           # the entry, not unit-tested
-└── useFeatureXWorker.ts          # the React Hook
+A new feature called `feature-X` that needs a Web Worker:
+
+```
+src/app/domains/<feature-area>/_workers/
+├── feature-x.api.ts            ← shared TypeScript types (no runtime code)
+├── feature-x.implementation.ts ← the testable logic
+├── feature-x.worker.ts         ← 3-line entry; not unit-tested
+└── useFeatureXWorker.ts        ← thin React hook (via createWorkerHook)
 ```
 
 ```typescript
@@ -32,7 +35,7 @@ import {createFeatureXImplementation} from "./feature-x.implementation";
 expose(createFeatureXImplementation());
 ```
 
-`useFeatureXWorker.ts`, where the directive must come first:
+`useFeatureXWorker.ts` (the directive must be the file's first statement):
 
 ```typescript
 "use client";
@@ -47,112 +50,186 @@ export const useFeatureXWorker = createWorkerHook<FeatureXApi>({
 ```
 
 ```tsx
-// in a component
-const {api, state} = useFeatureXWorker();
+// inside the React tree
+const {api, state, capabilities} = useFeatureXWorker();
 
-// in an event handler or effect
-const length = await api.doThing("hello");
+// inside an event handler or effect
+const result = await api.doThing("hello");
 ```
 
 ## Rules
 
-1. Create a worker only inside the `load` callback of `createWorkerHost` or `createWorkerHook`. The host owns its whole life.
-2. Pass a literal path to `new URL("./x.worker.ts", import.meta.url)`, so that the bundler can find the file.
-3. End the entry file in `.worker.ts`. The build does not need it, but it makes workers easy to find.
-4. Test `*.implementation.ts`, not the entry.
-5. Pass an `AbortSignal` as the last argument of a method that can be cancelled. It rejects the promise of the caller and never reaches the
-   worker.
-6. Move large buffers with `transferable(value, transfers)`. Do not import `transfer` from Comlink.
+1. **Construct workers only inside the `load` callback you pass to `createWorkerHost` or `createWorkerHook`.** No `new Worker(...)` anywhere
+   else — the foundation owns lifecycle, error handling, and teardown for every worker. Elsewhere, hold a `WorkerHost<T>` and use its proxy.
 
-## Host
+2. **Worker entry files end in `.worker.ts`.** It's a grep-able convention; no build configuration depends on it.
 
-`createWorkerHost<TApi>(options)` takes these options:
+3. **`new URL(literal, import.meta.url)` must use a literal, not a variable,** so the bundler can resolve the worker entry statically. It
+   emits a separate chunk per literal worker entry.
 
-| Option                 | Default    | Purpose                                                                                                                        |
-| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `name`                 | required   | Labels the worker in logs                                                                                                      |
-| `load`                 | required   | Creates the `Worker`. The host calls it each time it has to start one                                                          |
-| `defaultCallTimeoutMs` | 30 seconds | Rejects a slow call. The start of the worker does not count; it has its own limit of 10 seconds. `0` or `Infinity` disables it |
-| `idleTimeoutMs`        | 5 minutes  | Stops a worker that has nothing to do. `0` or `Infinity` disables it                                                           |
-| `onEvent`              | none       | Receives every event that the worker sends                                                                                     |
+4. **Don't unit-test through the worker.** Test the api implementation (`*.implementation.ts`) directly. The `*.worker.ts` entry is treated
+   like a Next.js page file: trivial entry, not unit-tested.
 
-It returns a host with these members:
+5. **`AbortSignal` is always the last argument** to a method that supports cancellation. The host detects it and rejects the consumer's
+   promise — both when the signal is already aborted at call time AND when it aborts mid-flight. The signal is **not forwarded to the
+   worker**; in-worker handlers run to completion. This is a documented limitation; see "Known limitations" below.
 
-| Member                           | Purpose                                                                                                                                                        |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api`                            | Typed proxy for the worker's methods. The first call starts the worker                                                                                         |
-| `state`                          | `idle`, `starting`, `ready`, `dead`, or `disposed`                                                                                                             |
-| `capabilities`                   | Cross-origin isolation, CPU cores, memory, and WebGPU support, read when the host is created. The worker reads the same data with `getBootstrapCapabilities()` |
-| `subscribe`, `subscribeToEvents` | Report state changes and worker events. Call the function they return when you are done, or the listener and everything it refers to stay in memory            |
-| `warmUp()`                       | Starts the worker before the first call                                                                                                                        |
-| `restart()`                      | Replaces the worker                                                                                                                                            |
-| `dispose()`                      | Stops the worker for good                                                                                                                                      |
+6. **Use `transferable(value, transfers)` for transferable objects.** Do NOT import `transfer` from `comlink` directly — the foundation owns
+   the wire-protocol layering.
 
 ## Lifecycle
 
-```text
-idle -> starting -> ready -> dead -> restart() -> starting -> ready
-                      |
-                      └-- idle timeout; the next call starts a new worker
-
-any state -> disposed (final)
+```
+idle → starting → ready ⇄ starting (lazy reboot after an idle teardown)
+                  ↓
+                 dead → (call restart()) → starting → ready
+                  ↓
+                disposed (terminal)
 ```
 
-- A crash makes the host `dead`. It rejects every call until you call `restart()`.
-- After the idle timeout the state stays `ready`. The next call starts a new worker, so subscribers see `starting` and `ready` again.
-- Calls that are running during a crash or a restart reject with `WorkerCrashError`.
+After `state === "dead"`, you must call `host.restart()` to recover. Disposed hosts are unrecoverable; construct a new host.
+
+Default idle timeout: 5 minutes. Override with `idleTimeoutMs`. When it fires, the host tears the worker down but `state` stays `ready`; the
+next call boots a new worker, so subscribers see `starting` and `ready` again. Set `idleTimeoutMs` to `0` or `Infinity` to disable this.
+
+`host.warmUp()` boots the worker before the first call. `host.dispose()` works from every state and is final.
 
 ## Errors
 
-| Error                     | Meaning                                                                                     |
-| ------------------------- | ------------------------------------------------------------------------------------------- |
-| `WorkerError`             | The handler threw. `.cause` holds the name, message, and stack; `.method` names the call    |
-| `WorkerCrashError`        | The worker died or did not start in time. `.inFlightMethods` lists the lost calls           |
-| `WorkerTimeoutError`      | The call took too long. See `.method` and `.elapsedMs`                                      |
-| `WorkerMessageError`      | The browser could not read a message from the worker, and the host is `dead`. See `.detail` |
-| `WorkerDeadError`         | The host is `dead` or `disposed`                                                            |
-| `WorkerNotAvailableError` | There is no `Worker`, for example during server rendering                                   |
+- `WorkerError` — your handler threw. Has `.cause` and `.method`.
+- `WorkerCrashError` — worker terminated unexpectedly, did not boot in time, or was restarted during the call. Has `.inFlightMethods`.
+- `WorkerTimeoutError` — per-call timeout fired. Has `.method` and `.elapsedMs`.
+- `WorkerDeadError` — call attempted on dead/disposed host.
+- `WorkerMessageError` — a message failed structured-clone deserialization (`messageerror`); the host goes `dead`. Has `.detail`.
+- `WorkerNotAvailableError` — SSR or `globalThis.Worker` missing.
 
-A handler error travels as a plain object with `__workerError: true`, not as an `Error`. Comlink carries the name, message, and stack either
-way. The marker is what matters: it lets the host tell a failed handler from a failed connection, which it passes on unchanged. Do not
-replace it with a plain `throw`.
+### Why we wrap handler errors in a `__workerError` envelope
 
-## React
+The worker side of the foundation deliberately throws a plain `{__workerError: true, name, message, stack}` object instead of re-throwing
+the original `Error`. The envelope carries no extra data: Comlink's default `throwTransferHandler`
+([`comlink/src/comlink.ts`](https://github.com/GoogleChromeLabs/comlink)) already round-trips `name`, `message`, and `stack`, and anything
+else on the thrown `Error` (subclass identity, `cause`, additional fields) is dropped either way.
 
-Import these from `@/workers/react`:
+What the envelope adds is the marker. The host's proxy converts only values with `__workerError: true` into a `WorkerError`, whose `.cause`
+holds the envelope; every other rejection passes through unchanged. **Don't "simplify" this back to a real Error throw** — callers could no
+longer tell a handler failure from a transport failure.
 
-- `createWorkerHook(options)` builds a Hook for one worker. Call it at module level. Inside a component it would create a new Hook on every
-  render.
-- `useWorker(factory)` is the Hook underneath. It re-renders on state changes, disposes the host on unmount, and creates a new one when
-  Strict Mode mounts the component again.
-- `useWorkerEvent(host, listener)` listens to worker events and always calls the latest listener.
+## Per-call timeout
 
-A Server Component that imports `@/workers` fails the build. `@/workers/react` is a client module, so a Server Component gets client
-references from it instead of an error.
+Every proxy method call runs against a `defaultCallTimeoutMs` budget (default **30 seconds**). When the budget fires, the consumer's promise
+rejects with `WorkerTimeoutError(method, elapsedMs)`. Configure per-host:
+
+```typescript
+createWorkerHost({
+  name: "feature-x",
+  load: () => new Worker(/* ... */),
+  defaultCallTimeoutMs: 5_000, // 5s
+});
+```
+
+Set to `0` or `Infinity` (or any non-finite value) to disable.
+
+The timer starts **after** the boot handshake completes, so boot latency is not charged to the consumer's budget. Boot has its own 10-second
+budget that surfaces as `WorkerCrashError` when exceeded.
+
+> **NOTE:** The timeout rejects the consumer's promise but does **not** cancel the worker-side handler — Comlink has no cancellation
+> protocol. A hung handler keeps occupying the worker until `restart()`, `dispose()`, or the idle teardown.
+
+## Capabilities
+
+`host.capabilities` is a snapshot taken at host construction:
+
+```typescript
+{
+  crossOriginIsolated: boolean; // SAB available?
+  hardwareConcurrency?: number; // CPU cores
+  deviceMemory?: number;         // GB, Chromium-only
+  hasWebGpu: boolean;            // navigator.gpu present?
+}
+```
+
+Workers receive the same shape via the bootstrap message and can read it via `getBootstrapCapabilities()` from `@/workers/runtime`.
+
+## Lifecycle hooks
+
+`host.subscribe(listener)` reports state changes and `host.subscribeToEvents(listener)` reports worker events. Both return an `unsubscribe`
+function. The `onEvent` host option also receives every worker event.
+
+> **MUST contract:** Consumers MUST call `unsubscribe` before the subscribing scope unmounts. Subscriber callbacks hold strong references to
+> their captured closures; failing to unsubscribe leaks the closure and any DOM nodes it captured.
+
+In React, the canonical pattern is:
+
+```tsx
+useEffect(() => {
+  const unsubscribe = host.subscribe(setState);
+  return unsubscribe;
+}, [host]);
+```
+
+## React layer
+
+Three building blocks live in `@/workers/react`:
+
+- **`useWorker(factory)`** — the primitive. Strict-Mode-safe (re-creates a fresh host across React 19's mount/unmount/remount cycle).
+  Returns the host; `host.state` is reactive via `useSyncExternalStore`.
+- **`createWorkerHook(options)`** — a factory that turns host options into a feature-specific hook (`useFooWorker`). Use this instead of
+  calling `useWorker` with an inline factory at every consumer. **MUST** be called at module scope — calling inside a component body would
+  produce a fresh hook function on every render and violate the Rules of Hooks.
+- **`useWorkerEvent(host, listener)`** — subscribe to the worker's side-channel `WorkerEvent` stream. The listener identity is captured via
+  a ref so the underlying subscription is not re-created on each render.
+
+The `@/workers` barrel imports `client-only`, so a Server Component that imports it fails the Next.js build with a clear message rather than
+at runtime. `@/workers/react` carries `"use client"`: a Server Component that imports it receives client references, not a build error.
 
 ## Playground
 
-`https://localhost:3000/playground/workers/` is the worked example. It covers calls, aborts, timeouts, handler errors, crashes, and
-restarts. It works only under a local `next dev`; deployed builds answer `404`.
+A live developer playground is available under a local `next dev`:
+
+```
+https://localhost:3000/playground/workers/
+```
+
+It exercises calls, aborts, timeouts, handler errors, crashes, and restarts, and is the canonical worked example. The route gate also admits
+`SITE_ENV=DEV`/`STAGING`, but deployments set `DEVELOPMENT` or `PRODUCTION`, so every deployed build returns a **404**. The playground
+worker chunk itself is still emitted by the bundler, but it's tiny and only loaded by the gated route.
 
 ## Known limitations
 
-- **Nothing stops a running handler.** Comlink cannot cancel a call. A timeout or an aborted signal rejects the promise of the caller, and
-  the handler runs to its end. To stop work, call `restart()` or give the worker its own cancel method.
-- **An error keeps only its name, message, and stack.** `cause`, custom fields, and the class are lost. Return a result object when the
-  caller needs more.
-- **Values must be cloneable.** An argument that cannot be cloned rejects the call with a `DataCloneError`. A return value that cannot be
-  cloned rejects it with `TypeError: Unserializable return value`. The host stays alive in both cases.
-- **Do not send async iterables.** Comlink does not document support for them. Send a stream of updates with `emitEvent`.
-- **Telemetry stays in the console.** The host prints worker events with `console.*`. There is no OpenTelemetry SDK in the worker, and
-  traces stop at its border. An unhandled rejection inside the worker is printed the same way and does not stop the host.
+- **Per-call timeout cancels the consumer, not the worker.** `WorkerTimeoutError` rejects the proxy promise; the worker-side handler
+  continues to run because Comlink has no cancellation protocol. Use `host.restart()` to reclaim a hung worker.
 
-## Tests
+- **Worker-side `AbortSignal` propagation is parent-side-only in v1.** The parent rejects the consumer's promise when the signal aborts
+  (synchronously if pre-aborted, asynchronously if mid-flight). The worker handler never receives the signal, so it runs to completion. To
+  stop in-worker work, the worker must use its own internal cancellation mechanism (e.g., a worker-scope flag updated via a separate RPC).
 
-The tests of this folder use `createMockWorker`, which runs the worker code inside the test process. It differs from a real worker:
+- **No worker-side OpenTelemetry SDK.** Workers emit structured events via `emitEvent`; the parent forwards them to `console.*`. W3C trace
+  propagation is not implemented.
 
-- Handlers run on the main thread and can see globals such as `window`.
-- Starting and `terminate()` are synchronous.
-- `messageerror` fires only when a test calls `simulateMessageError()`.
+- **`Error.cause` does not survive the worker boundary.** The `__workerError` envelope round-trips `name`, `message`, and `stack` but does
+  not include `cause`. If your handler needs to communicate structured failure context, return a `Result<T, E>`-style discriminated union
+  from the API method instead of throwing.
 
-No automated test covers these differences, so check them in the playground.
+- **Comlink's `AsyncIterable` proxying is not officially documented.** Treat any cross-port iterable as accidental and prefer the dedicated
+  `eventPort`, through `emitEvent`, for streaming worker → parent updates.
+
+- **`unhandledrejection` inside a worker is bridged.** Rejections from forgotten `await`s in handlers reach the parent over the side channel
+  as error-level `[worker:<name>] Unhandled rejection in worker` console entries (reason in `attrs.reason`). The host stays alive.
+
+- **`messageerror` on the `Worker` is treated as a crash.** The host goes `dead` and rejects in-flight calls with `WorkerMessageError`. RPC
+  traffic uses its own `MessagePort`, which has no `messageerror` listener, so non-cloneable values do not take this path: a non-cloneable
+  argument rejects the call with a `DataCloneError`, and a non-cloneable return value rejects it with Comlink's
+  `TypeError: Unserializable return value`.
+
+## Testing
+
+Foundation unit tests use an in-memory `MockWorker` (`createMockWorker` in `host/mockWorker.ts`) that runs the worker runtime synchronously
+inside the test process. **MockWorker has known fidelity gaps** vs. a real `Worker`:
+
+- **Realm isolation:** handlers run in the host realm, so host globals such as `window` are visible to them.
+- **`messageerror` event:** fires only when a test calls `simulateMessageError()`.
+- **Boot latency:** synchronous, unlike a real worker.
+- **Parallel `terminate()`:** synchronous; real `terminate()` is an async task per WHATWG HTML §10.2.4.
+- **Off-thread execution:** runs on the main thread, so racy worker code may pass MockWorker tests and fail in production.
+
+There is currently no end-to-end coverage for these gaps; exercise them manually in the playground (`/playground/workers/`).

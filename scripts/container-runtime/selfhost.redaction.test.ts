@@ -6,7 +6,7 @@
  * @remarks
  * The scripts tooling has no output masking: a secret stays `Redacted` until the call that needs it
  * and must never be rendered. `MSSQL_SA_PASSWORD` is needed only by `sqlcmd`, which reads it from
- * `SQLCMDPASSWORD` (RFC 0002, "Secrets": secrets travel through `env`, not arguments), so these cases pin that
+ * `SQLCMDPASSWORD` (RFC 0002 section 12.3: secrets travel through `env`, not arguments), so these cases pin that
  * it reaches exactly that variable of the `exec` client (once per attempt, as a failed `sqlcmd` is
  * retried while SQL Server may be starting) and nothing else: no argument vector, no other child
  * environment, no rendered line (human, `--verbose`, or `--json`, on success or on a failed

@@ -41,10 +41,6 @@ Derive missing file and test locations from live source. Do not infer intended b
 
 1. Is the request behavior-preserving and bounded?
 2. Which characterization strategy proves the current behavior?
-   - Existing tests are enough when they cover every affected branch and visible result. Name them and run them unchanged.
-   - Otherwise add a focused test at a supported public boundary. For serialized or exported shapes, assert the chosen fields instead of a
-     broad snapshot.
-   - Use the narrowest integration harness when the behavior only exists across a route, adapter, container, or storage boundary.
 3. Which single transformation addresses the identified smell?
 4. Does extraction or movement cross a package, rendering, or backend layer boundary?
 5. Does the change require a rollback plan because files, exports, signatures, constructors, or DI registrations move?
@@ -57,27 +53,31 @@ Derive missing file and test locations from live source. Do not infer intended b
 2. Write down the behavior contract and the exact structural problem. Exclude unrelated cleanup.
 3. Select a characterization strategy and establish a passing baseline before editing. Add a focused characterization test when current
    tests do not pin the behavior.
-4. Load only the matching TypeScript, .NET, or Python refactor reference, then select one transformation and inspect a current sibling with
-   the same boundary. Consolidate duplicates only when every caller is proven equivalent for valid, invalid, and edge inputs.
-5. For a move that changes files, exports, signatures, constructors, or registrations, write down how to reverse that step: which edits are
-   yours, and which must be reversed together. Restore consumers before removing the new path. Never reset or check out over other work.
-6. Apply one behavior-preserving transformation. Keep source and test moves together, and preserve side-effect order, error classification,
+4. Load only the matching TypeScript, .NET, or Python refactor artifact, then select one catalogued transformation and inspect a current
+   sibling with the same boundary. Do not copy a historical implementation over live source. Consolidate duplicates only when every caller
+   is proven equivalent for valid, invalid, and edge inputs.
+5. Apply one behavior-preserving transformation. Keep source and test moves together, and preserve side-effect order, error classification,
    cancellation, ownership, rendering, and serialization.
-7. Run the same characterization, plus the type, build, or architecture check for a changed boundary, immediately after that transformation.
-   If it fails, correct or reverse the step before starting another.
-8. Repeat only within the approved scope. Update imports, exports, DI, documentation, and tests solely where the structural move requires
+6. Run the incremental validation checklist immediately after that coherent transformation. Revert or correct it before starting another.
+7. Repeat only within the approved scope. Update imports, exports, DI, documentation, and tests solely where the structural move requires
    it.
-9. Run the smallest affected test/build/architecture checks named by live project configuration and root guidance.
-10. Inspect the scoped diff for behavior drift, accidental public changes, unrelated cleanup, and stale paths.
+8. Run the smallest affected test/build/architecture checks named by live project configuration and root guidance.
+9. Inspect the scoped diff for behavior drift, accidental public changes, unrelated cleanup, and stale paths.
 
 ## Resource Triggers
 
-| Trigger                                                                                            | Load                                                                         |
-| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| The refactor is TypeScript, React, Svelte, worker, Node tooling, or package-boundary work          | [TypeScript refactors](references/typescript-refactors.md)                   |
-| The refactor is .NET service, endpoint, Broker, DI, exception, or architecture work                | [.NET refactors](references/dotnet-refactors.md)                             |
-| The refactor is Python, FastAPI, config, authz, telemetry, or package-boundary work                | [Python refactors](references/python-refactors.md)                           |
-| When extracting or moving code across route, package, standalone-site, or backend-layer boundaries | [Dependency boundary decisions](references/dependency-boundary-decisions.md) |
+| Trigger                                                                                            | Load                                                                                                 |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Before any structural edit                                                                         | [Characterization decision table](references/characterization-decision-table.md)                     |
+| After identifying the exact smell or boundary                                                      | [Transformation catalog](references/transformation-catalog.md), but only the matching transformation |
+| The refactor is TypeScript, React, Svelte, worker, Node tooling, or package-boundary work          | [TypeScript refactors](references/typescript-refactors.md)                                           |
+| The refactor is .NET service, endpoint, Broker, DI, exception, or architecture work                | [.NET refactors](references/dotnet-refactors.md)                                                     |
+| The refactor is Python, FastAPI, config, authz, telemetry, or package-boundary work                | [Python refactors](references/python-refactors.md)                                                   |
+| When extracting or moving code across route, package, standalone-site, or backend-layer boundaries | [Dependency boundary decisions](references/dependency-boundary-decisions.md)                         |
+| After choosing a comparable refactor category and before imitating it                              | [Live refactors](examples/live-refactors.md), then inspect the listed live source                    |
+| After every coherent transformation                                                                | [Incremental validation](checklists/incremental-validation.md)                                       |
+| Before moving files or changing exports, signatures, constructors, or DI registrations             | [Rollback checklist](checklists/rollback-checklist.md)                                               |
+| Only after a concrete import-cycle, export, mock, type, layer, build, or behavior-drift failure    | [Troubleshooting](references/troubleshooting.md) for that signature                                  |
 
 Do not preload every resource.
 

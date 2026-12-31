@@ -1,38 +1,43 @@
-# Email templates
+# Email Templates
 
-React Email templates for the messages this site sends. Preview them with `npm run email` in `sites/arolariu.ro`.
+When developing e-mail templates, use pixels (px) instead of rem/em units because most e-mail clients do not support rem/em consistently.
 
-## Write a template
+## Shared layout and components
 
-[`accounts/WelcomeEmail.tsx`](accounts/WelcomeEmail.tsx) is a complete example.
+Compose templates from the `emails/_components` barrel: wrap the content in `EmailLayout` and build it from `EmailCard`, `BulletList`,
+`DonutChart`, `KeyValueTable`, and `MetricsGrid`. Style with inline `style` objects that use the `BRAND`, `EMAIL_COLORS`, and
+`EMAIL_TYPOGRAPHY` tokens from `emails/_components/brand.ts`, plus the shared `EmailParagraphStyles`, `EmailLinkStyles`, and `EmailHrStyles`
+exported by `EmailLayout.tsx`.
 
-1. Add the copy, including a `subject`, under one `emails.<name>` namespace in all three locale files.
-   [RFC 1003](../../../docs/rfc/1003-internationalization-system.md) describes the steps.
-2. Create the template with `defineEmailTemplate({namespace, render})` from `_lib/defineEmailTemplate.ts`. It picks the locale, loads the
-   messages, and passes `{locale, t, props}` to `render`.
-3. Give `t` complete message paths, such as `t(selectorFromPath("emails.welcome.greeting"), {name})`. The `namespace` only finds the
-   `subject`. These paths are plain strings, so the type check does not catch a typo.
-4. Set `PreviewProps` on the template for the preview.
-5. Add the template to [`_registry.ts`](_registry.ts). Only registered templates can be sent.
+```tsx
+import {BRAND, BulletList, EmailCard, EmailLayout, EmailLinkStyles, EmailParagraphStyles} from "../_components";
+```
 
-## Layout and style
+## Logo
 
-- Wrap the content in `EmailLayout` and build it from `EmailCard`, `BulletList`, `DonutChart`, `KeyValueTable`, and `MetricsGrid`. Import
-  all of them from `_components`.
-- Style with inline `style` objects. Take colors, fonts, and brand values from `_components/brand.ts`, and shared text styles from
-  `EmailParagraphStyles`, `EmailLinkStyles`, and `EmailHrStyles`.
-- Use pixels. Most email clients do not support `rem` and `em` reliably.
-- The logo is a remote image (`BRAND.logoUrl`), shown 140 pixels wide.
+Emails render the remote `BRAND.logoUrl` at 140px (`emails/_components/brand.ts`, `EmailLayout.tsx`).
 
-## Variants
+## Defining new templates
 
-When emails differ only in a few props, register one template several times with `variantProps` instead of writing a wrapper for each. The
-reminders for 3, 7, 14, and 30 days without an upload share one template and differ in `daysWithoutUpload`.
+[`accounts/WelcomeEmail.tsx`](accounts/WelcomeEmail.tsx) is a complete example. Add the copy first, including a `subject`, under one
+`emails.<name>` namespace in all three locale files; [RFC 1003](../../../docs/rfc/1003-internationalization-system.md) describes the steps.
 
-- `variantProps` win over the props of the caller.
-- The subject can use them too: `"It's been {daysWithoutUpload} days since your last invoice"`.
+Use `defineEmailTemplate({namespace, render})` from `emails/_lib/defineEmailTemplate.ts`. The HOF resolves the locale, loads the message
+bundle, constructs a translator, and calls your `render` callback with `{locale, t, props}`. The translator is not scoped to `namespace`:
+pass full message paths, for example `t(selectorFromPath("emails.welcome.greeting"), {name})`. The path is a plain string, so the type check
+does not catch a typo. `namespace` only locates the template's `subject` message. Attach `PreviewProps` on the returned function for the
+`npm run email` preview (run from `sites/arolariu.ro`). The HOF also attaches `.namespace` and `.getSubject(locale, vars)` as static
+helpers: the `sendEmail` action resolves the subject with `entry.template.getSubject(locale, subjectVars)`, and `_registry.test.ts` asserts
+that every registry template has a `.namespace`. The `_registry.ts` map only stores template references (plus `variantProps` for variant
+entries), so you do not need to maintain a separate namespace mapping.
 
-## Send an email
+Add every new template to `_registry.ts`. The `sendEmail` Server Action (`src/lib/actions/email/sendEmail.ts`) sends only registered
+templates, for a signed-in user, in the locale given in the props or in English.
 
-The `sendEmail` Server Action in `src/lib/actions/email/sendEmail.ts` sends a registered template for a signed-in user. It renders the
-template and its subject in the locale given in the props, or in English.
+## Variant entries (sharing a base template)
+
+When two or more registry entries differ only in a small set of props (e.g., the 3/7/14/30-day inactivity reminders, the
+daily/weekly/monthly/yearly stats digests), prefer a single base template plus multiple **variant registry entries** with a `variantProps`
+field, rather than separate wrapper template files. The shared subject string interpolates the differing prop via ICU vars (e.g.,
+`"It's been {daysWithoutUpload} days since your last invoice"` reads `{daysWithoutUpload}` from `variantProps.daysWithoutUpload`). The
+action merges `variantProps` over caller props at runtime so callers cannot override fixed variant values.

@@ -33,12 +33,8 @@ description:
 
 ## Decision Points
 
-1. Which document type owns the information?
-   - The reader is calling one symbol: an API comment.
-   - The reader needs steps across tools: the nearest README or runbook.
-   - The reader has a symptom: the troubleshooting section of that README.
-   - It explains a durable choice and its alternatives: the owning RFC, after approval.
-   - It is generated or easy to find: link the source, and do not copy it.
+1. Which document type owns the information: JSDoc/TSDoc, XML documentation, README/operational guidance, accepted RFC update, new RFC
+   proposal, or troubleshooting/reference?
 2. Is each statement current behavior, architectural intent, operational procedure, or an example? Live source owns behavior; accepted RFCs
    own intent.
 3. What is useful to this reader beyond the signature or source itself?
@@ -59,36 +55,38 @@ description:
    source.
 6. For an RFC, separate observed implementation from approved intent and make alternatives and consequences explicit. Do not cross the
    approval boundary.
-7. When a generator, compiler, or link check fails, find out whether the comment, the configuration, or the link is wrong. Fix the
-   documentation only; report a needed code, configuration, or exclusion change.
+7. Run the source-and-link audit for every documentation update.
 8. Run the smallest current documentation-specific validation, then inspect the scoped diff. Use `git diff --check` when no narrower
    documentation check applies.
 
 ## Resource Triggers
 
-Load only the resource required by the current decision:
+Load only the resource required by the current decision or failure:
 
-| Named trigger                                                               | Resource                                                                          |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| After selecting a TypeScript/JavaScript/React public API                    | [JSDoc catalog](references/jsdoc-catalog.md) and RFC 1002                         |
-| After selecting a C# public API                                             | [XML documentation catalog](references/xml-documentation-catalog.md) and RFC 2004 |
-| After selecting a Python/FastAPI public API, model, config helper, or route | [Python docstrings](references/python-docstrings.md)                              |
-| Only after approval to create or materially update an RFC decision          | [RFC writing catalog](references/rfc-writing-catalog.md)                          |
+| Named trigger                                                                                                            | Resource                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Before choosing where or how to document the request                                                                     | [Document-type decision table](references/document-type-decision-table.md)         |
+| After selecting a TypeScript/JavaScript/React public API                                                                 | [JSDoc catalog](references/jsdoc-catalog.md) and RFC 1002                          |
+| After selecting a C# public API                                                                                          | [XML documentation catalog](references/xml-documentation-catalog.md) and RFC 2004  |
+| After selecting a Python/FastAPI public API, model, config helper, or route                                              | [Python docstrings](references/python-docstrings.md)                               |
+| Only after approval to create or materially update an RFC decision                                                       | [RFC writing catalog](references/rfc-writing-catalog.md)                           |
+| When choosing a current sibling, source owner, or docs-tooling example                                                   | [Live documentation](examples/live-documentation.md), then reopen the listed paths |
+| Only after a live sibling confirms the same stable structural pattern                                                    | [Stable documentation patterns](templates/stable-documentation-patterns.md)        |
+| Before completing every documentation change                                                                             | [Source-and-link audit](checklists/source-and-link-audit.md)                       |
+| Only after a concrete generator, compiler documentation warning, TypeDoc, link, frontmatter, or RFC/source-drift failure | [Documentation troubleshooting](references/troubleshooting.md)                     |
 
-Do not preload more than one API-comment catalog.
+Do not preload more than one API-comment catalog, or troubleshooting.
 
 ## Verification
 
-- Every behavioral and architectural statement has the correct current owner, and no copied version, command, count, inventory, or paragraph
-  remains when another document owns it.
+- Every behavioral and architectural statement has the correct current owner.
 - JSDoc/TSDoc follows RFC 1002; XML comments follow RFC 2004; Python docstrings match the live callable/model/route contract and configured
   style.
-- README and operational steps come from their owning manifest, script, or workflow, state their working directory, and were run when that
-  is safe. Failure and recovery steps are reversible.
+- README and operational steps use live paths and invocations selected from their owning configuration rather than copied repository
+  snapshots.
 - RFC status, context, decision, alternatives, consequences, and source alignment are explicit, and no unapproved decision was introduced.
 - Relative links and anchors resolve from the edited file with the exact case, and nothing still links to a renamed or removed file.
-- Source pointers, symbols, examples, locales, versions, and counts were rechecked. Examples contain no secret, real identifier, or
-  executable destructive value.
+- Source pointers, symbols, examples, locales, versions, counts, and commands were rechecked.
 - The relevant current documentation validation passes, generated output was not edited, and the final diff contains no behavior or
   out-of-scope changes.
 

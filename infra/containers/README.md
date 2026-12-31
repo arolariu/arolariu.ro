@@ -366,3 +366,4 @@ sudo chown -R 1001:1001 /path/to/volume
 - [Azure Bicep Infrastructure](../Azure/Bicep/)
 - [GitHub Actions Workflows](../../.github/workflows/)
 - [Site-specific Dockerfiles](../../sites/)
+- Use multi-stage builds to exclude build tools from production images

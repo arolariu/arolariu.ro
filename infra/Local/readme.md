@@ -256,7 +256,8 @@ behavior; application containers do not embed the environment-specific values in
 - **Git** (to clone the repository)
 - `MSSQL_SA_PASSWORD` environment variable for the local SQL Server container. Keep it in your shell/session environment only; do not commit
   it to `.env` files, launch profiles, or source control.
-- Enough free memory and disk for the containers; `npm run doctor` warns below 1 GiB of available memory or 5 GiB of free disk
+- 4GB+ RAM available for containers; `npm run doctor` warns below 1 GiB of available memory
+- 10GB+ of free disk space; `npm run doctor` warns below 5 GiB
 - _(Optional)_ **mkcert** for browser-trusted selfhost HTTPS; `npm run setup` can install it with your consent. Without it, startup
   continues with Traefik's default self-signed certificate.
 
@@ -392,7 +393,8 @@ existence alone is not sufficient.
    both through `EXP_PROXY_URL`
 4. **Website values loaded at startup** stay fixed until it restarts; keys fetched on demand use the server-declared refresh interval in the
    process-local cache, with stale fallback while its circuit breaker is open
-5. Changes via the **admin UI** reach a consumer only when it next fetches the key
+5. **Feature flags** come from exp as well; in the run-time document, a flag that is not stored is `false`
+6. Changes via the **admin UI** reach a consumer only when it next fetches the key
 
 ### Changing config at runtime
 
