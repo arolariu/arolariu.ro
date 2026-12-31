@@ -17,7 +17,7 @@ using arolariu.Backend.Domain.Invoices.DDD.Entities.Merchants;
 /// business workflow branching, or exception classification beyond direct dependency errors.</para>
 /// <para><b>Responsibilities:</b>
 /// <list type="bullet">
-///   <item><description>Create and conditionally replace invoice and merchant aggregates.</description></item>
+///   <item><description>Create and replace invoice and merchant aggregates.</description></item>
 ///   <item><description>Retrieve single or multiple aggregates (optionally partition-scoped for RU efficiency).</description></item>
 ///   <item><description>Apply soft delete semantics for invoices (and future merchants) by flagging rather than removing.</description></item>
 /// </list></para>

@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Builder;
 
 /// <summary>
 /// Represents the main entry point for the arolariu.ro backend API.
-/// This class configures and bootstraps a .NET 9.0 STS (Standard Terms Support) modular monolith web application
+/// This class configures and starts the modular monolith web application
 /// that provides invoice management and authentication services.
 /// </summary>
 /// <remarks>

@@ -16,7 +16,7 @@ using arolariu.Backend.Domain.Invoices.DDD.AggregatorRoots.Invoices;
 /// <para><b>Responsibilities:</b>
 /// <list type="bullet">
 ///   <item><description>Create, read, update, delete (CRUD) invoice aggregates in the underlying store.</description></item>
-///   <item><description>Enforce basic domain invariants prior to persistence (e.g., non-null identifiers, monetary value ranges, collection initialization).</description></item>
+///   <item><description>Enforce basic domain invariants prior to persistence: identifiers are set, the scan collection exists, and categories are defined.</description></item>
 ///   <item><description>Propagate domain / validation failures via strongly typed exceptions (to be wrapped by higher layers).</description></item>
 /// </list></para>
 /// <para><b>Exclusions:</b> No cross-invoice batch operations beyond those defined; no external messaging; no enrichment / AI analysis; no business flow branching.</para>
@@ -32,7 +32,7 @@ public interface IInvoiceStorageFoundationService
   /// Persists a new <see cref="Invoice"/> aggregate.
   /// </summary>
   /// <remarks>
-  /// <para><b>Validation:</b> Ensures invoice id is non-empty, required collections initialized, and monetary totals non-negative.</para>
+  /// <para><b>Validation:</b> Ensures that the invoice and its owner have identifiers, the scan collection exists, and every category is defined.</para>
   /// <para><b>Failure Modes:</b> Throws validation exception on invariant breach; throws dependency / dependency validation exceptions on broker failures or conflicts.</para>
   /// </remarks>
   /// <param name="invoice">Fully formed invoice aggregate to persist.</param>

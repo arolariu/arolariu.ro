@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Routing;
 /// <para><b>Versioning:</b> Current semantic package surface version stored in <c>SemanticVersioning</c>; the external public REST route uses a URI version segment (<c>rest/v1</c>)
 /// decoupled from internal semantic version (allows internal additive changes without immediate URI bump).</para>
 /// <para><b>Security:</b> Authentication / authorization policies are applied in handler implementations or via metadata partial. This class centralizes grouping only.</para>
-/// <para><b>Telemetry:</b> Activity scopes started for helper methods (<c>RetrieveUserIdentifierClaimFromPrincipal</c>, <c>IsPrincipalSuperUser</c>) to ensure consistent trace spans.</para>
+/// <para><b>Telemetry:</b> An activity scope is started for the helper method <c>RetrieveUserIdentifierClaimFromPrincipal</c> to ensure consistent trace spans.</para>
 /// <para><b>Extensibility:</b> New route groups SHOULD be appended inside <see cref="MapInvoiceEndpoints"/>; consider new versioned group (<c>rest/v2</c>) for breaking changes.</para>
 /// <para><b>Thread-safety:</b> Static initialization only; no mutable shared state beyond constants.</para>
 /// </remarks>

@@ -1,7 +1,5 @@
 namespace arolariu.Backend.Core.Auth;
 
-using System;
-
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -37,15 +35,6 @@ public static partial class Log
     Level = LogLevel.Warning,
     Message = "Logout attempt failed — request body was null.")]
   public static partial void LogLogoutFailed(this ILogger logger);
-
-  /// <summary>
-  /// Logs that the authentication endpoints have been mapped.
-  /// </summary>
-  [LoggerMessage(
-    EventId = 600_102,
-    Level = LogLevel.Information,
-    Message = "Authentication endpoints mapped — Identity API and custom auth routes registered.")]
-  public static partial void LogAuthEndpointsMapped(this ILogger logger);
 
   #endregion
 
@@ -101,15 +90,6 @@ public static partial class Log
   #region Identity Service Configuration (600_3xx)
 
   /// <summary>
-  /// Logs that authentication services (Identity, JWT, DbContext) have been configured.
-  /// </summary>
-  [LoggerMessage(
-    EventId = 600_300,
-    Level = LogLevel.Information,
-    Message = "Authentication services configured — Identity, JWT Bearer, and AuthDbContext registered.")]
-  public static partial void LogAuthServicesConfigured(this ILogger logger);
-
-  /// <summary>
   /// Logs that the authentication middleware pipeline has been applied.
   /// </summary>
   [LoggerMessage(
@@ -117,15 +97,6 @@ public static partial class Log
     Level = LogLevel.Information,
     Message = "Authentication middleware pipeline applied — AuthN and AuthZ middleware registered.")]
   public static partial void LogAuthMiddlewareApplied(this ILogger logger);
-
-  /// <summary>
-  /// Logs a failure during AuthDbContext configuration (e.g., missing SQL connection string).
-  /// </summary>
-  [LoggerMessage(
-    EventId = 600_302,
-    Level = LogLevel.Error,
-    Message = "AuthDbContext configuration failed — SQL connection string may be missing or invalid.")]
-  public static partial void LogAuthDbContextConfigurationFailed(this ILogger logger, Exception exception);
 
   #endregion
 }

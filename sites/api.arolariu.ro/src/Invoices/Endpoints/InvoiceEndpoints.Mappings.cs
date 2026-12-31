@@ -381,15 +381,11 @@ public static partial class InvoiceEndpoints
   }
 
   /// <summary>
-  /// Registers merchant aggregate endpoints and cross-aggregate relationship management routes (merchant ↔ invoice, merchant ↔ products via invoices).
+  /// Registers the merchant endpoints: list, create, read, update, and analysis.
   /// </summary>
   /// <remarks>
-  /// <para><b>Scope:</b> Merchant CRUD plus association / dissociation of invoices and retrieval of transitive product collections.</para>
-  /// <para><b>Consistency:</b> Association endpoints (patch / delete on invoices relationship) maintain bidirectional integrity (merchant reference on invoice
-  /// and invoice id in merchant’s reference list) in handler layer; future refactor may move to domain service for transactional cohesion.</para>
-  /// <para><b>Performance:</b> Retrieval of products across all merchant invoices performs N invoice reads; future optimization backlog: fan-out query or projection
-  /// in persistence layer.</para>
-  /// <para><b>Status Codes:</b> Mirrors invoice conventions; PATCH used for additive invoice linkage to avoid misuse of PUT semantics.</para>
+  /// <para><b>Linkage:</b> An invoice references its merchant by identifier. The invoice endpoints create and remove that reference.</para>
+  /// <para><b>Status Codes:</b> Same conventions as the invoice endpoints.</para>
   /// </remarks>
   /// <param name="router">Route builder used at startup configuration time.</param>
   private static void MapStandardMerchantEndpoints(this IEndpointRouteBuilder router)

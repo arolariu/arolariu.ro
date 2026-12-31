@@ -83,22 +83,6 @@ public static partial class Log
 
   #region Analysis Workflow Logging Methods
   /// <summary>
-  /// Logs the loss of an analysis run lease while the run was still executing.
-  /// </summary>
-  /// <param name="logger">The logger.</param>
-  /// <param name="runId">The identifier of the affected run.</param>
-  [LoggerMessage(300_210, LogLevel.Warning, "The analysis run '{runId}' lost its lease during execution.")]
-  public static partial void LogAnalysisProcessingLeaseLost(this ILogger logger, Guid runId);
-
-  /// <summary>
-  /// Logs a failure to persist the analyzed target of an analysis run.
-  /// </summary>
-  /// <param name="logger">The logger.</param>
-  /// <param name="runId">The identifier of the affected run.</param>
-  [LoggerMessage(300_211, LogLevel.Error, "The analysis run '{runId}' could not persist its analyzed target.")]
-  public static partial void LogAnalysisProcessingTargetPersistenceFailed(this ILogger logger, Guid runId);
-
-  /// <summary>
   /// Logs the durable failure of an analysis run.
   /// </summary>
   /// <param name="logger">The logger.</param>
@@ -131,13 +115,6 @@ public static partial class Log
   /// <param name="logger">The logger.</param>
   [LoggerMessage(300_214, LogLevel.Information, "The analysis worker started polling for queued runs.")]
   public static partial void LogAnalysisWorkerStarted(this ILogger logger);
-
-  /// <summary>
-  /// Logs a best-effort queue-depth refresh failure without exposing provider failure content.
-  /// </summary>
-  /// <param name="logger">The logger.</param>
-  [LoggerMessage(300_216, LogLevel.Warning, "The analysis queue-depth refresh failed; the previous gauge sample remains until it expires.")]
-  public static partial void LogAnalysisQueueDepthRefreshFailed(this ILogger logger);
 
   /// <summary>Logs an Analysis Queue Foundation validation exception.</summary>
   [LoggerMessage(300_340, LogLevel.Error, "The analysis queue Foundation encountered a validation exception.")]
@@ -252,48 +229,6 @@ public static partial class Log
   #endregion
 
   #region Foundation Services Logging Methods (Invoice + Merchant)
-  #region Invoice Analysis Logging Methods
-
-  /// <summary>
-  /// Auto-generated method for logging the invoice analysis validation exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  /// <param name="exceptionMessage"></param>
-  [LoggerMessage(100_100, LogLevel.Error, "The invoice analysis service encountered a validation exception: {exceptionMessage}")]
-  public static partial void LogInvoiceAnalysisValidationException(this ILogger logger, string exceptionMessage);
-
-  /// <summary>
-  /// Auto-generated method for logging the invoice analysis dependency exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  /// <param name="exceptionMessage"></param>
-  [LoggerMessage(100_101, LogLevel.Error, "The invoice analysis service encountered a dependency exception: {exceptionMessage}")]
-  public static partial void LogInvoiceAnalysisDependencyException(this ILogger logger, string exceptionMessage);
-
-  /// <summary>
-  /// Auto-generated method for logging the invoice analysis dependency validation exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  /// <param name="exceptionMessage"></param>
-  [LoggerMessage(100_102, LogLevel.Error, "The invoice analysis service encountered a dependency validation exception: {exceptionMessage}")]
-  public static partial void LogInvoiceAnalysisDependencyValidationException(this ILogger logger, string exceptionMessage);
-
-  /// <summary>
-  /// Auto-generated method for logging the invoice analysis service exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  /// <param name="exceptionMessage"></param>
-  [LoggerMessage(100_103, LogLevel.Error, "The invoice analysis service encountered a service exception: {exceptionMessage}")]
-  public static partial void LogInvoiceAnalysisServiceException(this ILogger logger, string exceptionMessage);
-
-  /// <summary>
-  /// Auto-generated method for logging that no analysis has been performed on the invoice.
-  /// </summary>
-  /// <param name="logger"></param>
-  /// <param name="invoiceId"></param>
-  [LoggerMessage(100_104, LogLevel.Warning, "No analysis has been performed on the invoice with ID: {invoiceId}")]
-  public static partial void LogInvoiceAnalysisNoAnalysisHasBeenPerformed(this ILogger logger, Guid invoiceId);
-  #endregion
 
   #region Invoice Storage Logging Methods
   /// <summary>
@@ -363,36 +298,6 @@ public static partial class Log
   public static partial void LogMerchantStorageServiceException(this ILogger logger, string exceptionMessage);
   #endregion
 
-  #region Document Analysis Foundation Logging Methods
-  /// <summary>
-  /// Auto-generated method for logging the document analysis validation exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  [LoggerMessage(100_410, LogLevel.Error, "The document analysis service encountered a validation exception.")]
-  public static partial void LogDocumentAnalysisValidationException(this ILogger logger);
-
-  /// <summary>
-  /// Auto-generated method for logging the document analysis dependency exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  [LoggerMessage(100_411, LogLevel.Error, "The document analysis service encountered a dependency exception.")]
-  public static partial void LogDocumentAnalysisDependencyException(this ILogger logger);
-
-  /// <summary>
-  /// Auto-generated method for logging the document analysis dependency validation exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  [LoggerMessage(100_412, LogLevel.Error, "The document analysis service encountered a dependency validation exception.")]
-  public static partial void LogDocumentAnalysisDependencyValidationException(this ILogger logger);
-
-  /// <summary>
-  /// Auto-generated method for logging the document analysis service exception.
-  /// </summary>
-  /// <param name="logger"></param>
-  [LoggerMessage(100_413, LogLevel.Error, "The document analysis service encountered a service exception.")]
-  public static partial void LogDocumentAnalysisServiceException(this ILogger logger);
-  #endregion
-
   #region Generative Analysis Foundation Logging Methods
   /// <summary>
   /// Auto-generated method for logging the generative analysis validation exception.
@@ -422,61 +327,6 @@ public static partial class Log
   [LoggerMessage(100_423, LogLevel.Error, "The generative analysis service encountered a service exception.")]
   public static partial void LogGenerativeAnalysisServiceException(this ILogger logger);
   #endregion
-  #endregion
-
-  #region General Validation and Exception Logging Methods
-  /// <summary>
-  /// Auto-generated method for logging the user identifier not set warning.
-  /// </summary>
-  /// <param name="logger"></param>
-  [LoggerMessage(900_100, LogLevel.Warning, "User identifier is not set in the current context.")]
-  public static partial void LogUserIdentifierNotSetWarning(this ILogger logger);
-  #endregion
-
-  #region Classifier Broker Logging Methods
-
-  /// <summary>
-  /// Logs when a GPT method fails with an exception.
-  /// </summary>
-  [LoggerMessage(400_100, LogLevel.Error, "[Classifier] {MethodName} failed: {ErrorMessage}")]
-  public static partial void LogGptMethodFailed(this ILogger logger, string methodName, string errorMessage);
-
-  /// <summary>
-  /// Logs when a GPT method fails with context-specific information.
-  /// </summary>
-  [LoggerMessage(400_101, LogLevel.Error, "[Classifier] {MethodName} failed for '{Context}': {ErrorMessage}")]
-  public static partial void LogGptMethodFailedWithContext(this ILogger logger, string methodName, string context, string errorMessage);
-
-  /// <summary>
-  /// Logs when Azure OpenAI content filter triggers.
-  /// </summary>
-  [LoggerMessage(400_102, LogLevel.Warning, "[Classifier] {MethodName}: Content filter triggered")]
-  public static partial void LogContentFilterTriggered(this ILogger logger, string methodName);
-
-  /// <summary>
-  /// Logs when Azure OpenAI content filter triggers with context.
-  /// </summary>
-  [LoggerMessage(400_103, LogLevel.Warning, "[Classifier] {MethodName}: Content filter triggered for '{Context}'")]
-  public static partial void LogContentFilterTriggeredWithContext(this ILogger logger, string methodName, string context);
-
-  /// <summary>
-  /// Logs the start of GPT analysis workflow.
-  /// </summary>
-  [LoggerMessage(400_104, LogLevel.Information, "[Classifier] Starting GPT analysis with model: {ModelName}")]
-  public static partial void LogGptAnalysisStarted(this ILogger logger, string modelName);
-
-  /// <summary>
-  /// Logs when a hallucinated allergen text is skipped during parsing.
-  /// </summary>
-  [LoggerMessage(400_105, LogLevel.Warning, "[Classifier] Skipping hallucinated allergen text: '{AllergenName}'")]
-  public static partial void LogAllergenHallucinationSkipped(this ILogger logger, string allergenName);
-
-  /// <summary>
-  /// Logs when an unrecognized allergen is skipped (not in EU 14 whitelist).
-  /// </summary>
-  [LoggerMessage(400_106, LogLevel.Warning, "[Classifier] Skipping unrecognized allergen '{AllergenName}' for product '{ProductName}'")]
-  public static partial void LogAllergenUnrecognizedSkipped(this ILogger logger, string allergenName, string productName);
-
   #endregion
 
   #region Analysis Pipeline Observability Logging Methods
