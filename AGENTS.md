@@ -42,6 +42,8 @@ npm ci
 npm run setup
 # Local config for the exp service; gitignored. Aspire and selfhost do not start without it.
 cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
+# Before starting, edit config.docker.json as described in DEVELOPMENT.md#quick-start:
+# replace the Clerk/JWT placeholders and set "Endpoints:Observability:Telemetry" to "".
 
 # Aspire local development with an explicit container engine
 npm run dev -- --engine rancher
