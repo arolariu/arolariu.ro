@@ -392,7 +392,7 @@ AppHost orchestrates the entire dev stack:
 - **Native website certificate preflight** — the website uses `next dev --experimental-https`; a certificate-free first run can download/run
   certificate tooling and install a local CA. Confirm that trust-store change before starting.
 - **Apps run native** — .NET via `dotnet run`, Next.js / SvelteKit / status via their `dev` scripts, Docusaurus via its `start` script,
-  Python `exp` via `uvicorn`. Hot reload is preserved on every runtime.
+  Python `exp` via `uvicorn`. JavaScript and Python apps hot-reload; .NET changes need a resource restart or IDE-debugger Hot Reload.
 - **Infrastructure runs in containers** — SQL Server, Cosmos DB vNext emulator, Azurite (Blob/Queue/Table), and Redis are spawned as native
   Aspire integrations through the selected Rancher Desktop or Podman Desktop engine (no Docker Compose required).
 - **Aspire dashboard** auto-opens at `https://localhost:17080` with live OpenTelemetry traces, metrics, logs, clickable URLs, and
