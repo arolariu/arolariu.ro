@@ -290,10 +290,27 @@ a release and a version update.
 `CLAUDE.md` is a best-effort symlink to this file. Repository MCP configuration lives in `.github/mcp.json`. The human-oriented overview of
 this system is `.github/docs/ai-customization-guide.md`.
 
-## RFCs
+## RFC Map
 
-Architecture decisions live in `docs/rfc/`. The [RFC index](docs/rfc/README.md) lists them by area and explains when a change needs a new
-one. Read the RFC that owns a topic before you change the pattern it describes.
+| RFC  | Topic                      |
+| ---- | -------------------------- |
+| 0001 | GitHub Actions             |
+| 0002 | Lean monorepo tooling      |
+| 1001 | Frontend observability     |
+| 1002 | JSDoc/TSDoc                |
+| 1003 | Internationalization       |
+| 1004 | Metadata and SEO           |
+| 1005 | Zustand state              |
+| 1006 | Component library          |
+| 1007 | Advanced frontend patterns |
+| 1008 | SCSS architecture          |
+| 2001 | Domain-driven design       |
+| 2002 | Backend observability      |
+| 2003 | The Standard               |
+| 2004 | XML documentation          |
+
+The RFCs live in `docs/rfc/`. The [RFC index](docs/rfc/README.md) links each one and explains how to add another. Read the RFC that owns a
+topic before you change the pattern it describes.
 
 ## Troubleshooting
 
