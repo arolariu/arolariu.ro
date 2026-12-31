@@ -184,7 +184,7 @@ describe("runtime configuration startup deadlines", () => {
     for (const [key, value] of Object.entries(privateEnvironment)) expect(process.env[key]).toBe(value);
   });
 
-  it("falls back to dotenv locally when the response body stalls past the deadline", async () => {
+  it("fails local startup when the response body stalls past the deadline", async () => {
     vi.stubEnv("INFRA", "local");
     vi.stubEnv("CLERK_SECRET_KEY", "local-clerk");
     const {initializeRuntimeEnvironmentConfiguration} = await import("./configProxy");
@@ -195,12 +195,11 @@ describe("runtime configuration startup deadlines", () => {
     const result = initializeRuntimeEnvironmentConfiguration().catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(await result).toBeUndefined();
-    expect(process.env["CLERK_SECRET_KEY"]).toBe("local-clerk");
+    expect(String(await result)).toContain("Unable to fetch private runtime configuration");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("retains the two-second, single-attempt local fallback", async () => {
+  it("keeps the two-second, single-attempt local deadline but fails startup when it expires", async () => {
     vi.stubEnv("INFRA", "local");
     vi.stubEnv("CLERK_SECRET_KEY", "local-clerk");
     const {initializeRuntimeEnvironmentConfiguration} = await import("./configProxy");
@@ -211,8 +210,7 @@ describe("runtime configuration startup deadlines", () => {
     const result = initializeRuntimeEnvironmentConfiguration().catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(await result).toBeUndefined();
-    expect(process.env["CLERK_SECRET_KEY"]).toBe("local-clerk");
+    expect(String(await result)).toContain("failure=TimeoutError");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

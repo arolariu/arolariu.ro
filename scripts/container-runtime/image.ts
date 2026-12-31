@@ -10,7 +10,6 @@
  */
 
 import {join} from "node:path";
-import {parseEnv} from "node:util";
 
 import {Effect, FileSystem, type PlatformError} from "effect";
 
@@ -77,6 +76,9 @@ const feedConfigsByTarget: Readonly<Record<ImageTarget, readonly [string, string
 const LOCAL_CONFIG_EMULATOR_CONNECTION_STRING =
   "Endpoint=http://host.docker.internal:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx";
 
+/** The local exp, published on the host at port 5002 by `npm run dev:exp` or `containers run --target exp`. */
+const LOCAL_EXP_URL = "http://host.docker.internal:5002";
+
 /**
  * Builds an engine-owned image build command.
  *
@@ -113,9 +115,10 @@ export function buildImageRunCommand(adapter: ContainerRuntimeAdapter, options: 
  * Preflight runs first. Frontend builds then prepare licenses and read their public build values
  * (`SITE_*`, the Clerk publishable key) from exp at `EXP_PROXY_URL`, which become build arguments; no
  * dotenv file or build secret is read. A failed prerequisite stops before the engine CLI runs.
- * Frontend runs parse `.env` and deliver values through the child environment by variable name;
- * exp runs mount its `config.local.json` seed read-only and point at the local App Configuration
- * emulator on the host (start it with `npm run dev:config-store`). Missing runtime files fail before image startup. The command is echoed as `$ <command>`
+ * Frontend runs point the container at the local exp on the host (`http://host.docker.internal:5002`),
+ * from which the website fetches its private runtime values at startup; no dotenv file is read.
+ * Exp runs mount their `config.local.json` seed read-only and point at the local App Configuration
+ * emulator on the host (start it with `npm run dev:config-store`). A missing exp seed file fails before image startup. The command is echoed as `$ <command>`
  * and runs with tee output; only runtime file paths, not their contents, reach that echo.
  *
  * @param input - Typed command input.
@@ -178,31 +181,23 @@ export const runImage: (
     return {engine: adapter.engine, action: "build", target: input.target};
   }
 
-  const environmentNames: string[] = [];
-  let privateEnvironment: Readonly<Record<string, string | undefined>> | undefined;
   const mounts: string[] = [];
   const environment: Record<string, string> = {INFRA: "local"};
-  if (input.target === "frontend" || input.target === "exp") {
-    const configPath = input.target === "frontend" ? paths.websiteEnvironment : join(paths.expRoot, "config.local.json");
+  if (input.target === "frontend") {
+    environment["EXP_PROXY_URL"] = LOCAL_EXP_URL;
+  }
+  if (input.target === "exp") {
+    const configPath = join(paths.expRoot, "config.local.json");
     if (!(yield* fs.exists(configPath))) {
       return yield* new ContainerRuntimeError({message: `Required private runtime configuration is missing: ${configPath}`});
     }
     if ((yield* fs.stat(configPath)).type !== "File") {
       return yield* new ContainerRuntimeError({message: `Private runtime configuration must be a file: ${configPath}`});
     }
-    if (input.target === "frontend") {
-      const parsed = parseEnv(yield* fs.readFileString(configPath));
-      privateEnvironment = parsed;
-      environmentNames.push(...Object.keys(parsed));
-    } else {
-      mounts.push(`type=bind,source=${configPath},target=/app/config.local.json,readonly`);
-      environment["EXP_APPCONFIG_CONNECTION_STRING"] = LOCAL_CONFIG_EMULATOR_CONNECTION_STRING;
-      environment["EXP_SEED_FILE"] = "/app/config.local.json";
-    }
+    mounts.push(`type=bind,source=${configPath},target=/app/config.local.json,readonly`);
+    environment["EXP_APPCONFIG_CONNECTION_STRING"] = LOCAL_CONFIG_EMULATOR_CONNECTION_STRING;
+    environment["EXP_SEED_FILE"] = "/app/config.local.json";
   }
-  yield* runEchoedRuntimeCommand(
-    buildImageRunCommand(adapter, {tag, ports: portsByTarget[input.target], environment, environmentNames, mounts}),
-    privateEnvironment === undefined ? {} : {env: privateEnvironment},
-  );
+  yield* runEchoedRuntimeCommand(buildImageRunCommand(adapter, {tag, ports: portsByTarget[input.target], environment, mounts}));
   return {engine: adapter.engine, action: "run", target: input.target};
 });

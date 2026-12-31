@@ -50,18 +50,6 @@ type SiteUrl<TEnvironment extends string> = TEnvironment extends "production"
     : never;
 
 /**
- * Infers the API service name based on the environment.
- *
- * @remarks
- * Currently only supports production:
- * - `"production"` → `"arolariu-api"`
- * - Any other value → `never` (compile-time error)
- *
- * @template TEnvironment - The environment string literal type
- */
-type ApiName<TEnvironment extends string> = TEnvironment extends "production" ? "arolariu-api" : never;
-
-/**
  * Build-time website metadata that is intentionally injected into the Next.js bundle.
  *
  * @remarks
@@ -88,16 +76,13 @@ type SiteEnvironmentVariables<TEnvironment extends "production" | "development">
 }>;
 
 /**
- * Optional API metadata retained for compatibility with older setup tooling.
+ * Optional API base URL bridged from exp at startup.
  *
  * @remarks
- * Runtime API endpoint and auth secret resolution now prefer the exp bootstrap
- * contract. `API_URL` is therefore modeled as an optional compatibility value
- * rather than a required runtime input.
+ * Runtime API endpoint and auth secret resolution come from exp. `API_URL` is
+ * modeled as an optional value because it only exists after exp initialization.
  */
-type ApiEnvironmentVariables<TEnvironment extends "production"> = Readonly<{
-  readonly API_ENV?: Uppercase<TEnvironment>;
-  readonly API_NAME?: ApiName<TEnvironment>;
+type ApiEnvironmentVariables = Readonly<{
   readonly API_URL?: string;
 }>;
 
@@ -109,13 +94,12 @@ type ApiEnvironmentVariables<TEnvironment extends "production"> = Readonly<{
  * Next.js inlines `NEXT_PUBLIC_*` values at build time. `CLERK_SECRET_KEY`
  * remains server-only.
  *
- * Runtime private values are initialized from exp by `instrumentation.register()`.
- * Local/offline deployments retain dotenv values when local exp is unreachable.
+ * Runtime private values are initialized from exp by `instrumentation.register()`;
+ * the website does not start without them.
  *
  * **Secret Management**:
- * - **Production**: Stored in Azure Key Vault, injected at runtime via exp
- * - **Local development**: Stored in `.env` or `.env.local` (gitignored)
- * - **CI/CD**: Public key from GitHub environment configuration; private values are never build inputs
+ * - **Every environment**: Stored in exp (backed by Azure App Configuration) and applied to the process at startup; no `.env` file is read
+ * - **CI/CD**: Public values come from exp's build-time document; private values are never build inputs
  *
  * @example
  * ```typescript
@@ -150,11 +134,10 @@ type AzureRuntimeEnvironmentVariables = Readonly<
 >;
 
 /**
- * Optional legacy fallback inputs preserved during the exp-driven migration.
+ * Optional runtime inputs bridged from exp at startup.
  */
-type LegacyRuntimeEnvironmentVariables = Readonly<
+type ExpBridgedRuntimeEnvironmentVariables = Readonly<
   Partial<{
-    readonly CONFIG_STORE: string;
     readonly STORAGE_BLOB_ENDPOINT: string;
   }>
 >;
@@ -184,16 +167,14 @@ type MetadataEnvironmentVariables = Readonly<{
  * - build metadata (`TIMESTAMP`, `COMMIT_SHA`)
  * - optional Azure managed-identity identifiers
  *
- * API endpoint, auth secret, Resend key, and configuration-store access are
- * expected to come from exp at runtime. Their legacy env fallbacks remain
- * optional to preserve compatibility during the rollout.
+ * API endpoint, auth secret, Resend key, and storage endpoint come from exp at
+ * runtime and are applied to the process at startup; nothing falls back to a file.
  *
  * @template SiteEnv - The site environment ("production" | "development")
- * @template ApiEnv - The API environment (currently only "production")
  *
  * @example
  * ```typescript
- * const prodEnv: TypedEnvironment<"production", "production"> = {
+ * const prodEnv: TypedEnvironment<"production"> = {
  *   SITE_ENV: "PRODUCTION",
  *   SITE_NAME: "arolariu.ro",
  *   SITE_URL: "https://arolariu.ro",
@@ -206,12 +187,12 @@ type MetadataEnvironmentVariables = Readonly<{
  * @see {@link AuthEnvironmentVariables}
  * @see {@link MetadataEnvironmentVariables}
  */
-export type TypedEnvironment<SiteEnv extends "production" | "development", ApiEnv extends "production"> = Readonly<
+export type TypedEnvironment<SiteEnv extends "production" | "development"> = Readonly<
   SiteEnvironmentVariables<SiteEnv>
-    & ApiEnvironmentVariables<ApiEnv>
+    & ApiEnvironmentVariables
     & AuthEnvironmentVariables
     & AzureRuntimeEnvironmentVariables
-    & LegacyRuntimeEnvironmentVariables
+    & ExpBridgedRuntimeEnvironmentVariables
     & MetadataEnvironmentVariables
 >;
 
@@ -219,19 +200,17 @@ export type TypedEnvironment<SiteEnv extends "production" | "development", ApiEn
  * Production website environment contract.
  *
  * @remarks
- * Fixes both site and API environments to production.
  * Inferred values: `SITE_NAME: "arolariu.ro"`, `SITE_URL: "https://arolariu.ro"`.
  */
-export type TypedProductionEnvironmentVariablesType = TypedEnvironment<"production", "production">;
+export type TypedProductionEnvironmentVariablesType = TypedEnvironment<"production">;
 
 /**
  * Development website environment contract.
  *
  * @remarks
- * Sets site environment to development while keeping API at production.
  * Inferred values: `SITE_NAME: "dev.arolariu.ro"`, `SITE_URL: "https://dev.arolariu.ro"`.
  */
-export type TypedDevelopmentEnvironmentVariablesType = TypedEnvironment<"development", "production">;
+export type TypedDevelopmentEnvironmentVariablesType = TypedEnvironment<"development">;
 
 /**
  * Union of environment keys that must always be treated as secrets.

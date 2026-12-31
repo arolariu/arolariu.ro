@@ -12,50 +12,54 @@
 import "server-only";
 
 import {setSpanAttributes} from "@/instrumentation.server";
-import {fetchConfigValue, invalidateConfigCache} from "@/lib/config/configProxy";
-import {DEFAULT_FEATURE_FLAGS, type WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
+import {fetchConfigValue} from "@/lib/config/configProxy";
+import type {WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
 
-export {DEFAULT_FEATURE_FLAGS, type WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
+export type {WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
 
-/** Feature flag key names — always fetched fresh (cache invalidated before each read). */
-const FLAG_KEYS = ["website.commander.enabled", "website.web-vitals.enabled"] as const;
+const COMMANDER_FLAG_KEY = "website.commander.enabled";
+const WEB_VITALS_FLAG_KEY = "website.web-vitals.enabled";
+
+/** Last value exp returned for each flag, kept in this process to ride out a brief exp outage. */
+const lastKnownFlagValues = new Map<string, boolean>();
+
+/**
+ * Reads one flag through the exp config proxy and its TTL cache.
+ *
+ * @param key - The exp feature flag key.
+ * @returns The flag's value; the last known value when the read fails; `false` when it was never fetched.
+ */
+async function readFlag(key: string): Promise<boolean> {
+  try {
+    const enabled = (await fetchConfigValue(key)) === "true";
+    lastKnownFlagValues.set(key, enabled);
+    return enabled;
+  } catch {
+    return lastKnownFlagValues.get(key) ?? false;
+  }
+}
 
 /**
  * Fetches website feature flags from the exp config proxy.
  *
- * Feature flags are always fetched fresh — the cache is invalidated before
- * each read so flag changes take effect on the next request without waiting
- * for the normal config TTL to expire.
+ * Flags are read with the normal exp TTL cache, so a change in exp is picked up
+ * once the cached value expires (300 seconds unless exp declares another interval).
+ * exp is the only source: when it cannot supply a flag, the last known value for
+ * that flag is returned, and `false` when the flag was never fetched.
  *
- * When exp is unavailable, returns {@link DEFAULT_FEATURE_FLAGS} so the
- * website always renders.
- *
- * @returns Resolved feature flags, or defaults on any failure.
+ * @returns The resolved feature flags; never rejects.
  */
 export async function getWebsiteFeatureFlags(): Promise<WebsiteFeatureFlags> {
+  const [commanderEnabled, webVitalsEnabled] = await Promise.all([readFlag(COMMANDER_FLAG_KEY), readFlag(WEB_VITALS_FLAG_KEY)]);
+
   try {
-    // Invalidate cached flag values so changes are picked up immediately.
-    for (const key of FLAG_KEYS) {
-      invalidateConfigCache(key);
-    }
-
-    const [commanderRaw, webVitalsRaw] = await Promise.all([
-      fetchConfigValue("website.commander.enabled").catch(() => "true"),
-      fetchConfigValue("website.web-vitals.enabled").catch(() => "false"),
-    ]);
-
-    const flags: WebsiteFeatureFlags = {
-      commanderEnabled: commanderRaw === "true",
-      webVitalsEnabled: webVitalsRaw === "true",
-    };
-
     setSpanAttributes({
-      "feature.commander.enabled": flags.commanderEnabled,
-      "feature.webVitals.enabled": flags.webVitalsEnabled,
+      "feature.commander.enabled": commanderEnabled,
+      "feature.webVitals.enabled": webVitalsEnabled,
     });
-
-    return flags;
   } catch {
-    return DEFAULT_FEATURE_FLAGS;
+    // Telemetry must never decide which features render.
   }
+
+  return {commanderEnabled, webVitalsEnabled};
 }

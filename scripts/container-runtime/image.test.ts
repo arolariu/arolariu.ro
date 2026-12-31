@@ -28,7 +28,7 @@ import {buildImageBuildCommand, buildImageRunCommand, runImage} from "./image.ts
 const WORKSPACE_FILES: Readonly<Record<string, string>> = {
   "package.json": JSON.stringify({name: "@arolariu/monorepo"}),
   "sites/arolariu.ro/package.json": JSON.stringify({}),
-  // Only frontend runs read this file; a build must ignore every value in it.
+  // Legacy file: no target reads it, so a build or run must ignore every value in it.
   "sites/arolariu.ro/.env":
     "NEXT_PUBLIC_SERVICE_KEY=public-fixture\nRUNTIME_API_KEY=private-runtime-only\nSITE_URL=https://dotenv.invalid\n",
   "sites/exp.arolariu.ro/config.local.json": "{}",
@@ -184,26 +184,44 @@ describe("runImage", () => {
   {
     const {harness} = imageFixture();
     effectTest(
-      "preserves quoted and padded dotenv values through the private process environment",
+      "runs the frontend image against the host exp and ignores a legacy dotenv file",
       () =>
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          yield* fs.writeFileString(
-            join(repositoryFixtureRoot, "sites", "arolariu.ro", ".env"),
-            'RUNTIME_API_KEY="private=literal"\nNEXT_PUBLIC_SERVICE_KEY="public-padded=="\n',
-          );
-
           yield* runImage({action: "run", target: "frontend", engine: "podman"});
 
           const call = harness.processCalls().at(-1);
-          expect(call?.options.env).toEqual({
-            RUNTIME_API_KEY: "private=literal",
-            NEXT_PUBLIC_SERVICE_KEY: "public-padded==",
-          });
-          expect(call?.request.args).toContain("RUNTIME_API_KEY");
-          expect(JSON.stringify(call?.request)).not.toContain("private=literal");
-          expect(JSON.stringify(harness.output())).not.toContain("private=literal");
-          expect(call?.request.args).not.toContain("--env-file");
+          expect(call?.request.args).toEqual([
+            "run",
+            "--rm",
+            "-p",
+            "3000:3000",
+            "-e",
+            "INFRA=local",
+            "-e",
+            "EXP_PROXY_URL=http://host.docker.internal:5002",
+            "arolariu-frontend",
+          ]);
+          expect(call?.options.env).toBeUndefined();
+          expect(JSON.stringify(call)).not.toContain("private-runtime-only");
+          expect(JSON.stringify(harness.output())).not.toContain("private-runtime-only");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const {harness} = imageFixture();
+    effectTest(
+      "runs the frontend image when no dotenv file exists",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.remove(join(repositoryFixtureRoot, "sites", "arolariu.ro", ".env"));
+
+          const result = yield* runImage({action: "run", target: "frontend", engine: "podman"});
+
+          expect(result).toEqual({engine: "podman", action: "run", target: "frontend"});
+          expect(harness.processCalls().at(-1)?.request.args[0]).toBe("run");
         }),
       harness.layer,
     );

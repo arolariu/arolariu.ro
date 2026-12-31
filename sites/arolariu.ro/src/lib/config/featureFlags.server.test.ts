@@ -4,6 +4,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 
 const mockFetchConfigValue = vi.fn<(key: string) => Promise<string>>();
+const mockInvalidateConfigCache = vi.fn();
 const mockSetSpanAttributes = vi.fn();
 
 vi.mock("server-only", () => ({}));
@@ -14,7 +15,7 @@ vi.mock("@/instrumentation.server", () => ({
 }));
 vi.mock("@/lib/config/configProxy", () => ({
   fetchConfigValue: mockFetchConfigValue,
-  invalidateConfigCache: vi.fn(),
+  invalidateConfigCache: mockInvalidateConfigCache,
   EXP_BASE_URL: "http://exp",
   EXP_SERVICE_TOKEN_SCOPE: "api://test/.default",
 }));
@@ -23,6 +24,7 @@ describe("featureFlags.server", () => {
   beforeEach(() => {
     vi.resetModules();
     mockFetchConfigValue.mockReset();
+    mockInvalidateConfigCache.mockReset();
     mockSetSpanAttributes.mockReset();
   });
 
@@ -44,13 +46,13 @@ describe("featureFlags.server", () => {
     expect(flags.webVitalsEnabled).toBe(false);
   });
 
-  it("returns defaults when exp is unavailable", async () => {
+  it("neverFetched_failure_returnsFalse", async () => {
     mockFetchConfigValue.mockRejectedValue(new Error("exp unavailable"));
 
-    const {getWebsiteFeatureFlags, DEFAULT_FEATURE_FLAGS} = await import("./featureFlags.server");
+    const {getWebsiteFeatureFlags} = await import("./featureFlags.server");
     const flags = await getWebsiteFeatureFlags();
 
-    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
+    expect(flags).toEqual({commanderEnabled: false, webVitalsEnabled: false});
   });
 
   it("treats non-true strings as false", async () => {
@@ -63,50 +65,48 @@ describe("featureFlags.server", () => {
     expect(flags.webVitalsEnabled).toBe(false);
   });
 
-  it("returns defaults when config fetch throws during parsing", async () => {
+  it("fetchedThenFailing_returnsLastKnownValue", async () => {
+    mockFetchConfigValue.mockResolvedValue("true");
+    const {getWebsiteFeatureFlags} = await import("./featureFlags.server");
+    expect(await getWebsiteFeatureFlags()).toEqual({commanderEnabled: true, webVitalsEnabled: true});
+
+    mockFetchConfigValue.mockRejectedValue(new Error("exp unavailable"));
+
+    expect(await getWebsiteFeatureFlags()).toEqual({commanderEnabled: true, webVitalsEnabled: true});
+  });
+
+  it("keeps the last known value per flag when only one read fails", async () => {
+    mockFetchConfigValue.mockResolvedValue("true");
+    const {getWebsiteFeatureFlags} = await import("./featureFlags.server");
+    await getWebsiteFeatureFlags();
+
     mockFetchConfigValue.mockImplementation(async (key: string) => {
-      if (key === "website.commander.enabled") throw new Error("Config parse error");
+      if (key === "website.commander.enabled") throw new Error("exp unavailable");
       return "false";
     });
 
-    const {getWebsiteFeatureFlags, DEFAULT_FEATURE_FLAGS} = await import("./featureFlags.server");
-    const flags = await getWebsiteFeatureFlags();
-
-    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
+    expect(await getWebsiteFeatureFlags()).toEqual({commanderEnabled: true, webVitalsEnabled: false});
   });
 
-  it("should return default feature flags when config fetch throws in outer catch block", async () => {
-    // Arrange - Mock to throw an error that bypasses Promise.all catch handlers
-    // This tests line 59: the outer try-catch block
-    mockFetchConfigValue.mockImplementation(async () => {
-      throw new Error("Unexpected config fetch error");
-    });
+  it("usesTtlCacheWithoutInvalidating", async () => {
+    mockFetchConfigValue.mockResolvedValue("true");
 
-    // Act
-    const {getWebsiteFeatureFlags, DEFAULT_FEATURE_FLAGS} = await import("./featureFlags.server");
-    const flags = await getWebsiteFeatureFlags();
+    const {getWebsiteFeatureFlags} = await import("./featureFlags.server");
+    await getWebsiteFeatureFlags();
+    await getWebsiteFeatureFlags();
 
-    // Assert - Should return default flags without throwing (line 59)
-    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
-    expect(flags.commanderEnabled).toBe(true);
-    expect(flags.webVitalsEnabled).toBe(false);
+    expect(mockInvalidateConfigCache).not.toHaveBeenCalled();
   });
 
-  it("returns defaults when setSpanAttributes throws unexpectedly (outer catch block)", async () => {
-    // Arrange - Successful fetch, but setSpanAttributes throws — exercises the outer catch (line 59)
-    mockFetchConfigValue.mockImplementation(async (key: string) => {
-      if (key === "website.commander.enabled") return "true";
-      if (key === "website.web-vitals.enabled") return "false";
-      return "false";
-    });
+  it("returns the resolved flags when span attribute recording fails", async () => {
+    mockFetchConfigValue.mockResolvedValue("true");
     mockSetSpanAttributes.mockImplementationOnce(() => {
       throw new Error("Tracing system failure");
     });
 
-    const {getWebsiteFeatureFlags, DEFAULT_FEATURE_FLAGS} = await import("./featureFlags.server");
+    const {getWebsiteFeatureFlags} = await import("./featureFlags.server");
     const flags = await getWebsiteFeatureFlags();
 
-    // Should fall back to defaults on any unexpected error
-    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
+    expect(flags).toEqual({commanderEnabled: true, webVitalsEnabled: true});
   });
 });

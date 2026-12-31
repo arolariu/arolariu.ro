@@ -186,10 +186,13 @@ method fetches the complete exp runtime document using the PRODUCTION or DEVELOP
 environments are rejected. Server-side reads use the initialized document, and runtime configuration is applied to the Node process without
 logging values.
 
-Local, Aspire, and selfhost modes use local exp when available and retain dotenv values when it is unreachable. Invalid documents and cloud
-failures stop initialization instead of silently substituting defaults. `.env` is retained for local/offline use and deprecated for cloud
-deployment. Set `INFRA=local` when using a local Azure identity to access other resources; both startup and subsequent config reads then
-retain local exp routing.
+Every mode uses exp and none substitutes a dotenv value for it. If exp is unreachable, exceeds its deadline, or returns an invalid document,
+the website fails startup rather than silently substituting defaults. Set `INFRA=local` when using a local Azure identity to access other
+resources; both startup and subsequent config reads then retain local exp routing.
+
+Feature flags (`website.commander.enabled`, `website.web-vitals.enabled`) are read through exp's per-key TTL cache, so a change made in exp
+appears once the cached value expires (300 seconds by default) instead of on every request. If exp cannot supply a flag, the last known
+value for that flag is used, and a flag that was never fetched is off; the website has no built-in flag defaults.
 
 The container keeps the standard `node server.js` entrypoint. Private values are not baked into image layers. Restarting the Node server
 reloads changed private configuration from exp.
@@ -198,7 +201,7 @@ Cloud bootstrap gives token acquisition its own 30-second abort signal. Each exp
 after request credentials are available; managed-identity cold-start latency does not consume the exp request budget. If that HTTP deadline
 expires, bootstrap retries up to twice with a one-second pause between attempts (at most 92 seconds for HTTP attempts and pauses).
 Authentication failures, HTTP error responses, and invalid documents are not retried. Ordinary per-key reads retain their 10-second cloud
-deadline; local bootstrap retains its single two-second attempt and dotenv fallback.
+deadline; local bootstrap makes a single two-second attempt and then fails startup.
 
 Retries happen inside initialization because Next.js caches the instrumentation registration promise, including a rejected promise. An
 exhausted bootstrap remains a startup failure; restarting/replacing that Node worker is required to attempt initialization again. Cloud
@@ -224,10 +227,10 @@ temporary; no real Azure credentials are used.
 | `SITE_ENV`                            | Public build input: PRODUCTION or DEVELOPMENT             | Yes      |
 | `SITE_URL` / `SITE_NAME`              | Public site metadata from exp's build-time document       | Build    |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`   | Public Clerk key from exp's build-time document           | Build    |
-| `CLERK_SECRET_KEY`                    | Runtime Clerk secret from exp, or local dotenv            | Runtime  |
-| `API_JWT`                             | Runtime JWT signing secret from exp, or local dotenv      | Runtime  |
-| `API_JWT_ISSUER` / `API_JWT_AUDIENCE` | Runtime JWT metadata from exp, or local dotenv            | Runtime  |
-| `API_URL` / `STORAGE_BLOB_ENDPOINT`   | Runtime service endpoints from exp, or local dotenv       | Runtime  |
+| `CLERK_SECRET_KEY`                    | Runtime Clerk secret from exp                             | Runtime  |
+| `API_JWT`                             | Runtime JWT signing secret from exp                       | Runtime  |
+| `API_JWT_ISSUER` / `API_JWT_AUDIENCE` | Runtime JWT metadata from exp                             | Runtime  |
+| `API_URL` / `STORAGE_BLOB_ENDPOINT`   | Runtime service endpoints from exp                        | Runtime  |
 | `RESEND_API_KEY`                      | Runtime email key; empty string disables email            | Optional |
 | `EXP_PROXY_URL`                       | Optional exp URL override, including bare-metal local exp | No       |
 

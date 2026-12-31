@@ -1,16 +1,17 @@
 /**
  * @fileoverview Server-side-only config proxy client with per-key TTL caching
- * and typed config value helpers with env-var fallback.
+ * and typed config value helpers.
  *
  * Cloud deployments use `https://exp.arolariu.ro`; local deployments use
  * `http://exp`. EXP_PROXY_URL overrides the endpoint. Explicit INFRA=local
  * preserves local routing even when an Azure identity is configured.
  *
  * Startup fetches `/api/v1/run-time?for=website`; keys outside the initialized
- * snapshot use `/api/v1/config?name=<config-key>`.
+ * snapshot use `/api/v1/config?name=<config-key>`. exp is the only source: no
+ * dotenv or process-environment value ever substitutes for an exp value.
  *
- * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchResendApiKey`) resolve
- * the initialized environment, retaining dotenv values if local exp is unavailable.
+ * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchResendApiKey`) return the
+ * initialized exp value, or the exp proxy value when initialization has not supplied one.
  *
  * @module sites/arolariu.ro/src/lib/config/configProxy
  */
@@ -357,12 +358,6 @@ export async function fetchConfigValue(key: string): Promise<string> {
   const initializedValue = runtimeConfiguration && Object.hasOwn(runtimeConfiguration, key) ? runtimeConfiguration[key] : undefined;
   if (initializedValue !== undefined) return initializedValue;
 
-  if (isExpCircuitOpen()) {
-    const variable = Object.entries(RUNTIME_ENVIRONMENT_KEYS).find(([configKey]) => configKey === key)?.[1];
-    const localValue = variable ? process.env[variable] : undefined;
-    if (localValue !== undefined) return localValue;
-  }
-
   try {
     const payload = await getConfigPayload(key);
     return payload.value;
@@ -436,13 +431,15 @@ async function fetchRuntimeConfigurationDocument(
  * Called by the existing Node.js instrumentation hook. Fetches the complete exp
  * runtime document and retains it for server-side reads. Cloud HTTP deadlines,
  * which cover both the response headers and body, allow up to three attempts
- * with fresh 30-second budgets before startup fails.
- * Local deployments fall back to dotenv when exp is unreachable or exceeds its
- * deadline; cloud failures stop initialization. Public configuration remains CI/build-owned. Build workers
- * never fetch private values, and runtime values are never logged.
+ * with fresh 30-second budgets before startup fails. Local deployments use one
+ * two-second attempt.
+ * An unreachable exp, an exceeded deadline, or an invalid document stops initialization in every
+ * deployment; no dotenv value is retained in its place. Public configuration is supplied at build time from
+ * exp's build-time document.
+ * Build workers never fetch private values, and runtime values are never logged.
  *
  * @returns Resolves when the runtime environment configuration is initialized.
- * @throws When SITE_ENV is missing/unsupported or cloud configuration is invalid.
+ * @throws When SITE_ENV is missing/unsupported, exp is unavailable, or its configuration is invalid.
  */
 export async function initializeRuntimeEnvironmentConfiguration(): Promise<void> {
   const environment = process.env["SITE_ENV"]?.trim().toUpperCase();
@@ -466,21 +463,14 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
       stage = "http";
       return fetchRuntimeConfigurationDocument(endpoint.href, headers);
     })
-    .catch((error: unknown) => {
-      if (IS_CLOUD_DEPLOYMENT) {
-        const identityEndpointConfigured = Boolean(process.env["IDENTITY_ENDPOINT"] || process.env["MSI_ENDPOINT"]);
-        throw new Error(
-          `Unable to fetch private runtime configuration from exp (stage=${stage}; `
-            + `failure=${describeConfigurationFailure(error)}; elapsedMs=${Date.now() - startedAt}; `
-            + `identityEndpointConfigured=${identityEndpointConfigured}).`,
-        );
-      }
-      expCircuitOpen = true;
-      expCircuitOpenedAt = Date.now();
-      logWithTrace("warn", "Local exp is unavailable; retaining dotenv runtime configuration", {environment}, "server");
-      return null;
+    .catch((error: unknown): never => {
+      const identityEndpointConfigured = Boolean(process.env["IDENTITY_ENDPOINT"] || process.env["MSI_ENDPOINT"]);
+      throw new Error(
+        `Unable to fetch private runtime configuration from exp (stage=${stage}; `
+          + `failure=${describeConfigurationFailure(error)}; elapsedMs=${Date.now() - startedAt}; `
+          + `identityEndpointConfigured=${identityEndpointConfigured}).`,
+      );
     });
-  if (result === null) return;
   if (result.kind === "status") {
     throw new Error(`Failed to fetch private runtime configuration from exp (status=${result.status}).`);
   }
@@ -518,7 +508,7 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Typed config value helpers (with env-var fallback)
+// Typed config value helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** exp config key for the backend REST API base URL. */
@@ -531,73 +521,62 @@ const EXP_KEY_API_JWT_SECRET = "Auth:JWT:Secret" as const;
 const EXP_KEY_RESEND_API_KEY = "Communication:Email:ApiKey" as const;
 
 /**
+ * Reads one value from exp for a typed helper.
+ *
+ * @param key - Canonical exp config key name.
+ * @returns The exp value, or an empty string — never an environment variable — when exp cannot supply it.
+ */
+async function fetchExpValueOrEmpty(key: string): Promise<string> {
+  try {
+    return await fetchConfigValue(key);
+  } catch {
+    logWithTrace("warn", "exp unavailable — treating the configuration value as empty", {key}, "server");
+    return "";
+  }
+}
+
+/**
  * Returns the backend REST API base URL.
  *
  * @remarks
- * Uses the initialized runtime `API_URL` (or local dotenv value), then the exp
- * proxy when initialization has not supplied a value.
+ * Returns the value from the initialized runtime document, or from the exp proxy when
+ * initialization has not supplied one. No environment variable substitutes for it.
  *
- * @returns Base URL string (e.g. `"https://api.arolariu.ro"`).
+ * @returns Base URL string (e.g. `"https://api.arolariu.ro"`), or an empty string when exp cannot supply it.
  */
 export async function fetchApiUrl(): Promise<string> {
-  const configuredUrl = process.env["API_URL"];
-  if (configuredUrl?.trim()) return configuredUrl;
-
-  try {
-    const value = await fetchConfigValue(EXP_KEY_API_URL);
-    if (value) return value;
-  } catch {
-    logWithTrace("warn", "Falling back to API_URL env var — exp unavailable", {key: EXP_KEY_API_URL}, "server");
-  }
-  return process.env["API_URL"] ?? "";
+  return fetchExpValueOrEmpty(EXP_KEY_API_URL);
 }
 
 /**
  * Returns the HS256 JWT signing secret used to mint BFF tokens.
  *
  * @remarks
- * Uses `API_JWT` initialized by register() or local dotenv, then the exp proxy
- * when initialization has not supplied a value.
+ * Returns the value from the initialized runtime document, or from the exp proxy when
+ * initialization has not supplied one. No environment variable substitutes for it.
  *
  * **Security**: The returned value is a cryptographic secret.  Never log,
  * serialise, or forward it to the browser.
  *
- * @returns Base64-encoded HS256 signing secret.
+ * @returns Base64-encoded HS256 signing secret, or an empty string when exp cannot supply it.
  */
 export async function fetchApiJwtSecret(): Promise<string> {
-  const configuredSecret = process.env["API_JWT"];
-  if (configuredSecret?.trim()) return configuredSecret;
-
-  try {
-    const value = await fetchConfigValue(EXP_KEY_API_JWT_SECRET);
-    if (value) return value;
-  } catch {
-    logWithTrace("warn", "Falling back to API_JWT env var — exp unavailable", {key: EXP_KEY_API_JWT_SECRET}, "server");
-  }
-  return process.env["API_JWT"] ?? "";
+  return fetchExpValueOrEmpty(EXP_KEY_API_JWT_SECRET);
 }
 
 /**
  * Returns the Resend transactional-email API key.
  *
  * @remarks
- * Uses `RESEND_API_KEY` initialized by register() or local dotenv, including an
- * explicit empty value to disable delivery. Uses exp when the variable is absent.
+ * Returns the value from the initialized runtime document, or from the exp proxy when
+ * initialization has not supplied one. An explicitly empty exp value disables delivery.
+ * No environment variable substitutes for it.
  *
  * **Security**: The returned value is a secret API key.  Never log,
  * serialise, or forward it to the browser.
  *
- * @returns Resend API key string, or empty string if not configured.
+ * @returns Resend API key string, or an empty string if exp holds none or cannot supply it.
  */
 export async function fetchResendApiKey(): Promise<string> {
-  const configuredKey = process.env["RESEND_API_KEY"];
-  if (configuredKey !== undefined) return configuredKey;
-
-  try {
-    const value = await fetchConfigValue(EXP_KEY_RESEND_API_KEY);
-    if (value) return value;
-  } catch {
-    logWithTrace("warn", "Falling back to RESEND_API_KEY env var — exp unavailable", {key: EXP_KEY_RESEND_API_KEY}, "server");
-  }
-  return process.env["RESEND_API_KEY"] ?? "";
+  return fetchExpValueOrEmpty(EXP_KEY_RESEND_API_KEY);
 }

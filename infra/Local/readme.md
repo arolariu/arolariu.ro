@@ -313,14 +313,9 @@ cp -n config.local.example.json config.local.json
 If you already have a `config.docker.json` from an earlier setup, copy it instead: `cp -n config.docker.json config.local.json`. It is the
 same shape, and nothing reads `config.docker.json` any more.
 
-The frontend needs Clerk keys for Docker Compose:
-
-```bash
-cd infra/Local/Frontend
-# Create .env with your Clerk keys:
-echo 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_YOUR_KEY' > .env
-echo 'CLERK_SECRET_KEY=sk_test_YOUR_KEY' >> .env
-```
+The frontend needs no Clerk file for Docker Compose. The Clerk publishable key comes from exp's build-time document and the Clerk secret
+from its run-time document, so keep both in `config.local.json` (`Auth:Clerk:PublishableKey` and `Auth:Clerk:SecretKey`). A leftover
+`infra/Local/Frontend/.env` is no longer used for them.
 
 The frontend image build needs no file of its own. Once exp is ready, `npm run dev:selfhost` reads the public build values (`SITE_ENV`,
 `SITE_NAME`, `SITE_URL`, and the Clerk publishable key) from `http://localhost:5002/api/v1/build-time?for=website&label=DEVELOPMENT` — the
@@ -636,7 +631,7 @@ npm run dev:selfhost -- --engine rancher
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Port conflicts          | Ensure ports 80, 443, 8080, 1234, 3000, 5000, 5002, 6379, 8081, 8082, 8483, and 10000–10002 are free                                  |
 | `exp` not starting      | Check `config.local.json` exists and is valid JSON, and that the `appconfig` container is running (exp retries up to 10 times)        |
-| Clerk auth errors       | Verify Clerk keys in `Frontend/.env` match your Clerk dashboard                                                                       |
+| Clerk auth errors       | Verify `Auth:Clerk:PublishableKey` and `Auth:Clerk:SecretKey` in `config.local.json` match your Clerk dashboard                       |
 | Scan images not loading | Ensure the current selfhost bootstrap configured Azurite CORS and the required container                                              |
 | Invoice creation fails  | Check CosmosDB containers exist with correct partition keys                                                                           |
 | API health unhealthy    | Use the root application logs first, then inspect the owning Storage or Management Compose project for the first unhealthy dependency |
