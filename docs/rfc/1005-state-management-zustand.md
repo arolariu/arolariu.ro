@@ -2,45 +2,31 @@
 
 - **Status**: Implemented
 - **Date**: 2025-12-25
-- **Last Updated**: 2026-12-30
 - **Authors**: Alexandru-Razvan Olariu
-- **Related Components**: `sites/arolariu.ro/src/stores/`, `sites/arolariu.ro/src/app/_components/PreferencesSubscriptions.tsx`
-- **Related RFCs**: [RFC 1007](./1007-advanced-frontend-patterns.md)
+- **Related Components**: `sites/arolariu.ro/src/stores/`
 
-## Summary
+---
 
-Zustand holds the client state that unrelated parts of the site share or that must survive a reload. Every store saves its data to
-IndexedDB. Invoices and merchants share one entity-store factory. Scans and preferences have their own stores.
+## Abstract
 
-## Context
+The website uses Zustand for genuinely global client state. Invoice and merchant stores share a generic entity-store factory with
+entity-level IndexedDB persistence. Scans retain a specialized store because their cached lifecycle exceeds the generic entity contract.
+Preferences use a separate key/value persisted shape.
 
-Several invoice pages work on the same invoices, merchants, and scans. A cached copy lets a page show data before the network answers. The
-copy lives in the browser, so it can be older than the API's data, and it is not available during the server render or the first client
-render.
+Zustand stores are client-side boundaries. Server Components may pass serializable initial data to client islands, but they do not subscribe
+to Zustand directly.
 
-## Decision
+## State placement
 
-### Where state belongs
+Choose URL state first when behavior is bookmarkable, shareable, or navigation-owned. Otherwise choose the narrowest owner:
 
-Use the first owner that fits:
+1. derive values during render when possible;
+2. use local component state for one component lifetime;
+3. use Context for one mounted subtree;
+4. reuse an existing store when it already owns the global contract;
+5. create/extend Zustand only when state is shared across unrelated client branches or must persist globally.
 
-1. The URL, when a visitor should be able to bookmark, share, or navigate to the state.
-2. A value computed during render.
-3. Local state, for one component.
-4. Context, for one mounted subtree.
-5. An existing store that already owns the data.
-6. A new or extended store, when unrelated branches share the state or it must survive a reload.
-
-A new store or a new persisted field changes data ownership and needs approval first. Server Components do not read stores. They pass
-serializable data to a client island.
-
-### Store rules
-
-- Persist domain records and preferences only. Selection, sync flags, and `hasHydrated` stay in memory unless an approved change says
-  otherwise.
-- Store each domain record as one IndexedDB row.
-- Expose `hasHydrated`, which stays `false` until the saved data is loaded.
-- Use the entity-store factory for a plain list of records with an `id`. Write a specialized store when the actions do not fit it.
+Creating a new store or persisted field changes architecture/data ownership and requires the repository checkpoint.
 
 ## Current store inventory
 
@@ -51,29 +37,28 @@ serializable data to a client island.
 | `useScansStore`       | Specialized store             | `scans` in the `scans` table                                      | `selectedScans`, `isSyncing`, `lastSyncTimestamp`, `hasHydrated` |
 | `usePreferencesStore` | Specialized key/value store   | preference fields under the `account-preferences` key in `shared` | `hasHydrated` and derived actions                                |
 
-Invoice and merchant code reads `entities`, and scan code reads `scans`.
+Do not assume one field naming convention for every store. Invoice/merchant consumers use `entities`; scan consumers use `scans`.
 
-## Consequences
+## Generic entity store
 
-- Hydration is asynchronous. Before `hasHydrated` is `true`, an empty list means "not loaded yet", not "no data".
-- Each write deletes the rows that are gone and saves every current row in one transaction, so the cost grows with the list.
-- No store has a migration or a custom `merge`. A field you remove from the persisted shape leaves storage on the next write. An outdated
-  property inside a cached record stays until fresh data replaces that record, so readers must tolerate it. `labelUtilities.ts`, for
-  example, labels an unknown category ID as unclassified.
-- The table names and the `account-preferences` key locate saved data. Changing one needs an approved data migration.
+`createEntityStore<E>` requires an entity with a stable `id` and creates:
 
-## Alternatives considered
+```typescript
+interface EntityPersistedState<E extends BaseEntity> {
+  readonly entities: ReadonlyArray<E>;
+}
 
-- **One factory for every store.** Scans have actions for naming, blob URLs, archiving, use by an invoice, and sync that the generic
-  contract does not express. Extending the factory for them needs its own analysis and approval; it is not a cleanup.
-- **One serialized snapshot per store.** Preferences use it because they are one small object. Domain records are separate rows instead, so
-  nothing has to be parsed from JSON.
+interface EntityState<E extends BaseEntity> extends EntityPersistedState<E> {
+  selectedEntities: E[];
+  hasHydrated: boolean;
+}
+```
 
-## Working with it
+Its actions include set/upsert/update/remove, selection, lookup, clearing, and hydration state. Removing an entity also deselects it.
+Replacing the list drops selected entities that are gone and refreshes the others. The exact public types and implementation are owned by
+`src/stores/createEntityStore.ts`.
 
-### Entity-store factory
-
-`createEntityStore` in `src/stores/createEntityStore.ts` takes any record with a stable `id`:
+Invoice and merchant stores configure the factory with their table, devtools name, and persist key:
 
 ```typescript
 export const useInvoicesStore = createEntityStore<Invoice>({
@@ -83,12 +68,36 @@ export const useInvoicesStore = createEntityStore<Invoice>({
 });
 ```
 
-It provides `entities`, `selectedEntities`, `hasHydrated`, and the actions to set, upsert, update, remove, find, select, and clear records.
-Removing a record also deselects it, and replacing the list drops selected records that are gone.
+Scans do not use the factory because they own scan-specific status, naming, blob URL, metadata, archive, invoice-use, selection, and
+transient sync-state transitions. Generalizing the factory for scans requires explicit characterization and approval; it is not an automatic
+cleanup.
 
-### Read a store
+## IndexedDB adapter
 
-Select only the fields you need. Use `useShallow` when the selector returns an object. Handle loading before empty:
+`storage/indexedDBStorage.ts` owns the Dexie database:
+
+```text
+zustand-store
+├── shared      key/value preference snapshots
+├── invoices    id primary key, merchantReference index
+├── merchants   id primary key, parentCompanyId index
+└── scans       id primary key, status index
+```
+
+Entity tables store each domain object as one row. The adapter reconstructs the persisted array on hydration and uses a transaction to
+synchronize additions, updates, and removals. Each write deletes the rows that are gone and puts every current row back, so its cost grows
+with the list.
+
+The `persist` middleware name is not the IndexedDB table name. Entity adapters ignore it and key rows by table; the preferences adapter uses
+its name, `account-preferences`, as the row key in `shared`. Table names and that key must remain stable unless a data migration is
+approved.
+
+## Hydration contract
+
+Every persisted store starts with `hasHydrated: false`. An empty collection before hydration is ambiguous; it does not mean the user has no
+data.
+
+Client UI should select the exact fields/actions it needs:
 
 ```tsx
 "use client";
@@ -104,45 +113,76 @@ if (!hasHydrated) return <Loading />;
 if (entities.length === 0) return <EmptyState />;
 ```
 
-Keep the initial state safe for the server render, so the first client render matches the server output.
+Use `useShallow` for object-shaped selectors. Preserve server-safe initial state so the first client render does not contradict the server
+output.
 
-### IndexedDB adapter
+A few components, for example `ScanSelector` and `MerchantInfoCard`, still subscribe to a whole store. New code should select fields.
 
-`src/stores/storage/indexedDBStorage.ts` owns the Dexie database:
+## Persistence boundaries
 
-```text
-zustand-store
-├── shared      key/value snapshots; holds the preferences
-├── invoices    key: id, index: merchantReference
-├── merchants   key: id, index: parentCompanyId
-└── scans       key: id, index: status
-```
+Persist only fields intended to survive reload:
 
-The entity adapters choose their table by `tableName` and ignore the `persist` name. The preferences adapter uses its `persist` name,
-`account-preferences`, as the row key in `shared`.
+- invoice/merchant `entities`;
+- scan records, excluding selection/sync state;
+- the ten `PreferencesPersistedState` fields: `primaryColor`, `secondaryColor`, `tertiaryColor`, `theme`, `fontType`, `locale`,
+  `compactMode`, `animationsEnabled`, `themePreset`, and `customThemeColors`.
 
-### Preferences
+Selection, hydration flags, in-flight status, and ephemeral UI state remain in-memory unless an approved contract says otherwise.
 
-`usePreferencesStore` owns the language, the theme preset, and the gradient colors. `PreferencesSubscriptions` applies them in the browser:
-it writes the `locale` cookie, sends changes to other tabs through a `BroadcastChannel`, reloads the saved values when a tab becomes
-visible, and sets the theme attribute and CSS variables on the document.
+On removal, clear any selected entity that no longer exists. No current store configures a custom `merge`, so Zustand shallow-merges the
+stored object during hydration, and a retired top-level field leaves storage only when `partialize` omits it on the next write. Cached
+entity rows are written back as they are, so an outdated property stays until a fresh API result replaces that entity. Readers must tolerate
+it; `labelUtilities.ts`, for example, labels an unknown cached category ID as unclassified.
 
-`theme` and `fontType` in this store are copies that only My Profile uses. `next-themes` applies the color mode and `FontContext` applies
-the font, each from its own `localStorage` key.
+## Preferences
 
-Keep the visual state of a single page out of this store.
+`usePreferencesStore` remains separate from the entity factory. It owns locale, theme-preset, and gradient state and persistence under the
+shared table. Its `theme` and `fontType` are copies that only My Profile writes and reads: `next-themes` applies the color mode and
+`FontContext` applies the font, each from its own `localStorage` key. Browser cookie, BroadcastChannel, visibility, and DOM synchronization
+are owned by `PreferencesSubscriptions`: it writes the `locale` cookie and refreshes the route, sends changes to other tabs, reads the saved
+values again when a tab becomes visible, and sets the theme preset and its CSS variables on the document.
 
-### DevTools
+Do not move route-local visual state into preferences or treat the preference shape as a generic entity collection.
 
-Development builds connect each store to the Redux DevTools under its own name. Production builds leave that wrapper out.
+## Devtools
 
-### Tests
+Development builds wrap the current stores with Zustand devtools while production uses persistence without that wrapper. The devtools names
+are `InvoicesStore`, `MerchantsStore`, `ScansStore`, and `PreferencesStore`. They are useful diagnostic identity and should remain stable
+when the store itself is not being renamed.
 
-Drive the real store through its public actions. When persistence or hydration is what you test, use the real adapter with `fake-indexeddb`:
-a test that mocks `indexedDBStorage` proves neither. Cover the loading state and the empty state of the consumer.
+## Testing
+
+Test:
+
+- initial state and public actions;
+- upsert/update/remove and selection cleanup;
+- `hasHydrated` transitions;
+- partialization and stale-field removal;
+- the real IndexedDB adapter's entity synchronization;
+- consuming UI's loading versus genuinely empty behavior;
+- preferences cross-tab/cookie behavior where changed.
+
+Repository behavior should execute through real repository modules. Existing store suites that replace `indexedDBStorage` cannot prove
+persistence or hydration integration; use the configured external IndexedDB implementation (`fake-indexeddb`, loaded by
+`sites/arolariu.ro/vitest.setup.ts`) with the real store/adapter when that contract changes. `storage/indexedDBStorage.test.ts` does this
+for the adapter.
+
+## Trade-offs
+
+Entity-level IndexedDB avoids one large serialized snapshot and keeps each record addressable by its key and index, but every write puts all
+current rows back, and hydration is asynchronous and requires an explicit UI state. Specialized stores remain appropriate when their
+lifecycle cannot be represented by the generic entity contract without weakening type or behavior ownership.
 
 ## References
 
-- `sites/arolariu.ro/src/stores/`
-- [RFC 1003](./1003-internationalization-system.md): how the language preference reaches the server
-- [Zustand](https://zustand.docs.pmnd.rs/) and [Dexie](https://dexie.org/)
+- `sites/arolariu.ro/src/stores/createEntityStore.ts`
+- `sites/arolariu.ro/src/stores/invoicesStore.tsx`
+- `sites/arolariu.ro/src/stores/merchantsStore.tsx`
+- `sites/arolariu.ro/src/stores/scansStore.tsx`
+- `sites/arolariu.ro/src/stores/preferencesStore.ts`
+- `sites/arolariu.ro/src/stores/storage/indexedDBStorage.ts`
+- `sites/arolariu.ro/src/app/_components/PreferencesSubscriptions.tsx`
+- [RFC 1003](./1003-internationalization-system.md) (how the language preference reaches the server)
+- [RFC 1007](./1007-advanced-frontend-patterns.md)
+- [Zustand](https://zustand.docs.pmnd.rs/)
+- [Dexie](https://dexie.org/)

@@ -23,9 +23,15 @@ format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **📚 Documentation**
 
-- README is rewritten and gains a Troubleshooting section that replaces DEBUGGING.md. EXAMPLES is reduced to a few complete recipes.
-  MIGRATION corrects its v2.4 → v3 notes, adds changed defaults that it had left out (such as `--ac-destructive-foreground` and popup
-  placement) and no longer contains the v0.x → v1.0 guide.
+- MIGRATION corrects its v2.4 → v3 notes and adds changed defaults that it had left out, such as `--ac-destructive-foreground`, popup
+  placement, the Drawer handle and the ToggleGroup gap. Its historical v0.x → v1.0 guide uses only names that 1.0.0 exported and notes what
+  v3 replaced.
+- README names every public component, hook and utility and shows a Next.js root layout.
+- EXAMPLES reads the sidebar state on the server and localizes the calendar. Its validated login form now shows the error that it never
+  displayed, and its calendar popups have an accessible name.
+- DEBUGGING explains two more errors: the unknown `.css` file extension in Node.js and Vitest, and `buttonVariants()` called from the
+  server.
+- CONTRIBUTING describes the package gate, the coverage thresholds and the two release jobs.
 - The npm page describes what the package contains and links to the package README.
 
 ### [3.0.0](https://www.npmjs.com/package/@arolariu/components/v/3.0.0) - 2026-11-09

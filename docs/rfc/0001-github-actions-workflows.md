@@ -2,144 +2,542 @@
 
 - **Status**: Implemented
 - **Date**: 2025-10-22
-- **Last Updated**: 2026-12-30
+- **Last Updated**: 2026-12-31
 - **Authors**: arolariu
 - **Related Components**: `.github/workflows/`, `.github/actions/setup-workspace`, `.github/actions/setup-runtime`, `.github/scripts/`
 
-## Summary
+---
 
-GitHub Actions builds, tests, and deploys every project in this repository. Most workflows follow one of three patterns: build then release,
-trigger, or validation. They prepare their runners with one composite action that installs only what a job asks for. The API, EXP, CV, and
-status workflows build one validated commit, and their deployment jobs ship what an earlier job built.
+## Abstract
 
-This RFC records why the workflows have this shape. The
-[workflow guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/docs/WORKFLOW_GUIDE.md) explains how to run them, and the
-workflow files own the details.
+This RFC documents the DevOps architecture for the arolariu.ro monorepo using GitHub Actions. The system uses **build-release workflows**
+for staged deployments, **trigger workflows** for direct build-and-deploy operations, validation workflows, and stateful scheduled jobs.
+Build/test jobs generally reuse `setup-workspace`; release and other narrow jobs may not need repository bootstrap.
 
-## Context
+---
 
-The repository holds a Next.js website, a .NET API, a Python configuration service (EXP), two SvelteKit sites, a documentation site, and a
-published npm package. They share a toolchain but not a risk level. A website release needs a separate release step, and the smaller sites
-do not.
+## 1. Motivation
 
-Earlier versions of CI had these problems:
+### 1.1 Problem Statement
 
-- Workflows repeated the same setup steps.
-- The shared setup action installed Node.js and all npm packages unless a job turned them off.
-- A manual API deployment built whatever branch was selected.
-- The component library was tested once and then built again for publishing, so the published files were not the tested ones.
+Modern monorepo applications require sophisticated CI/CD pipelines that handle:
 
-## Decision
+1. **Multiple deployment targets**: Website, API, configuration service (exp), CV and status sites, documentation, and the component
+   library, each with different tech stacks
+2. **Different deployment strategies**: Some need staged deployments (build → test → release), others need direct deployment
+3. **Environment setup consistency**: Node.js, .NET, Azure, Playwright setup repeated across workflows
+4. **Performance optimization**: Minimizing CI/CD execution time through intelligent caching
+5. **Developer experience**: Clear feedback on what's happening during CI/CD runs
 
-### Three workflow patterns
+### 1.2 Design Goals
 
-| Pattern           | Shape                                                    | Used for                                                               |
-| ----------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Build and release | One workflow tests and builds; a second one deploys      | Website                                                                |
-| Trigger           | One workflow goes from source to deployment              | API, EXP, CV, status, documentation, component library                 |
-| Validation        | Select the work, run it in parallel, then report results | Hygiene checks on pull requests; scheduled E2E tests of the live sites |
+- **Standardization**: Consistent patterns across all workflows
+- **Modularity**: Reusable components via composite actions
+- **Performance**: Intelligent caching to minimize execution time
+- **Clarity**: Clear workflow intent and execution feedback
+- **Flexibility**: Support for different deployment strategies
 
-The website is split because its releases carry the most risk. A successful `preview` build releases to the development site automatically.
-Production always needs a second, manual run.
+---
 
-The trigger pattern gives up that boundary for a shorter path from commit to deployment.
+## 2. DevOps Landscape Overview
 
-An `environment:` key scopes secrets and records the deployment. It requires approval only when the GitHub environment has protection rules,
-and those live in the repository settings, not in the workflow.
+### 2.1 Workflow Architecture
 
-The status probe and the Copilot setup workflow fit no pattern. The probe commits data to its own branch, so its runs queue instead of
-cancelling each other.
+The arolariu.ro monorepo implements three primary workflow patterns:
 
-### Opt-in workspace setup
+#### **Pattern 1: Build-Release Workflows** (Staged Deployment)
+
+```
+Build trigger (push/manual) → Test → Build → Validate
+  → Release trigger (workflow_run/manual)
+  → [Environment protection, if configured] → Deploy
+```
+
+**Characteristics:**
+
+- Separate build and release workflows
+- Build artifacts are validated before deployment
+- Supports manual approval when the target GitHub Environment has live deployment-protection rules; YAML `environment:` alone is not a gate
+- Suitable for high-risk deployments (currently website pipeline)
+
+**Examples:**
+
+- `official-website-build.yml` + `official-website-release.yml`
+
+#### **Pattern 2: Trigger Workflows** (Direct Deployment)
+
+```
+Trigger (push/manual) → Test → Build → Deploy (all in one)
+```
+
+**Characteristics:**
+
+- Single workflow handles build and deploy
+- API, EXP, CV, and status resolve one source commit in a `revision` job, then use `build-azure` and `deploy-azure` for Azure. LOCAL runs
+  stop after `build-local` uploads its artifact. CV and status keep one `test` job for both modes and deploy the verified build artifact;
+  API and EXP run the same tests inside `build-local` for LOCAL. Docs still uses one `build-and-deploy` job.
+- CV and status queue whole Azure runs, so an older run cannot finish its tests late and replace a newer deployment; a newer run replaces
+  one that is still waiting
+- `official-components-publish.yml` builds, packs, and tests the library once; its `publish` job verifies and publishes that tarball without
+  rebuilding it, and a dry run stops before the upload to npm
+- Faster feedback loop
+- Suitable for lower-risk deployments (CV site, documentation)
+
+**Examples:**
+
+- `official-api-trigger.yml`
+- `official-cv-trigger.yml`
+- `official-docs-trigger.yml`
+
+#### **Pattern 3: Validation Workflows** (Continuous Quality)
+
+```
+PR/manual → Detect → Parallel quality providers → Gate/report
+Schedule/manual → End-to-end tests → Failure reporting
+```
+
+**Characteristics:**
+
+- Focus on code quality and standards
+- Hygiene runs on every PR; live E2E runs on a daily schedule
+- Parallel job execution for speed
+
+**Examples:**
+
+- `official-hygiene-check-v2.yml` (detect → format, lint, TypeScript/.NET/Python test, and stats providers → gate)
+- `official-e2e-action.yml` (end-to-end testing)
+
+### 2.2 Representative Workflow Families
+
+This table illustrates each pattern; it is not a complete workflow inventory. Discover the current set from `.github/workflows/*.yml` before
+planning or reviewing a change.
+
+| Workflow                          | Pattern       | Trigger                  | Purpose                             |
+| --------------------------------- | ------------- | ------------------------ | ----------------------------------- |
+| `official-website-build.yml`      | Build-Release | Push to preview + Manual | Build and test the website          |
+| `official-website-release.yml`    | Build-Release | workflow run + Manual    | Deploy the website                  |
+| `official-api-trigger.yml`        | Trigger       | Push to main + Manual    | Build, test, and deploy the API     |
+| `official-cv-trigger.yml`         | Trigger       | Push to main + Manual    | Test, build, and deploy the CV site |
+| `official-hygiene-check-v2.yml`   | Validation    | PR + Manual              | Lint, format, test, and report      |
+| `official-e2e-action.yml`         | Validation    | Schedule + Manual        | Run end-to-end suites               |
+| `official-components-publish.yml` | Trigger       | Version tag + Manual     | Publish the component library       |
+
+`official-status-probe.yml` is the stateful scheduled job: it commits its results to the `status-data` branch, so its runs queue instead of
+cancelling each other. `copilot-setup-steps.yml` only prepares the environment of the Copilot coding agent.
+
+---
+
+## 3. Technical Design
+
+### 3.1 Workspace Setup
 
 Workflows call [`setup-workspace`](https://github.com/arolariu/arolariu.ro/blob/main/.github/actions/setup-workspace/readme.md) after
-checkout. It wraps the internal `setup-runtime` action, which workflows never call directly.
+checkout. It validates inputs before delegating Node.js, .NET SDK, or Python provisioning to its internal `setup-runtime` composite. It then
+manages input-gated dependency installs, Playwright browsers, code generation, and component builds. All setup operations are opt-in. Hosted
+runners come with their own Node.js, .NET, and Python, so without this validation an install step whose toolchain is disabled would silently
+use the version that the runner ships. Caching is enabled by default for opted-in operations only. For runtime-only jobs, enable just the
+required toolchains; no workflow calls `setup-runtime` directly.
 
-Every toolchain, install, and generator is off by default. A job names what it needs, and the action rejects a contradictory request before
-it installs anything. Hosted runners already include their own Node.js, .NET, and Python, so without that check a missing input would
-silently select the wrong version.
+### 3.2 Caching Strategy
 
-Caching is on by default for whatever the job enables.
+`setup-runtime` delegates language package-download caches to the upstream setup actions. `setup-workspace` separately caches the installed
+npm tree and Playwright's browser binaries. See the
+[cache inputs and behavior](https://github.com/arolariu/arolariu.ro/blob/main/.github/actions/setup-workspace/readme.md#caching-model).
 
-### Exact cache keys
+**Why no fallback keys?** The two `setup-workspace` caches restore only on an exact match; the upstream setup actions build and match the
+keys of the download caches. A fallback under a different lockfile or runtime key could restore dependencies for the wrong graph or native
+ABI. Exact keys trade a first-run install for correctness. An npm tree archive hit must also pass the installed-file check before it can
+skip `npm ci`. Playwright still installs OS libraries when its browser archive hits. GitHub cache visibility remains branch/tag scoped.
 
-The npm tree and Playwright browser caches restore only on an exact key match. They have no fallback keys. The download caches for npm,
-NuGet, and pip belong to the upstream setup actions.
+### 3.3 Workflow Structure Pattern
 
-The npm tree's key covers the lockfile, every workspace manifest, the root `.npmrc`, the runner image, and the installed Node.js and npm
-versions. A manifest change therefore forces `npm ci`, which checks the manifest against the lockfile. The runtime versions matter because
-the tree can contain native addons.
+Workflows share this illustrative shape. Triggers, `concurrency`, `env`, and setup inputs differ per workflow, so read the live file before
+editing:
 
-A key selects an archive. It does not prove what is inside. The setup action checks that a restored tree is complete, not that its files are
-unchanged. Two rules follow:
+```yaml
+name: Descriptive Name
 
-- Never cache credentials or generated environment files.
-- Treat cache scope and workflow trust as separate controls.
+on:
+  push:
+    branches: [main] # project trigger workflows use [main]; official-website-build.yml uses [preview]
+    paths: ["relevant/paths/**"]
+  workflow_dispatch: # every workflow keeps a manual trigger
 
-The [caching model](https://github.com/arolariu/arolariu.ro/blob/main/.github/actions/setup-workspace/readme.md#caching-model) lists each
-cache and its key.
+permissions:
+  contents: read # add write scopes and id-token only where a job needs them
 
-### Pinned revisions and LOCAL mode
+# Use a concurrency group appropriate to the workflow's side effects.
+concurrency:
+  group: <workflow-specific-group>
+  cancel-in-progress: false # queue deployments and stateful pushes; validation workflows use true
 
-The API, EXP, CV, and status workflows start with a `revision` job that selects one commit. A push uses the pushed commit. A manual run must
-start from `main` and can name an older commit from `main`'s history. The commit is validated before any of its code runs. Every later job
-that needs source checks out that commit, including its actions and scripts.
+defaults:
+  run:
+    working-directory: ./sites/<project> # most project workflows run their steps inside the project
 
-Each of these workflows has two modes:
+jobs:
+  job-name:
+    runs-on: ubuntu-latest
 
-- **Azure**, the default, tests, builds, and deploys. CV and status deploy the archive from their build job after checking its SHA-256
-  digest. The API and EXP deploy the image tag that their build job pushed, and every manual run gets its own tag.
-- **LOCAL** tests and builds without Azure credentials, then uploads an archive with its checksum. It never deploys.
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@<approved-commit-sha> # <release>
 
-CV and status queue whole Azure runs, not only the deployment job. Otherwise an older run could finish its tests late and replace a newer
-deployment.
+      - name: 🔐 Azure authentication (if needed)
+        uses: azure/login@<approved-commit-sha> # <release>
+        with:
+          # ...
 
-### One tested components tarball
+      - name: 🚀 Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          node-install: "true"
+          node-deps-install: "true"
+          workspace-generate: "true"
+          workspace-generate-args: "artifacts" # only the generators the job needs
+          # ... other inputs
 
-`official-components-publish` builds, packs, and tests the library once. The publish job downloads that tarball by artifact ID, checks its
-digest, and publishes it without rebuilding. A dry run follows the same path and stops before the upload to npm.
+      - name: 🧪 Test
+        run: npm run test # the project's script, via the default working directory
 
-### Hygiene plan and gate
+      - name: 🏗️ Build
+        run: npm run build # the project's script, via the default working directory
 
-Pull requests run `official-hygiene-check-v2`. One `detect` job plans the work from the changed files and the Nx project graph. Six named
-provider jobs then run in parallel. A provider without work records a planned skip, so the gate can tell a skipped check from a missing one.
+      - name: 🚀 Deploy (if trigger pattern)
+        run: # deployment commands
+```
 
-The `gate` job relies on verified evidence, not on job status. It fails when a record is missing, duplicated, or does not match the commit,
-run, and plan. If the evidence download fails, the gate ignores any files it left behind. The
-[scripts guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/scripts/README.md#hygiene-one-plan-six-named-jobs) owns the rules.
+---
 
-### Action pins and credentials
+## 4. Workflow Patterns Explained
 
-External actions are pinned to full commit SHAs, with the release named in a comment. Azure App Service deployments and npm publishing
-authenticate with OIDC. Static Web Apps uploads use one deployment token per site.
+### 4.1 Build-Release Pattern (Website)
 
-## Consequences
+**Build Workflow** (`official-website-build.yml`):
 
-- A job with a missing setup input fails early with a clear message. In return, job definitions are longer.
-- A change to `setup-workspace` affects almost every workflow, so review its callers first.
-- Every lockfile, manifest, or runtime change costs one full install.
-- A production website release takes two manual runs from the same commit.
-- A commit that predates the current setup inputs cannot be deployed manually. Rebuilding an old commit is not an exact rollback either,
-  because base images and other build inputs may have changed.
-- A newer CV or status run replaces one that is still waiting in the queue.
-- Contract tests under `scripts/` read the workflow files as text, so renaming a job or step can require a test change.
+```
+Trigger: Push to preview (+ manual dispatch)
+├─ Job: test (skipped when dispatched with skip_tests)
+│  ├─ Azure authentication
+│  ├─ Setup workspace (Node.js, Playwright, generate artifacts/gql/i18n)
+│  ├─ TypeScript type-check (tsgo)
+│  ├─ Run unit tests (Vitest) and E2E tests (Playwright)
+│  └─ Upload test reports, publish the test-results comment, upload coverage to Codecov
+└─ Job: build (needs test; runs when test succeeded or was skipped)
+   ├─ Azure and ACR authentication
+   ├─ Setup workspace (Node.js, generate artifacts/gql/i18n)
+   ├─ Build Docker image
+   ├─ Smoke-test the image runtime configuration
+   └─ Push to Azure Container Registry (tag `latest`; commit SHA when dispatched for production)
+```
 
-## Alternatives considered
+**Release Workflow** (`official-website-release.yml`):
 
-| Alternative                                                | Why it was not chosen                                                                           |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Fallback cache keys (`restore-keys`)                       | They can restore packages for a different lockfile or native addons for a different runtime     |
-| Keying the npm tree on the requested Node.js version range | One range can resolve to several versions, and native addons depend on the exact one            |
-| Caching the `.github/scripts` packages with the root tree  | They have their own lockfile, so the cache contents would depend on which job saved the entry   |
-| One workflow for building and releasing the website        | It removes the boundary between a build and a production release                                |
-| A separate release workflow for the API                    | It adds a step to a deployment that carries less risk than the website's                        |
-| One sequential quality job                                 | Results arrive later, and the job would have to install every toolchain even for a small change |
+```
+Trigger: workflow_run from official-website-build on preview (+ manual dispatch)
+├─ Azure and ACR authentication
+└─ Deploy container to Azure App Service
+```
 
-## References
+**Why separate workflows?**
 
-- [Workflow guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/docs/WORKFLOW_GUIDE.md): the workflow list and how to run them
-- [Setup action](https://github.com/arolariu/arolariu.ro/blob/main/.github/actions/setup-workspace/readme.md): inputs, outputs, and caches
-- [CI scripts](https://github.com/arolariu/arolariu.ro/blob/main/.github/scripts/README.md): planning, evidence, and reports
-- [Workflow rules](https://github.com/arolariu/arolariu.ro/blob/main/.github/instructions/workflows.instructions.md): constraints for edits
-- [RFC 0002](./0002-lean-monorepo-tooling-architecture.md): the root tooling that workflows call
-- [GitHub Actions caching](https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows)
+- Build can be automated on every push
+- Release can carry production environment protection independently of the build; whether approval is required is a live GitHub setting
+- Enables testing the `preview` branch build on the development app before a production release: a successful `preview` build releases there
+  automatically, and production always needs a second, manual run
+
+### 4.2 Trigger Pattern (API)
+
+**API Trigger** (`official-api-trigger.yml`):
+
+```
+Trigger: Push to main (+ manual dispatch from main with an optional commit_sha)
+├─ Job: revision
+│  └─ Validate and output the source commit that every later job uses
+├─ Job: test (Azure; needs revision)
+│  ├─ Setup workspace (.NET SDK, dotnet restore)
+│  ├─ Run dotnet test on arolariu.slnx (Release, XPlat Code Coverage collection)
+│  └─ Upload the TestResults directory as an artifact
+├─ Job: build-azure (needs revision, test)
+│  ├─ Azure and ACR authentication
+│  ├─ Build Docker image (sites/api.arolariu.ro/Dockerfile runs dotnet restore/build/publish)
+│  └─ Push to Azure Container Registry (a manual run gets its own tag)
+├─ Job: deploy-azure (needs revision, build-azure)
+│  ├─ Azure and ACR authentication
+│  └─ Deploy the pushed image to Azure App Service
+└─ Job: build-local (manual LOCAL runs only; needs revision)
+   ├─ Setup workspace, run the same tests, and upload the results
+   └─ Build the image and upload it as a Docker archive (no Azure credentials, push, or deployment)
+```
+
+**Why single workflow?**
+
+- API deployments are lower risk
+- Faster feedback loop
+- LOCAL mode builds a testable image without deploying; `environment: development` is not a separate app
+- Direct path from build to deploy
+
+### 4.3 Validation Pattern (Hygiene)
+
+**Hygiene Check** (`official-hygiene-check-v2.yml`):
+
+```
+Trigger: PR (+ manual dispatch with scope: affected | full)
+├─ Job: detect
+│  └─ Plan the affected providers and upload the shared hygiene plan
+├─ Job: providers (matrix, needs detect)
+│  ├─ Provision only the required toolchains
+│  ├─ Run the selected format/lint/test/stats provider, or record a planned skip
+│  └─ Upload one provider outcome
+└─ Job: gate (needs detect + providers)
+   ├─ Download the plan and provider outcomes
+   └─ Aggregate and enforce the final result
+```
+
+**Why parallel jobs?**
+
+- Faster feedback (jobs run simultaneously)
+- Independent validation checks
+- Matrix entries provision only the toolchains they need
+- The gate job aggregates provider outcomes; it trusts only evidence that matches the commit, run, and plan, not job status
+  ([evidence rules](https://github.com/arolariu/arolariu.ro/blob/main/.github/scripts/README.md#evidence-and-failure-semantics))
+
+---
+
+## 5. Benefits & Trade-offs
+
+### 5.1 Benefits
+
+**For Developers:**
+
+- ⚡ **Fast feedback**: Parallel job execution, intelligent caching
+- 📊 **Clear visibility**: Progress indicators, emojis, grouped logs
+- 🎯 **Consistent experience**: Same setup across all workflows
+- 🐛 **Easier debugging**: Clear logs, cache hit/miss indicators
+
+**For DevOps:**
+
+- 🔧 **Centralized management**: Update setup logic once, applies everywhere
+- 💰 **Cost reduction**: Efficient caching reduces GitHub Actions minutes
+- 🔒 **Security**: Exact lock-hash keys prevent fallback to an older dependency graph
+- 📈 **Scalability**: Easy to add new workflows following established patterns
+
+**For the Project:**
+
+- 🎨 **DRY principles**: Workflows call one setup action instead of repeating setup steps
+- 📖 **Maintainability**: Single source of truth for setup logic
+- ✅ **Reliability**: No cross-lock fallback; a workspace-manifest change also changes the key, so `npm ci` checks it against the lockfile
+- 🚀 **Performance**: Cache hits when dependencies unchanged
+
+### 5.2 Trade-offs
+
+**Caching Strategy:**
+
+- ✅ **Pro**: No fallback across distinct lock-file states
+- ⚠️ **Con**: No fallback means every lockfile, workspace-manifest, or runtime change = cache miss
+- ⚠️ **Con**: An npm tree check detects missing manifests, not modified package contents
+- **Decision**: Prefer exact restoration; content integrity is outside this check
+
+**Composite Action:**
+
+- ✅ **Pro**: Consistency and reusability
+- ⚠️ **Con**: Changes affect every workflow that calls it, which is all but `official-website-release.yml`
+- ⚠️ **Con**: Opt-in inputs make job definitions longer; in return, contradictory inputs fail before anything is installed
+- **Decision**: Well-tested changes, clear documentation
+
+**Build-Release Separation:**
+
+- ✅ **Pro**: A dedicated release boundary where environment protection can be configured
+- ⚠️ **Con**: Requires two workflows for website; a production release takes two manual runs from the same commit
+- **Decision**: Worth it for critical production deployments; verify live environment rules before claiming an approval gate
+
+**Revision Pinning (API, EXP, CV, and status):**
+
+- ✅ **Pro**: A manual run starts from `main` and tests, builds, and deploys one commit from its history, validated before any of its code
+  runs
+- ⚠️ **Con**: A commit that predates the current setup inputs is rejected
+- ⚠️ **Con**: Rebuilding an older commit is not an exact rollback; base images and other build inputs may have changed
+- **Decision**: Prefer a known source commit over deploying whatever branch was selected
+
+---
+
+## 6. Implementation Details
+
+### 6.1 Cache Key Generation
+
+The exact key expressions live in
+[`setup-workspace/action.yml`](https://github.com/arolariu/arolariu.ro/blob/main/.github/actions/setup-workspace/action.yml). The npm tree
+key uses the resolved Node and npm versions, not the requested runtime range, because native addons depend on the exact runtime. It also
+covers the runner OS, image, and architecture. Manifest-only changes invalidate the key and force an install.
+
+### 6.2 Progress Indicators
+
+The composite action groups each enabled setup phase and writes a final duration log group. Its current final logging step reports the
+`node_modules` and Playwright cache states; toolchain cache outputs remain available to callers but are not duplicated there. Read the live
+step names and final logging step in `.github/actions/setup-workspace/action.yml` before documenting additional output.
+
+### 6.3 Workspace Generation
+
+**Feature:** `workspace-generate` runs `npm run generate <workspace-generate-args>` during workspace setup. The website build selects
+`artifacts gql i18n` and hygiene selects `artifacts`. With generation enabled, omitting `workspace-generate-args` also runs the `env`
+generator, which outside `INFRA=azure` reads `.env` and prompts for missing required keys.
+
+**Use Case:** Jobs that need generated workspace artifacts (license artifacts and synchronized locale files) before they build or test. The
+`gql` generator currently writes only a placeholder (`scripts/__generated__/gql/README.placeholder.txt`).
+
+**Example:**
+
+```yaml
+- name: 🚀 Setup workspace
+  uses: ./.github/actions/setup-workspace
+  with:
+    node-install: "true"
+    node-deps-install: "true"
+    workspace-generate: "true"
+    workspace-generate-args: "artifacts gql i18n" # only the generators the job needs
+
+- name: 🏗️ Build website
+  run: npm run build # Can now use the generated artifacts
+```
+
+**Benefits:**
+
+- Generated artifacts persist in runner's disk
+- Subsequent steps can use generated code
+- No need for separate generation step
+- Clear progress indicator
+
+---
+
+## 7. Future Enhancements
+
+### 7.1 Potential Additions
+
+1. **pnpm Support**: Add pnpm as an alternative to npm
+2. **Cache Analytics**: Track cache hit rates across workflows
+3. **Multi-stage Caching**: Layer caching for Docker builds
+4. **Conditional Azure Auth**: More granular Azure setup control
+5. **Performance Metrics**: Built-in performance tracking
+
+### 7.2 Monitoring & Optimization
+
+**Metrics to Track:**
+
+- Cache hit rates per workflow
+- Average execution time per job
+- GitHub Actions minutes consumption
+- Build failure rates
+
+**Optimization Opportunities:**
+
+- Adjust cache paths based on actual usage
+- Implement selective caching for monorepo paths
+- Add cache warming for frequently-used dependencies
+
+---
+
+## 8. Security Considerations
+
+### 8.1 Cache Security
+
+**Current Approach:**
+
+- Exact keys prevent fallback to a cache created for a different dependency state. The npm tree key covers the lockfile, workspace
+  manifests, and root `.npmrc`.
+- Keys have no workflow-name segment, so workflows with the same key inputs reuse an entry only when GitHub cache branch/tag scope and cache
+  version make that entry accessible.
+- Cache keys select artifacts; they do not authenticate cache contents.
+
+**Limitations:**
+
+- A contaminated entry can be reused by another workflow that resolves the same key and cache scope.
+- `setup-workspace` skips `npm ci` when a restored tree contains every package that npm's hidden lockfile records. That check covers
+  presence, not content.
+- A cache hit is not a content integrity check; do not cache credentials or generated environment files.
+- Treat GitHub cache permissions and workflow trust as separate controls; the hash is not a poisoning boundary.
+
+### 8.2 Secret Management
+
+**Approach:**
+
+- Azure identifiers and Static Web Apps deployment tokens come from GitHub Secrets
+- OIDC authenticates Azure App Service deployments and npm Trusted Publishing
+- No secrets in cache keys or logs
+- Environment-specific secret scoping
+
+### 8.3 Action Pinning
+
+External actions are pinned to full commit SHAs. A comment names the release, or says why an untagged commit is needed. The
+[workflow rules](https://github.com/arolariu/arolariu.ro/blob/main/.github/instructions/workflows.instructions.md#rules) own this
+requirement.
+
+---
+
+## 9. Testing & Validation
+
+### 9.1 Workflow Testing
+
+**Before Merge:**
+
+- ✅ YAML syntax validation: the hygiene `format` provider Prettier-checks changed YAML; no dedicated workflow linter is configured
+- ✅ Composite action syntax validation: a changed `action.yml` gets the same Prettier check
+- ✅ Cache key generation logic, reviewed manually
+- ✅ All workflow paths reviewed manually
+- ✅ Workflow contracts: the hygiene `tooling` suite runs `scripts/release-workflows.test.ts` and `scripts/ci-scripts-architecture.test.ts`,
+  which assert release, revision, and hygiene workflow contracts. They read the workflow files as text, so a renamed job or step can require
+  a test change
+
+**After Merge:**
+
+- ✅ Monitor first few workflow runs
+- ✅ Verify cache behavior in the setup summary
+- ✅ Track execution times
+- ⚠️ Collect cache hit rate metrics: not implemented (see §7.1)
+
+### 9.2 Success Criteria
+
+These are acceptance targets for workflow changes, not a report of current run status.
+
+- ✅ All workflows execute successfully
+- ✅ Cache hits when dependencies unchanged
+- ✅ A changed lock hash does not fall back to an older cache
+- ✅ Manifest/lock consistency is validated: a changed workspace manifest changes the npm tree key, so `npm ci` checks it against the
+  lockfile
+- ✅ Shared-cache reuse remains within the intended trust and key scope
+- ✅ Clear progress indicators in logs
+- ✅ Execution time within acceptable range
+
+---
+
+## 10. Related Documentation
+
+### 10.1 Internal Documentation
+
+- `.github/actions/setup-runtime/readme.md` - internal runtime responsibilities
+- `.github/actions/setup-workspace/readme.md` - setup-workspace usage guide
+- `.github/instructions/workflows.instructions.md` - Workflow development guidelines
+- `.github/docs/WORKFLOW_GUIDE.md` - Workflow list, manual runs, and debugging
+- `.github/scripts/README.md` - Hygiene planning, evidence, and reports
+- [RFC 0002](./0002-lean-monorepo-tooling-architecture.md) - Root tooling that workflows call
+
+### 10.2 External References
+
+- [GitHub Actions Documentation](https://docs.github.com/en/actions)
+- [GitHub Actions Caching](https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows)
+- [Composite Actions](https://docs.github.com/en/actions/creating-actions/creating-a-composite-action)
+
+---
+
+## 11. Conclusion
+
+The arolariu.ro GitHub Actions workflows implement a mature DevOps architecture with:
+
+- **Clear patterns**: Build-release, trigger, and validation workflows
+- **Centralized setup**: Composite action for consistency
+- **Exact cache restoration**: No fallback across different lock hashes or workspace manifests, with a separately documented shared-cache
+  limitation
+- **Developer experience**: Progress indicators and clear feedback
+- **Flexibility**: Support for different deployment strategies
+
+The system balances performance, correctness, and maintainability. Exact key matching prevents fallback to an older dependency graph, but it
+is not an integrity boundary: assess shared-cache trust separately.

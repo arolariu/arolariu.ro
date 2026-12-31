@@ -1,35 +1,46 @@
 # Tooling local guide
 
-The [root AGENTS.md](../AGENTS.md) owns repository-wide rules. The [tooling README](README.md) owns layout, build policy, tests and
-debugging. The [local environment runbook](../infra/Local/readme.md) owns startup, reset and certificate effects. This file lists only the
-boundaries to keep when you change code here.
+[Root AGENTS.md](../AGENTS.md) owns repository-wide versions, safety, coding, testing, and Git policy. [README.md](README.md) owns tooling
+commands, layout, package policy, and debugger entry points. This guide adds only local ownership and preservation boundaries.
 
-## Ownership
+## Capability ownership
 
-- `LocalApplication` owns composition: cross-resource references, endpoint expressions and startup waits. Resource slices configure only
-  their own resources.
-- `LocalDevelopment.Data` owns scenario and store operations. It never authorizes a reset; AppHost does.
-- `LocalDevelopment.Common` owns the provider-neutral retry contract and has no package or project dependencies. SDK-specific policies
-  belong in Data.
-- `LocalDevelopment.Bootstrap` owns the seed fixtures, cancellation and SDK client lifetime. `LocalDevelopment.Identity` owns personas and
-  tokens.
-- AppHost and Bootstrap may reference Data. AppHost and Data use Common. Identity stays independent, and neither helper executable
-  references AppHost or the other.
-- Do not copy the API's Standard layers into these projects, and do not add a generic resource or repository framework.
+- `src\AppHost\LocalApplication.cs` owns native composition and cross-capability wiring. Resource slices configure only their own resources;
+  graph tests call production composition, while the isolated native fixture shares only the wait graph.
+- `src\LocalDevelopment.Data` owns scenario validation, materialization, initialization, and provider operations without Aspire
+  dependencies. `NoSqlDataProvider`, `SqlDataProvider`, and `StorageDataProvider` are stateless static capability entry points; the NoSQL
+  implementation still uses Cosmos DB.
+- `src\LocalDevelopment.Common` owns provider-neutral retry contracts, named-policy lookup, execution, and HTTP/network classification in
+  `Http\Resilience`, with no package or project dependencies. Data owns SDK-specific policy configuration in `LocalDataRetryPolicies`.
+- `src\LocalDevelopment.Bootstrap` owns the guarded command, cancellation, SDK client lifetime, and canonical seed fixture packaging.
+- `src\LocalDevelopment.Identity` owns local persona/token behavior.
+- Neither helper references AppHost or the other helper.
+- AppHost and Bootstrap may reference Data; AppHost and Data use Common. Identity remains independent.
+- Data owns clear/restore SDK operations and schema restoration, not authorization. AppHost retains reset confirmation, native-target
+  validation, repeated live-instance checks, and process lifecycle sequencing.
+- Data references the API's `Invoices` and `Core.Auth` projects for their domain contracts. Do not copy Invoices Standard layers or add a
+  resource/repository framework to these small executable projects.
 
-## Contracts to preserve
+Use the native graph and current source for resource ordering, endpoints, health, and lifecycle behavior. Preserve project/resource
+metadata, secret identifiers, local target guards, scenario order/content, and persona/token contracts when moving or extracting code.
+Composition only registers resources/callbacks. Keep overlay generation before composition in Program and certificate issuance at website
+startup.
 
-- Composition only registers resources and callbacks. `Program.cs` writes the exp overlay first; the website certificate is issued when the
-  website starts.
-- Keep resource names, secret identifiers, target guards, scenario order and content, and token contracts when you move code.
-- Tests must not replace a synthetic boundary with a real reset, and must never use developer or selfhost volumes.
-- A platform skip is not proof. Run file-permission and signal tests on the platform that owns them.
+## Build and test boundaries
 
-## Build and tests
+- The tooling-root [`Directory.Build.props`](Directory.Build.props) and [`Directory.Packages.props`](Directory.Packages.props) own effective
+  build policy and NuGet versions; do not import API ownership into tooling.
+- The Aspire SDK declaration remains in the AppHost csproj.
+- Every tooling test project ends in `.Tests`; the single tooling `Directory.Build.props` uses that intrinsic project-name convention for
+  early test-policy selection.
+- Each test project directly references only its owning production project.
+- Bootstrap owns the four persona source seed fixtures. Identity's consistency test links those JSON files as data; do not create a
+  model/project dependency just to parse it or duplicate the fixture. Data.Tests links the same seed files and owns scenario coverage.
+- Keep platform-specific file-access and real child-process signal coverage with their owners. A platform skip is not executed proof: run
+  those tests on the platform that owns them.
 
-- `Directory.Build.props` and `Directory.Packages.props` in this directory own build policy and package versions. Do not import the API's.
-- The Aspire SDK version stays in `AppHost.csproj`.
-- Name every test project `*.Tests`: the build policy selects test settings by that name. A test project references only its production
-  project.
-- Link the seed JSON files from Bootstrap. Do not copy them, and do not add a project reference to parse them.
-- Check a policy change against the effective MSBuild properties and the real diagnostics.
+Compiler-policy changes must be checked through effective properties and actual diagnostics. Preserve runtime/error contracts while
+remediating source findings; surface an irreconcilable framework/policy conflict rather than concealing it.
+
+Local startup/reset and certificate effects are defined by the [local-environment runbook](../infra/Local/readme.md); tests must not
+silently replace safe synthetic boundaries with a real scenario reset, and must never use developer or selfhost volumes.

@@ -211,7 +211,7 @@ export function MyComponent() {
 
 **Cause**
 
-Every component imports its own stylesheet, so a bundler has to process the package. Plain Node.js cannot load it.
+Components import their own stylesheets, so a bundler has to process the package. Plain Node.js cannot load it.
 
 **Solution**
 

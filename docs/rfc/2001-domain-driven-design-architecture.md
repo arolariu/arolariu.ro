@@ -2,167 +2,244 @@
 
 - **Status**: Implemented
 - **Date**: 2025-10-12
-- **Last Updated**: 2026-12-30
 - **Authors**: Alexandru-Razvan Olariu
-- **Related Components**: `sites/api.arolariu.ro`
-- **Related RFCs**: [RFC 2002](./2002-opentelemetry-backend-observability.md) (telemetry), [RFC 2003](./2003-the-standard-implementation.md)
-  (service layers), [RFC 2004](./2004-comprehensive-xml-documentation-standard.md) (XML documentation)
+- **Related Components**: `sites/api.arolariu.ro`, with the full service hierarchy implemented by the Invoices bounded context
 
-## Summary
+---
 
-The API is a modular monolith: one deployable .NET process, split into bounded contexts. Each context owns its language, its domain types,
-and its external dependencies. Invoices is the only context with a full domain model. Its calls go one layer down at a time and never
-sideways.
+## Abstract
 
-This RFC owns the context map, the domain modelling rules, and the direction of dependencies.
-[RFC 2003](./2003-the-standard-implementation.md) records how Invoices fills each layer.
+This RFC defines the Domain-Driven Design (DDD) architecture used by the arolariu.ro modular monolith. Bounded contexts organize aggregates,
+entities, value objects, and application services around domain language. Invoices implements the full flow-forward service hierarchy;
+Core.Auth deliberately uses ASP.NET Core Identity managers directly from endpoints, while Core/Common do not implement the domain-service
+chain.
 
-## 1. Context
+---
 
-A layered application without explicit boundaries tends to decay in the same ways:
+## Architectural overview
 
-- Business rules scatter across services, and domain types become plain data holders.
-- Any class can depend on any other class.
-- One business concept gets different names in different places.
-- Computation, persistence, and provider calls share one method, so a failure in one breaks the others.
+```mermaid
+flowchart TB
+  Management[Management Service Layer]
+  Processing[Processing Services Layer]
+  Orchestration[Orchestration Services Layer]
+  Foundation[Foundation Services Layer]
+  Broker[Broker Services Layer]
 
-The design has to keep rules next to the data they protect, give every capability one owner, let long-running work survive a restart, and
-stay testable through small interfaces.
+  Management --> Processing
+  Processing --> Orchestration
+  Orchestration --> Foundation
+  Foundation --> Broker
 
-## 2. Decision
+  classDef layer stroke:#e87a3e,stroke-width:1.5px;
+  class Management,Processing,Orchestration,Foundation,Broker layer;
+```
+
+The diagram describes the Standard roles implemented by Invoices. Its protocol adapters call Management but are not themselves part of the
+service hierarchy. Do not project this graph onto Core.Auth.
+
+---
+
+## 1. Motivation
+
+### 1.1 Problem statement
+
+Traditional layered architectures often produce:
+
+1. **Anemic domain models** with rules scattered across application services.
+2. **Poor modularity** caused by unconstrained dependencies.
+3. **Inconsistent terminology** between business concepts and code.
+4. **Fragile workflows** when computation, persistence, and external integrations share ownership.
+
+### 1.2 Design goals
+
+- Use a consistent ubiquitous language within each bounded context.
+- Keep aggregate invariants with domain models and approved service boundaries.
+- Make dependency direction and capability ownership explicit.
+- Preserve recoverability for work that must survive process restarts.
+- Preserve testability through focused interfaces and dependency limits.
+
+---
+
+## 2. Technical design
 
 ### 2.1 Bounded contexts
 
-| Context   | Path             | Owns                                                                    | Shape                                                             |
-| --------- | ---------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Core      | `src/Core/`      | Host, middleware, health checks, OpenAPI, and composition               | Composition root without domain services                          |
-| Core.Auth | `src/Core.Auth/` | Identity endpoints and persistence                                      | Endpoints use ASP.NET Core Identity directly                      |
-| Invoices  | `src/Invoices/`  | Invoices, merchants, products, scans, metadata, and analysis            | Every layer in [section 2.3](#23-layers-and-dependency-direction) |
-| Common    | `src/Common/`    | Shared HTTP, exception, telemetry, configuration, and domain base types | Library for the other contexts                                    |
+The backend is a modular monolith whose bounded contexts own their domain models, contracts, services, and external dependency abstractions.
+Shared primitives, telemetry, options, and HTTP contracts live outside those domain boundaries and must not become a route for bypassing the
+service hierarchy.
 
-A context may use a subset of the layers, or a topology that a framework owns. Core.Auth does this on purpose. It has no Management,
-Processing, Orchestration, or Foundation layer. Do not add them for symmetry, and do not use Core.Auth as a precedent for Invoices.
-
-Common holds primitives that several contexts need today. It must not become a way around another context's boundary.
-
-Invoices is organized by role:
+The Invoices bounded context contains:
 
 ```text
-Invoices/
-├── DDD/                   # Aggregates, entities, value objects, and analysis contracts
-├── DTOs/                  # Request and response contracts
-├── Endpoints/             # HTTP adapters
-├── Workers/               # Background host adapters
-├── Services/              # Management, Processing, Orchestration, and Foundation
-├── Brokers/               # Adapters for external systems
-├── Categories/            # Loader for the category catalogs
-├── Resources/Categories/  # Embedded category catalogs
+BoundedContext/
+├── DDD/                    # Aggregates, entities, value objects, and contracts
+├── DTOs/                  # Request/response contracts
+├── Services/
+│   ├── Management/        # Application-facing facade over unified Processing
+│   ├── Processing/        # Domain computation and workflow sequencing
+│   ├── Orchestration/     # Composition of approved capabilities
+│   └── Foundation/        # Validation and direct dependency classification
+├── Brokers/               # Thin external-system adapters
+├── Endpoints/             # Protocol adapters
+├── Modules/               # DI registration, endpoint mapping, metrics, logging
+├── Categories/            # Loader for the embedded category catalogs
+├── Resources/Categories/  # Embedded flat category catalogs
 ├── Serialization/         # JSON converters
-└── Modules/               # Service registration, endpoint mapping, metrics, and log events
+└── Workers/               # Background host adapters
 ```
+
+Other bounded contexts may use a subset or a framework-owned topology. Core.Auth's direct Identity-manager endpoint dependencies are an
+explicit example, not a layer violation.
 
 ### 2.2 Domain model
 
-| Kind            | Meaning                                                  | In Invoices                                                                   |
-| --------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Aggregate root  | Owns a consistency boundary and its rules                | `Invoice`, with its scans, products, payment information, and recipes         |
-| Entity          | Has an identity and a lifecycle                          | `Merchant`, which invoices reference by identifier                            |
-| Value object    | Is defined by its values                                 | `PaymentInformation`, `Product`, and the allergen, category, and recipe types |
-| Domain contract | Carries provider-neutral input or results between layers | `QueueAnalysisMessage`, `ReceiptExtraction`, and the analysis options         |
+- **Aggregates** define consistency boundaries and protect domain invariants. Invoices has one aggregate root, `Invoice`.
+- **Entities** have stable identity and lifecycle within the domain. `Merchant` is an entity that invoices reference by identifier.
+- **Value objects** express immutable concepts through value equality, for example `AllergenAssessment` and `RecipeSuggestion`. Invoice
+  `Product` (a mutable class) and `PaymentInformation` (a record with settable properties) do not follow this today.
+- **Domain contracts** carry provider-neutral inputs and results between approved layers, for example `QueueAnalysisMessage`,
+  `ReceiptExtraction`, and the analysis options.
 
-Follow these rules:
+Aggregates and entities derive from `NamedEntity<T>` or `BaseEntity<T>` in Common, which carry the identifier, the audit fields, and the
+soft-delete flag.
 
-- Derive aggregates and entities from `NamedEntity<T>` or `BaseEntity<T>`. The base types carry the identifier, the audit fields, and the
-  soft-delete flag.
-- Keep a rule in the type that owns the data. Work that spans several aggregates belongs in Processing.
-- Reference another aggregate or entity by identifier, not by embedding it.
-- Make new value objects immutable. `PaymentInformation` and `Product` are mutable because analysis fills them in steps.
-- Never use a provider SDK type as a domain contract.
+Cross-aggregate sequencing belongs above aggregate-local behavior. Provider SDK types must not become domain contracts.
 
-### 2.3 Layers and dependency direction
+### 2.3 Service responsibilities
 
-```text
-Endpoint or worker -> Management -> Processing -> Orchestration -> Foundation -> Broker
-```
+These responsibilities apply to the Invoices Standard service hierarchy.
 
-- Each layer calls only the next one. No layer is skipped, even when the use case is small.
-- Sideways calls are not allowed. An Orchestration never calls another Orchestration, and a Foundation never calls another Foundation.
-- Services depend on the interface of the next layer, never on an implementation or a provider SDK.
-- The limit on direct domain collaborators is in the root [AGENTS.md](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md).
+| Architectural role           | Responsibility                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Management Service Layer     | Exposes the application-facing facade and delegates to the single unified Invoice Processing boundary |
+| Processing Services Layer    | Performs domain computation, applies transformations, and sequences approved Orchestrations           |
+| Orchestration Services Layer | Composes only the Foundations approved for a workflow                                                 |
+| Foundation Services Layer    | Validates capability inputs, applies capability policy, and classifies direct Broker failures         |
+| Broker Services Layer        | Invokes external dependencies and maps provider responses into domain-neutral contracts               |
 
-[RFC 2003](./2003-the-standard-implementation.md#what-each-layer-owns) defines what each layer owns. These rules apply to Invoices, not to
-Core.Auth.
+Sideways dependencies within Foundation or Orchestration are prohibited. Processing services do not call Foundations or Brokers directly,
+and Management does not bypass Processing.
 
 ### 2.4 Persistence boundaries
 
-- A persistence Broker exposes only the containers and primitive operations that its context needs.
-- The Broker owns provider calls, partition selection, and record mapping. Validation, authorization, coordination, and workflow policy
-  belong above it.
-- Provider exceptions stop at the Foundation. The Broker translates them, or the Foundation classifies them.
-- Ownership and partition values travel unchanged from the endpoint to the Broker. No layer drops or replaces them.
+Persistence Brokers expose only the regions and primitive operations required by their bounded context. Partition selection, provider calls,
+and provider record mapping belong in the Broker. Error translation follows the live Broker contract; when a raw provider exception is
+explicitly exposed, the direct Foundation classifies it and it must not escape above that boundary. Validation, authorization, aggregate
+coordination, and workflow policy belong in higher layers. Ownership and partition values travel unchanged from the adapter to the Broker;
+no layer drops or replaces them.
 
-Invoices stores invoices and merchants in Cosmos DB. Core.Auth stores identity data in SQL Server. Neither database holds the state of a
-running analysis.
+The current Invoices persistence boundary contains invoice and merchant regions. Analysis durability is not stored in that database
+boundary.
 
-### 2.5 External systems
+### 2.5 External capabilities
 
-- Each external system has its own Broker contract. Document extraction, generative analysis, and queueing are separate contracts.
-- A provider can be replaced behind its contract without a change to the services above it.
-- The Foundation owns input validation and application retries. The Broker makes the call, configures its client, and maps the answer.
+External storage, document extraction, generative analysis, and other integrations are represented by focused Broker contracts.
+Implementations remain replaceable without changing the domain service graph. Foundations own provider-independent validation and resilience
+policy; Orchestrations and Processing services own capability composition.
 
-### 2.6 Work that outlives a request
+---
 
-Work that must survive a request or a restart goes through a queue that the backend owns. Queue transport stays in the Broker and the
-Foundation. Ordering, persistence, and retries stay in Processing. The worker that receives a message enters through Management, like any
-other adapter.
+## 3. Invoices runtime workflows
 
-[RFC 2003](./2003-the-standard-implementation.md#durable-analysis) owns the message and retry contract.
+### 3.1 Invoices request workflow
 
-## 3. Consequences
+```text
+Protocol adapter
+  -> Management Service Layer
+    -> Processing Services Layer
+      -> Orchestration Services Layer
+        -> Foundation Services Layer
+          -> Broker Services Layer
+```
 
-What gets easier:
+Invoices adapters own transport validation, authorization context, request cancellation, DTO mapping, and response construction. They
+resolve the Invoices Management contract rather than lower-layer contracts. `UpdateProductRequestDto`, `InvoiceAnalysisRequestDto`, and
+`MerchantAnalysisRequestDto` are exceptions to adapter-side mapping: they pass through Management and are mapped in Processing.
 
-- Every capability has one owner, and a provider change stays local.
-- Domain code can be tested without a provider.
-- HTTP requests and background work share one application boundary.
+### 3.2 Durable analysis workflow
 
-What gets harder:
+When analysis must survive request completion or process restart, the application publishes a provider-neutral message to a backend-owned
+Azure Queue. A worker receives visible messages through the same Management boundary used by request adapters. Message visibility provides
+temporary ownership: completed attempts delete the message; failed analysis options are retried by publishing a replacement message that
+carries only those options (up to attempt three); work that throws or is interrupted before deletion becomes visible again after the
+visibility timeout; and long-running work renews visibility while it executes.
 
-- There are more interfaces and types than in a conventional layered application. A small feature can touch every layer.
-- Durable work needs visibility renewal and a bounded retry policy.
-- Processing has to combine the results of several Orchestrations, because they cannot call each other.
+Queue transport details remain in Broker and Foundation roles. Target loading, analysis execution, persistence ordering, and terminal retry
+policy remain in Processing.
 
-## 4. Alternatives considered
+---
 
-- **Microservices.** The current scale does not justify the operational cost. The context boundaries keep the option open.
-- **Event sourcing.** It was left out for the same reason.
+## 4. SOLID application in the Invoices hierarchy
 
-## 5. Working with it
+### 4.1 Single responsibility
 
-### 5.1 Place a change
+- Domain models own state and invariant-preserving behavior.
+- Brokers own provider calls and provider-neutral mapping.
+- Foundations own one external capability and its validation policy.
+- Orchestrations compose only approved Foundations.
+- Processing services own domain computation, transformations, and persistence sequencing.
+- Management delegates application use cases to the approved Processing boundary.
+- Endpoints and workers remain adapters.
 
-1. Find the context that already owns the behavior, using the table in [section 2.1](#21-bounded-contexts).
-2. Find the layer that owns the decision, using the table in [RFC 2003](./2003-the-standard-implementation.md#what-each-layer-owns).
-3. Extend the existing contract. Add a new type only when the existing one cannot express the outcome.
-4. Expose the change upward, one layer at a time, until Management offers it to the endpoint or worker.
+### 4.2 Interface segregation and dependency inversion
 
-Move a type into Common only when a second context needs it now. The root
-[AGENTS.md](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md) lists the changes that need approval first, such as a new bounded
-context, a new dependency, or a schema change.
+Contracts are capability-specific. Consumers depend on the narrow abstraction for the next approved role rather than concrete
+implementations or provider SDKs.
 
-### 5.2 Testing
+### 4.3 Open/closed and substitution
 
-Architecture tests must prove that:
+Provider implementations can be replaced behind Broker contracts without changing the service graph. Foundation and Orchestration contracts
+permit focused test doubles while retaining dependency direction.
 
-- endpoints and workers depend only on Management;
-- each service's constructor takes only the next layer's contracts, with no sideways dependency;
-- each Foundation depends only on its own Broker contracts;
-- cancellation and exception markers pass through every layer.
+---
 
-[RFC 2003](./2003-the-standard-implementation.md#testing) names the suites. The root
-[AGENTS.md](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md) owns the coverage target.
+## 5. Trade-offs
 
-## 6. References
+### Benefits
 
+- Explicit capability ownership and constrained dependency direction.
+- Provider-neutral domain contracts.
+- Recoverable asynchronous work without database-owned workflow state.
+- One stable application boundary for request and worker adapters.
+
+### Costs
+
+- More interfaces and service types than a conventional layered application.
+- Durable queue processing requires visibility renewal and bounded retry policy.
+- Processing must coordinate analysis results with resource Orchestrations without introducing Orchestration-to-Orchestration calls.
+
+Microservices and event sourcing remain unnecessary for the current deployment scale; the modular-monolith boundary retains those options
+without introducing their operational cost.
+
+---
+
+## 6. Testing strategy
+
+Invoices architecture tests should verify:
+
+- Invoices adapters consume only their Management contract;
+- dependencies flow only to the next approved role;
+- no sideways Foundation or Orchestration dependencies exist;
+- each Foundation owns only its approved Broker contracts;
+- durable work covers enqueue, visibility renewal, retry, terminal deletion, and cancellation behavior;
+- exception markers and cancellation propagate through every layer.
+
+`InvoiceStandardLayeringArchitectureTests` and `InvoiceUnifiedLayeringArchitectureTests` enforce the graph.
+[RFC 2003](./2003-the-standard-implementation.md#testing-approach) names the suites for the other boundaries.
+
+The backend coverage target remains 85% or higher for domain and application code.
+
+---
+
+## 7. References
+
+- [RFC 2002: OpenTelemetry Backend Observability](./2002-opentelemetry-backend-observability.md)
+- [RFC 2003: The Standard Implementation](./2003-the-standard-implementation.md)
+- [RFC 2004: Comprehensive XML Documentation Standard](./2004-comprehensive-xml-documentation-standard.md)
 - [Domain-Driven Design by Eric Evans](https://www.domainlanguage.com/ddd/)
 - [Implementing Domain-Driven Design by Vaughn Vernon](https://vaughnvernon.com/)
+
+---
+
+**Document Version**: 1.3.0 **Last Updated**: 2026-12-31 **Reviewed By**: Alexandru-Razvan Olariu **Status**: ✅ Implemented

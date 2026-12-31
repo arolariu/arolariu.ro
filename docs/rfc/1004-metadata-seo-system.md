@@ -2,41 +2,50 @@
 
 - **Status**: Implemented
 - **Date**: 2025-12-25
-- **Last Updated**: 2026-12-30
 - **Authors**: Alexandru-Razvan Olariu
-- **Related Components**: `sites/arolariu.ro/src/metadata.ts`, `sites/arolariu.ro/src/app/`
-- **Related RFCs**: [RFC 1003](./1003-internationalization-system.md)
+- **Related Components**: `sites/arolariu.ro/src/metadata.ts`, App Router pages/layouts, localized message dictionaries
 
-## Summary
+---
 
-`src/metadata.ts` holds the metadata of the whole site. A page calls `createMetadata` with a localized title and description, and the helper
-merges them into the site-wide object. The page, Open Graph, and Twitter then use the same text.
+## Abstract
 
-## Context
+The website centralizes base metadata in `src/metadata.ts` and creates route-specific metadata through `createMetadata`. App Router pages
+and layouts derive localized title/description values with typed `next-intl-selector/server` selectors, then merge only page-specific
+overrides.
 
-Search engines and social networks read several copies of the same facts: a page title, an Open Graph title, a Twitter title, and more.
-Copies written by hand drift apart, and every page would have to repeat the icons, the robots rules, and the social defaults.
+Live Next.js route types, the metadata helper, message schema, and tests are authoritative.
 
-## Decision
+## Goals
 
-1. The `metadata` object in `src/metadata.ts` is the only base: title template, description, application identity, icons, manifest, robots,
-   canonical URL, and social defaults. Change it only when the change is meant for the whole site.
-2. Pages and layouts build their metadata with `createMetadata` and pass only what differs.
-3. Titles and descriptions are typed, localized messages. RFC 1003 owns their schema.
-4. Metadata is generated on the server.
-5. `robots.txt` and `sitemap.xml` are static files that we edit by hand.
+- One base metadata owner for shared defaults.
+- Localized page metadata with compile-time message-key checking.
+- Consistent title/description propagation to Open Graph and Twitter.
+- App Router-compatible static and dynamic metadata.
+- No duplicated hand-written metadata object that drifts from shared icons, robots, alternates, or social defaults.
 
-## Consequences
+## Base metadata
 
-- A page writes its title and description once. The helper's type rejects a separate title or description for Open Graph and Twitter.
-- Every page keeps the site root as its canonical and Open Graph URL until it overrides `alternates` and `openGraph.url`. No page does so
-  today.
-- The home page exports no metadata, so it shows the English base object in every locale.
-- A new public route needs a manual entry in `sitemap.xml`.
+`src/metadata.ts` exports the repository's base `Metadata` object. It owns shared title templates/defaults, description, application
+identity, robots, icons/manifests, social defaults, format-detection behavior, and other cross-route metadata.
 
-## Working with it
+The title template turns a page title into `<title> | arolariu.ro`, so page titles leave the site name out. Open Graph and Twitter titles
+are used exactly as passed.
 
-### Localized page metadata
+Page modules should not copy that object. Add or change a global default at the base owner only when the behavior is intentionally
+site-wide.
+
+## Page metadata helper
+
+`createMetadata(partialMetadata)`:
+
+1. starts from the base metadata;
+2. merges page-specific fields, each of which replaces the base value as a whole, so a page that passes `robots` or `alternates` passes the
+   complete value;
+3. applies a supplied title and description to the root, Open Graph, and Twitter objects;
+4. merges page-specific Open Graph/Twitter overrides field by field; the helper's type accepts no separate title or description there;
+5. handles the repository's current locale/alternate-locale behavior.
+
+Use it from `generateMetadata`:
 
 ```tsx
 import type {Metadata} from "next";
@@ -56,78 +65,126 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 ```
 
-The site-wide title template adds `| arolariu.ro` to every page title, so leave the site name out of the message.
+Ordinary page/layout metadata should not bypass `createMetadata`. `app/global-not-found.tsx` is the current framework special-file exception
+and exports a small hand-built static 404 metadata object. The home page (`app/page.tsx`) exports no metadata: it inherits the English base
+object that the root layout re-exports, in every locale.
 
-### What the helper merges
+## Locale behavior
 
-`createMetadata` starts from the base object and applies the fields you pass. The title and description go to the page, Open Graph, and
-Twitter. `openGraph` and `twitter` are merged field by field, so a partial override keeps the other defaults:
+The helper currently sets, when a locale is supplied:
 
-```tsx
-return createMetadata({
-  locale,
-  title,
-  description,
-  openGraph: {
-    images: [{url: "/images/example.png"}],
-  },
-});
+- `openGraph.locale` to the supplied locale string (`"en"`, `"ro"`, or `"fr"`);
+- `openGraph.alternateLocale` through the internal mapping:
+  - `en` -> `en_US`
+  - `ro` -> `ro_RO`
+  - an unmapped locale, including current `fr`, -> `en_US`
+
+Without a locale, the base values stay: `openGraph.locale` is `en_US` and `openGraph.alternateLocale` is `["ro_RO"]`.
+
+Do not claim that `locale: "ro"` makes `openGraph.locale` equal `ro_RO`; the regional value is the alternate locale. Adding a French
+regional mapping requires changing and testing the live helper.
+
+## Localized message schema
+
+SEO copy uses nested `metadata` objects in every locale:
+
+```json
+{
+  "pages": {
+    "invoices": {
+      "landing": {
+        "metadata": {
+          "title": "...",
+          "description": "..."
+        }
+      }
+    }
+  }
+}
 ```
 
-Every other field replaces the base value as a whole. If you pass `robots` or `alternates`, pass the complete object.
+`__metadata__` is not a second supported schema. Add the same `metadata` path to `en`, `ro`, and `fr`, regenerate message declarations, and
+use typed selector callbacks.
 
-### Locale fields
+RFC 1003 owns the broader i18n contract.
 
-| `locale` argument | `openGraph.locale` | `openGraph.alternateLocale` |
-| ----------------- | ------------------ | --------------------------- |
-| none              | `en_US`            | `["ro_RO"]`                 |
-| `en`              | `en`               | `en_US`                     |
-| `ro`              | `ro`               | `ro_RO`                     |
-| `fr`              | `fr`               | `en_US`                     |
+## Dynamic routes
 
-French has no regional code yet. To add one, extend the map inside `createMetadata` and its tests.
-
-### Metadata that depends on a route parameter
-
-The invoice pages use fixed, localized text, so no page reads a parameter in `generateMetadata` today. A page that needs one awaits it
-first:
+Current App Router route parameters are promise-backed through generated route types. No current route reads them in `generateMetadata`:
+`view-invoice/[id]` and `edit-invoice/[id]` use localized fixed copy. When metadata does need a parameter, await it before using a value:
 
 ```tsx
 export async function generateMetadata(props: Readonly<PageProps<"/domains/invoices/view-invoice/[id]">>): Promise<Metadata> {
   const {id} = await props.params;
-  // Load the resource through the same access check and parser as the page.
+  // Validate/access/fetch through the route's established server boundary.
   return createMetadata({title: id});
 }
 ```
 
-- Apply the page's own access, validation, and not-found rules before a resource name reaches the title. A visitor without access must not
-  learn that name.
-- Never put raw error text or private invoice data into metadata.
-- Use public, stable URLs for images.
+Do not copy synchronous `{params: {id: string}}` examples from older Next.js versions. Metadata reads must preserve the same authentication,
+ownership, transport validation, and not-found behavior as the page.
 
-### Static metadata
+## Static versus dynamic metadata
 
-Export a static object only when a route depends on neither the locale nor the request. `app/global-not-found.tsx` is the only case: Next.js
-renders it outside the root layout, so it carries its own small object instead of calling the helper.
+- Use `generateMetadata` when metadata depends on locale, promised route inputs, authenticated/server data, or another request-time value.
+- A static export is acceptable when it genuinely has no request/locale dependency and normally still uses `createMetadata`; the global
+  not-found artifact is the current framework exception.
+- Keep metadata on the server; do not move it into a Client Component.
+- Avoid duplicate data fetches by reusing the established server helper/cache contract when safe.
 
-```tsx
-export const metadata: Metadata = {
-  title: "arolariu.ro | 404",
-  description: "Page not found.",
-};
-```
+## Open Graph and Twitter
 
-### Robots and sitemap
+The page supplies title/description once. `createMetadata` propagates them to Open Graph and Twitter while preserving base defaults and page
+overrides. No current route overrides `alternates` or `openGraph.url`, so every page inherits the site root as its canonical and Open Graph
+URL.
 
-Both files live in `src/app/`. `robots.txt` allows everything except `/private/` and points to the sitemap. `sitemap.xml` lists each URL.
-The `robots` field of the base object is separate: it sets the robots `<meta>` tag of each page.
+Page-specific images, canonical URLs, or social fields must:
 
-### Tests
+- use current safe public URLs;
+- retain localized title/description;
+- avoid user/private invoice content;
+- preserve the helper's merge shape.
 
-`src/metadata.test.ts` covers the base object, the merge rules, and the locale fields. Extend it when you change the helper.
+## Robots and sitemap files
+
+`robots.txt` and `sitemap.xml` are static, hand-maintained files in `sites/arolariu.ro/src/app/`; there is no `robots.ts` or `sitemap.ts`
+metadata route. `robots.txt` allows `/`, disallows `/private/`, and points crawlers to `https://arolariu.ro/sitemap.xml`. `sitemap.xml`
+lists its URLs explicitly, so adding or removing a public route requires a manual sitemap edit. Both files are separate from the `robots`
+field of the base metadata object, which renders the per-page robots `<meta>` directives.
+
+## Route and boundary behavior
+
+Metadata is part of the route contract:
+
+- missing resources should follow the route's established `notFound()` or safe fallback behavior;
+- authorization failures must not leak private resource titles;
+- transport/provider errors must not become raw metadata content;
+- route `loading.tsx`/`error.tsx` behavior remains separate from metadata generation.
+
+Next.js special-file lifecycle belongs to the Next.js instruction catalog; auth and i18n behavior remain with their owning workflows.
+
+## Verification
+
+Current metadata tests should cover:
+
+- base metadata preservation;
+- title/description propagation;
+- Open Graph and Twitter override merging;
+- locale and alternate-locale behavior, including the French fallback;
+- missing optional values;
+- dynamic route parameter handling;
+- localized selector paths.
+
+After message changes, regenerate i18n declarations and run the smallest website test/build checks owned by root guidance.
 
 ## References
 
 - `sites/arolariu.ro/src/metadata.ts`
-- `sites/arolariu.ro/src/app/robots.txt` and `sites/arolariu.ro/src/app/sitemap.xml`
-- [Next.js: metadata and OG images](https://nextjs.org/docs/app/getting-started/metadata-and-og-images)
+- `sites/arolariu.ro/src/metadata.test.ts`
+- `sites/arolariu.ro/src/app/robots.txt`
+- `sites/arolariu.ro/src/app/sitemap.xml`
+- current `generateMetadata` functions under `sites/arolariu.ro/src/app/`
+- `sites/arolariu.ro/messages/en.json`
+- [RFC 1003](./1003-internationalization-system.md)
+- [Metadata and SEO guide](../frontend/metadata-guide.md)
+- [Next.js metadata](https://nextjs.org/docs/app/getting-started/metadata-and-og-images)

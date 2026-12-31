@@ -2,77 +2,80 @@
 
 - **Status**: Implemented
 - **Date**: 2025-12-25
-- **Last Updated**: 2026-12-30
 - **Authors**: Alexandru-Razvan Olariu
-- **Related Components**: `sites/arolariu.ro/messages/`, `sites/arolariu.ro/src/i18n/`, `sites/arolariu.ro/emails/_lib/`
-- **Related RFCs**: [RFC 1004](./1004-metadata-seo-system.md)
+- **Related Components**: `sites/arolariu.ro/messages`, `sites/arolariu.ro/src/i18n`, website routes/components, generated message
+  declarations
 
-## Summary
+---
 
-The website speaks English, Romanian, and French. Each locale has one JSON dictionary, and all dictionaries share the same keys. `next-intl`
-chooses the locale and loads the dictionary on the server. `next-intl-selector` reads messages through typed callbacks, so a wrong key fails
-the type check.
+## Abstract
 
-## Context
+The website uses `next-intl` for request locale/message delivery and `next-intl-selector` for typed selector-based access. English,
+Romanian, and French message files share one structural schema. Server and Client Components select values through callbacks against
+generated message types.
 
-Server Components, Client Components, page metadata, and emails show text to the same reader. They need one schema and one way to choose the
-language. A missing or misspelled key must show up while we build, not in front of a visitor.
+All user-visible copy should be message-owned. Some current surfaces still contain hard-coded English, for example the scan-card control
+labels, the accessible name of the create-invoice step indicator, and the Server Action error messages that toasts display; those are
+implementation debt, not examples to copy.
 
-## Decision
+Live message files, i18n request configuration, generated declarations, and consumers are authoritative. This RFC records the intended
+ownership and invariants.
 
-1. `messages/en.json` is the source schema. `ro.json` and `fr.json` hold the same keys.
-2. The server takes the locale from the `locale` cookie and falls back to English when there is none. It rejects any value other than `en`,
-   `ro`, or `fr`.
-3. Components read messages through selector callbacks. Do not use string namespaces such as `useTranslations("Footer")`.
-4. Variables, plurals, and language-dependent branches use ICU syntax.
-5. The type declaration of the messages is generated from `en.json`. Never edit it by hand.
-6. Everything a person can see or hear is a message: headings, labels, buttons, empty, loading, and error states, `aria-label` and visually
-   hidden text, live-region updates, validation messages, metadata, email copy, and the Server Action messages that reach the screen.
-   Machine identifiers, event names, metric labels, routes, and provider error codes are not.
+## Goals
 
-## Consequences
+- One structurally identical message schema across supported locales.
+- Compile-time selector safety for server and client consumers.
+- Server-owned locale selection and message loading.
+- ICU messages for interpolation, plurals, select branches, dates, and times.
+- Localized metadata, accessibility text, email copy, and errors.
+- Generated declarations derived from the source locale rather than edited by hand.
 
-- One selector API works on the server and the client. The price is that the complete dictionary of the active locale crosses to the browser
-  through the root provider.
-- A wrong key fails `npm run typecheck`. Two paths escape that check: keys built at runtime with `selectorFromPath`, and email templates,
-  which pass plain string paths through `emails/_lib/i18n.tsx`.
-- The generator compares keys, not values, so an empty translation passes.
-- Some surfaces still hold English text in code. That is debt, not a pattern to copy.
+## Supported locale flow
 
-## Alternatives considered
+`src/i18n/request.ts`:
 
-- **One dictionary per route.** It would shrink what the browser downloads. It needs a new loading contract and a bundle measurement first,
-  so we keep the single dictionary.
+1. reads the `locale` cookie;
+2. defaults to English when the cookie is absent;
+3. rejects a locale outside `en`, `ro`, and `fr`;
+4. dynamically imports the complete selected locale dictionary;
+5. sets the request time zone to `Europe/Bucharest`.
 
-## Working with it
-
-### How the locale is chosen
-
-`src/i18n/request.ts` reads and checks the cookie, imports the dictionary, and sets the time zone to `Europe/Bucharest`. `app/layout.tsx`
-passes the locale and the dictionary to the root providers.
+`app/layout.tsx` obtains the selected dictionary and passes it through the root client providers. One complete locale dictionary currently
+crosses that provider boundary. Do not claim per-key tree shaking or copy static bundle sizes without a current measured build.
 
 A visitor changes the language through the preferences store. `PreferencesSubscriptions` then writes the `locale` cookie with the
-`setCookie` Server Action and calls `router.refresh()`.
+`setCookie` Server Action and calls `router.refresh()`, so the server renders the page again with the new dictionary.
 
-`app/global-error.tsx` replaces the root layout, so it has no request locale. It uses `navigator.language`, falls back to English, and loads
-the dictionary in the browser.
+`app/global-error.tsx` replaces the root layout and cannot read that request state. It takes the locale from `navigator.language`, not from
+the cookie, and falls back to English. `ContextProviders` then imports the matching dictionary in the browser.
 
-### Files
+The code repeats the list of locales in several places. The [i18n guide](../frontend/i18n-guide.md#adding-or-changing-messages) names every
+file that a new language touches.
+
+## Message ownership
 
 ```text
 sites/arolariu.ro/messages/
 ├── en.json          # source schema
-├── ro.json
-├── fr.json
-└── en.d.json.ts     # generated by next-intl, gitignored
+├── ro.json          # Romanian values with identical keys
+├── fr.json          # French values with identical keys
+└── en.d.json.ts     # gitignored; generated by next-intl from en.json during next dev/build/typegen
 ```
 
-next-intl writes `en.d.json.ts` when `next dev`, `next build`, or `next typegen` loads `next.config.ts` (`createMessagesDeclaration`). The
-`AppConfig` augmentation in `src/app/globals.ts` connects the messages to the selector types.
+- Add every new key to all three JSON files.
+- Keep object/leaf shape identical across locales.
+- Preserve valid ICU syntax and variable names.
+- Run `npm run generate:i18n` after source-message changes. It adds any key missing from `ro.json`/`fr.json` as an empty string and then
+  exits with code 1, so translate the new values and rerun. It compares keys only: values left empty still pass.
+- Delete a key from all three JSON files together. The generator fails when `ro.json` or `fr.json` has a key that `en.json` lacks.
+- Never edit `en.d.json.ts` manually.
 
-### Read a message
+next-intl (`createMessagesDeclaration` in `next.config.ts`), not this RFC, owns the exact emitted declaration shape; the `AppConfig`
+augmentation in `src/app/globals.ts` wires `en.json` into the selector types.
 
-Use the server import in Server Components, layouts, Route Handlers, private server helpers, and `generateMetadata`:
+## Typed selector usage
+
+### Server Components and metadata
 
 ```tsx
 import {getTranslations} from "next-intl-selector/server";
@@ -81,7 +84,9 @@ const t = await getTranslations();
 const title = t((messages) => messages.pages.invoices.landing.metadata.title);
 ```
 
-Use the Hook in Client Components:
+Use the server import for Server Components, layouts, Route Handlers, private server helpers, and `generateMetadata`.
+
+### Client Components
 
 ```tsx
 "use client";
@@ -94,31 +99,39 @@ export function Heading(): React.JSX.Element {
 }
 ```
 
-### Add or change a message
+Do not switch new work back to string namespace calls such as `useTranslations("Footer")`. Selector callbacks preserve generated key
+checking through nested message structures, so `npm run typecheck` fails on a wrong key.
 
-1. Find the nearest existing namespace. Do not copy a message into a second one to shorten a selector.
-2. Add the same key, with the same ICU variables, to `en.json`, `ro.json`, and `fr.json`.
-3. Read it with a typed selector.
-4. Run `npm run generate:i18n` from the repository root. It adds keys that are missing from `ro.json` or `fr.json` as empty strings and then
-   exits with code 1. Translate the new values and run it again.
-5. Refresh the declaration. A running `next dev` rewrites it on save, and `npm run typecheck` in `sites/arolariu.ro` does it without a
-   server.
-6. Test every ICU branch you changed.
+Two paths have no compile-time key check: components that build a path at runtime pass it through `selectorFromPath`, and email templates
+use plain string message paths through `emails/_lib/i18n.tsx`.
 
-Moving or renaming a key is a schema change. Update all three files and every consumer together, emails included, because the type check
-does not cover them.
+## Metadata schema
 
-### Add a language
+Page-level SEO copy uses the live nested `metadata` objects:
 
-The list of locales is repeated in code. Besides the new dictionary, extend all of these:
+```json
+{
+  "pages": {
+    "invoices": {
+      "landing": {
+        "metadata": {
+          "title": "...",
+          "description": "..."
+        }
+      }
+    }
+  }
+}
+```
 
-- `src/app/globals.ts`, `src/i18n/request.ts`, and `src/app/global-error.tsx`
-- `src/app/providers.tsx` for the Clerk translation, and `src/metadata.ts` for the Open Graph region
-- `src/stores/preferencesStore.ts` and the pickers in `EULA.tsx`, `SettingsAppearance.tsx`, and `Commander.tsx`
-- `src/types/emails.ts` and `emails/_lib/i18n.tsx`
-- `SUPPORTED_LOCALES` in the generator, `scripts/commands/generate/i18n.ts`
+`__metadata__` is not an alternate supported convention. Current locale files contain `metadata`; preserve the neighboring route's schema
+and update all locales plus generated declarations together.
 
-### ICU and formatting
+Metadata lifecycle and `createMetadata` behavior are owned by RFC 1004 and live source.
+
+## ICU messages
+
+Use ICU syntax when one message needs runtime values or language-specific branches:
 
 ```json
 {
@@ -126,26 +139,71 @@ The list of locales is repeated in code. Besides the new dictionary, extend all 
 }
 ```
 
-- Keep variable names identical in every locale.
-- Use plural, select, date, and number formatting instead of joining translated fragments.
-- Keep markup out of a message unless its consumer renders rich text.
-- Format dates and amounts with `formatDate`, `formatCurrency`, and `formatAmount` from `src/lib/utils.generic.ts`, and pass the locale from
-  `useLocale`. When a Server Component has to format a value, use `getFormatter` from `next-intl/server`, not a client Hook.
+- Keep placeholder names identical across locales.
+- Pass typed values at the selector call site.
+- Use plural/select/date/time formatting rather than string concatenation.
+- Keep markup out of messages unless the current rich-text consumer explicitly owns it.
 
-### Metadata and emails
+Most Client Components format dates and amounts with the helpers in `src/lib/utils.generic.ts` (`formatDate`, `formatCurrency`,
+`formatAmount`) and the locale from `useLocale`; a few use `useFormatter`. No current code calls `getFormatter`; use it when a Server
+Component needs formatting. Do not await a client Hook or import it into a Server Component.
 
-The title and description of a page sit in a nested `metadata` object beside its other messages, for example
-`pages.invoices.landing.metadata.title`. `__metadata__` is not supported. RFC 1004 covers how pages use them.
+## Accessibility and errors
 
-Email templates load the same dictionaries through their own translator. See the
-[email guide](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/emails/readme.md).
+Translate user-visible:
+
+- headings, labels, descriptions, buttons, empty/loading/error states;
+- `aria-label`, visually hidden text, live-region status, and validation messages;
+- metadata and social descriptions;
+- transactional email content;
+- recoverable Server Action messages shown to users.
+
+Stable machine identifiers, event names, metric labels, route paths, and provider error codes are not locale strings.
+
+## Server Actions
+
+A `"use server"` export remains implemented on the server but is browser-callable RPC. It must:
+
+- validate browser-controlled input;
+- derive identity server-side through the established auth boundary;
+- authorize the requested operation independently;
+- return the established typed result contract;
+- translate only user-visible messages.
+
+Do not accept a caller-supplied JWT merely because the action executes on the server.
+
+## Validation
+
+For message changes:
+
+- verify key-shape parity across `en`, `ro`, and `fr`;
+- regenerate `en.d.json.ts` by running `npm run typecheck` from `sites/arolariu.ro` (`next typegen`), `next dev`, or `next build`;
+- type-check server and client selectors;
+- test ICU branches and user-visible behavior at the owning component/action;
+- inspect metadata/email consumers when their key paths change.
+
+For route or component work, use the matching React/i18n skill and the smallest current project validation rather than duplicating commands
+here.
+
+## Trade-offs
+
+The full locale dictionary simplifies one consistent root provider and server/client selector API, but it increases the client handoff size.
+A future message-splitting design would require measured bundle evidence and a new loading contract; it is not implied by the current
+selector API.
 
 ## References
 
-Under `sites/arolariu.ro/`:
-
-- `src/i18n/request.ts`, `src/app/layout.tsx`, and `src/app/providers.tsx` load the locale and the dictionary.
-- `src/app/_components/PreferencesSubscriptions.tsx` switches the language.
-- `next.config.ts` and `src/app/globals.ts` produce the declaration and connect the types.
-
-External: [next-intl documentation](https://next-intl.dev/).
+- `sites/arolariu.ro/src/i18n/request.ts`
+- `sites/arolariu.ro/src/app/layout.tsx`
+- `sites/arolariu.ro/src/app/providers.tsx`
+- `sites/arolariu.ro/src/app/_components/PreferencesSubscriptions.tsx`
+- `sites/arolariu.ro/emails/_lib/i18n.tsx`
+- `sites/arolariu.ro/messages/en.json`
+- `sites/arolariu.ro/messages/ro.json`
+- `sites/arolariu.ro/messages/fr.json`
+- `sites/arolariu.ro/messages/en.d.json.ts` (generated by next-intl, gitignored)
+- `sites/arolariu.ro/next.config.ts` (`createMessagesDeclaration`)
+- `sites/arolariu.ro/src/app/globals.ts` (`AppConfig` augmentation)
+- [RFC 1004](./1004-metadata-seo-system.md)
+- [Internationalization guide](../frontend/i18n-guide.md)
+- [next-intl](https://next-intl.dev/)

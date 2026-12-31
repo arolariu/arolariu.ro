@@ -1,309 +1,216 @@
-# Scripts guide
+# Root Tooling Scripts
 
-Most root `npm run` commands that prepare, check, generate or start something are aliases for one command of [`cli.ts`](./cli.ts). For
-example, `npm run doctor` runs `node scripts/cli.ts doctor`. This page describes those commands and how to change them.
-[RFC 0002](../docs/rfc/0002-lean-monorepo-tooling-architecture.md) records why they are built this way.
+The root [`package.json`](../package.json) owns the supported npm commands that invoke this directory. Every one of them is an alias of a
+command path of [`cli.ts`](./cli.ts), the single Effect v4 command entrypoint. The docs site (its `prepare:site` script and Nx `assemble`
+target), the `infra/Local` selfhost wrappers, and the website devcontainer also call `cli.ts` directly. Command families live in
+[`commands`](./commands), the Effect platform services they run on live in [`platform`](./platform), repository inspection lives in
+[`inspection`](./inspection), container runtime behavior lives in [`container-runtime`](./container-runtime), and shared repository helpers
+live in [`common`](./common) beside the frozen format/lint closure (see
+[Format, lint, and the frozen closure](#format-lint-and-the-frozen-closure)). [`azure`](./azure) maps exp configuration keys to the website
+environment variables that `generate env` writes, and [`types`](./types) holds shared type contracts.
 
-## Commands
+[RFC 0002](../docs/rfc/0002-lean-monorepo-tooling-architecture.md) (revision 3, Effect Command Platform) is the accepted architecture record
+for everything below.
+
+## Command runtime
+
+[`cli.ts`](./cli.ts) is the single command entrypoint (`node scripts/cli.ts <command>`), recorded in
+[RFC 0002 section 4](../docs/rfc/0002-lean-monorepo-tooling-architecture.md#4-command-line-interface). It builds the `arolariu` root command
+with `effect/cli`, owns all argv parsing, help, version, and shell completions, and starts the program once with `NodeRuntime.runMain` over
+`NodeBaseLayer`. Every root npm script that invokes `scripts/` is an alias of one command path, for example
+`"doctor": "node scripts/cli.ts doctor"` and `"generate:artifacts": "node scripts/cli.ts generate artifacts"`.
+
+### Command tree
 
 ```text
-setup [--dry-run] [--yes] [--engine <rancher|podman>]
-doctor [--quick]
-status
-generate [env] [i18n] [gql] [artifacts]
-generate --website-licenses-only
-docs assemble
-docs prepare-site
-rates update [--year <y>] [--from <y>] [--to <y>]
-dev aspire [--engine <rancher|podman>]
-dev selfhost [start|stop|logs] [--engine <rancher|podman>]
-containers build|run --target <frontend|backend|cv|exp> [--engine <rancher|podman>]
-containers compose --file <path> [--engine <rancher|podman>] -- <compose arguments...>
-test e2e <all|frontend|backend|cv>
-format <all|packages|website|cv|status|api|exp> [patterns...]
-lint <all|packages|website|cv|status|api|exp> [patterns...]
+arolariu setup [--dry-run] [--yes] [--engine <rancher|podman>]
+arolariu doctor [--quick]
+arolariu status
+arolariu generate [env] [i18n] [gql] [artifacts]       variadic task names; none selected warns that nothing is selected (exit 0); the first failing task stops the run (exit 1)
+arolariu generate --website-licenses-only              website license attribution only; combining it with task names is a usage failure (exit 2)
+arolariu docs assemble
+arolariu docs prepare-site
+arolariu rates update [--year <y>] [--from <y>] [--to <y>]
+arolariu dev aspire [--engine <rancher|podman>]
+arolariu dev selfhost [start|stop|logs] [--engine <rancher|podman>]
+arolariu containers build|run --target <frontend|backend|cv|exp> [--engine <rancher|podman>]
+arolariu containers compose --file <path> [--engine <rancher|podman>] -- <compose arguments...>
+arolariu test e2e <all|backend|frontend|cv>
+arolariu format <all|packages|cv|website|api|status|exp> [patterns...]
+arolariu lint <all|packages|cv|website|api|status|exp> [patterns...]
 ```
 
-Through npm, put arguments after `--`: `npm run doctor -- --quick --json`. A group without a subcommand, such as `docs`, prints its help.
+Pass arguments through npm after `--`: `npm run doctor -- --quick --json`, `npm run rates:update -- --year 2025`. `--help` and a command
+group run without a subcommand (`arolariu`, `arolariu docs`, `arolariu dev`) print help and exit `0`. Slash aliases (`/h`, `/v`, `/q`, `/?`,
+…) do not exist.
 
 ### Global flags
 
-Every command accepts these before or after its name:
+Global flags are accepted before or after the subcommand.
 
-| Flag                    | Meaning                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------- |
-| `--json`                | Write one JSON document to stdout and hide the human output                                       |
-| `--verbose`             | Also show debug messages. It has no short form                                                    |
-| `--log-level <level>`   | Lowest level of log line to show; the default is `info`. It does not hide tables, results or JSON |
-| `--help`, `-h`          | Show help and do nothing else, even next to an unknown flag                                       |
-| `--version`, `-v`       | Show the version from the root `package.json`                                                     |
-| `--completions <shell>` | Print completions for bash, zsh, fish or PowerShell                                               |
-| `--wizard`              | Build a command line interactively                                                                |
+| Flag                                                    | Meaning                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json`                                                | Writes one JSON document to stdout for each command run and usage failure (see [Failures and JSON output](#failures-and-json-output) for the exceptions); human output is suppressed and effect/cli help/error text goes to stderr                                                                        |
+| `--verbose`                                             | Also emits debug diagnostics (the log level becomes at least `debug`). It has no short form: `-v` is `--version`                                                                                                                                                                                          |
+| `--log-level <level>`                                   | effect/cli's minimum Effect log level (`all`, `trace`, `debug`, `info`, `warn` or `warning`, `error`, `fatal`, `none`); default `info`. It filters the `[arolariu::…]` log lines (`none` also hides warnings and errors) but not presenter output such as tables, success lines, or the `--json` document |
+| `--help`, `-h`                                          | Prints effect/cli help for the selected command and exits `0`, even next to an unknown flag                                                                                                                                                                                                               |
+| `--version`, `-v`                                       | Prints the root `package.json` version                                                                                                                                                                                                                                                                    |
+| `--completions <bash\|zsh\|fish\|powershell\|sh\|pwsh>` | Prints an effect/cli shell completion script; `sh` selects bash and `pwsh` selects PowerShell                                                                                                                                                                                                             |
+| `--wizard`                                              | effect/cli's interactive wizard for building a command line                                                                                                                                                                                                                                               |
 
 ### Exit codes
 
-| Code  | Meaning                               |
-| ----- | ------------------------------------- |
-| `0`   | Success, or help and version output   |
-| `1`   | The command found a problem or failed |
-| `2`   | The command line is wrong             |
-| `130` | Ctrl+C, or a prompt that you closed   |
-| `143` | Stopped by `SIGTERM`                  |
+[`platform/exit.ts`](./platform/exit.ts) `exitCodeFor` is the only exit-code mapping; only `cli.ts` and the worker runner
+([`platform/worker.ts`](./platform/worker.ts)) call it:
 
-After a signal, its code wins even when cleanup fails too. `exitCodeFor` in [`platform/exit.ts`](./platform/exit.ts) is the only place that
-chooses a code.
+| Exit  | Outcome                                                                                                                                                                         |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | Success, including `--help`, a bare command group, `--version`, and `--completions`                                                                                             |
+| `1`   | `ReportedFailure{exitCode: 1}` (a business-negative result, such as doctor with a failing check, after its full output), a typed failure, or a defect                           |
+| `2`   | A `CliError` usage or parse failure, or `ReportedFailure{exitCode: 2}` (for example an invalid `rates update` year range or `containers compose` without passthrough arguments) |
+| `130` | Interruption after `SIGINT`, an interruption with no recorded signal whose cause holds only interrupts, or a terminal quit (`QuitError`)                                        |
+| `143` | Interruption after `SIGTERM`                                                                                                                                                    |
 
-### JSON output
+A signalled run keeps its signal exit code (`130` after `SIGINT`, `143` after `SIGTERM`) even when a failure, a finalizer failure included,
+accompanies the interruption. An interruption with no recorded signal exits `130` only when its cause holds nothing but interrupts;
+otherwise the accompanying failure's exit code applies. Apart from the frozen `format.ts` and `lint.ts` entrypoints, which exit through
+`process.exit`, no script calls `process.exit()` or assigns `process.exitCode`.
 
-With `--json`, a finished command writes its result as one document:
+### Failures and JSON output
 
-| Command                            | Document                                             |
-| ---------------------------------- | ---------------------------------------------------- |
-| `setup`                            | `{phases}`                                           |
-| `doctor`                           | `{score, grade, summary, checks, timestamp}`         |
-| `status`                           | `{workspaces, nxEdges, git, security, disk, health}` |
-| `generate`                         | `{selected, completed, failed?}`                     |
-| `generate --website-licenses-only` | `{paths}`                                            |
-| `docs assemble`                    | `{generatedTiers, extractorCount}`                   |
-| `docs prepare-site`                | `{scope}`                                            |
-| `rates update`                     | `{years, updatedYears, failedYears}`                 |
-| `dev aspire`                       | `{engine}`                                           |
-| `dev selfhost`                     | `{action, engine, stacks}`                           |
-| `containers build`, `run`          | `{engine, action, target}`                           |
-| `containers compose`               | `{engine, file, passthrough}`                        |
-| `test e2e`                         | `{targets, completed}`                               |
+`cli.ts` renders every failure that no command already reported (a `ReportedFailure`, a `CliError` that effect/cli printed, a `QuitError`,
+and a pure interruption are not rendered again):
 
-A failure writes `{status: "failed", kind, message, evidence}`. The `kind` is `usage` for a wrong command line, `operational` for an
-expected failure and `internal` for a bug. A command that finished with a negative result, such as doctor with a failed check, writes its
-normal document and exits with `1`.
+- **Human mode** writes `[arolariu::cli] ⛔ <message>` on stderr, followed for a process failure
+  (`ProcessExited`/`ProcessSignalled`/`ProcessSpawnFailed`/`ProcessTimedOut`) by its bounded `stdout: …` and `stderr: …` evidence lines.
+- **JSON mode** (`--json`, `--json=true`, or any other spelling effect/cli accepts before `--`; a `--json` after `--` is a passthrough
+  argument) writes one document on stdout (`JSON.stringify(value, null, 2)` plus a newline): the command's typed result on success or
+  business-negative completion; `{status: "failed", kind: "usage", message, evidence}` for a usage failure; otherwise
+  `{status: "failed", kind, message, evidence}`, where `kind` is `operational` for a typed failure and `internal` for a defect.
 
-Some cases do not produce a clean document:
+The one-document guarantee covers what the CLI itself writes. These cases write no document, or share stdout with other output:
 
-- Help, version and completion output, and an interrupted command, write no document.
-- `format` and `lint` print their own output and write no document.
-- `dev aspire` and some installs in `setup` print to the same stream as their document.
-- A prompt draws on the terminal. For machine-readable setup, use `--yes` or `--dry-run`, or run it without a terminal.
+- `--help`, `--version`, `--completions`, `--wizard`, and a bare command group print their text (to stderr under `--json`) and write no
+  document.
+- An interrupted run (Ctrl+C or `SIGTERM`, exit `130`/`143`) writes no document.
+- `format` and `lint` run the frozen Piscina closure with inherited output: the child renders everything and no document is written.
+- A child run with inherited output writes straight to the same stdout: `dev aspire` (the AppHost output precedes the document) and the
+  `setup` actions that inherit output (package-manager installs, `dotnet workload restore`, `dotnet dev-certs https --trust`, …).
+- An interactive prompt (for example `setup` without `--yes` or `--dry-run` on a terminal) draws on the terminal. Use `--yes`, `--dry-run`,
+  or a non-interactive stdin for machine-readable `setup` runs.
 
-Without `--json`, a failure prints one line that starts with `[arolariu::cli] ⛔`. When a child process failed, the end of its output
-follows.
+### Cancellation and cleanup
 
-### Interruption
+`NodeRuntime.runMain` interrupts the main fiber on `SIGINT` and `SIGTERM`; [`platform/signals.ts`](./platform/signals.ts) only records which
+signals arrived, so the exit is `130` or `143` and `Process` can tell a Ctrl+C from a programmatic interruption. Interruption reaches every
+child fiber, stops in-flight HTTP requests, delays, and prompts, and closes each `Process` scope:
 
-Ctrl+C stops the work in progress, runs the cleanup and exits. A child that shares your terminal, such as the AppHost or
-`docker compose up`, has 15 seconds to stop by itself; press Ctrl+C again to stop waiting. Background checks stop at once. An interrupted
-command does not report the work it cancelled as failed.
+- A captured child (the default `capture` output) never talks to the terminal. It runs in its own process group on POSIX and is killed at
+  once with its whole process tree (`SIGTERM`, then `SIGKILL` after 1 s; `taskkill /T /F` on Windows).
+- A terminal-attached child (`tee` or `inherit` output, such as the Aspire AppHost, `docker compose up`, `format`, or a `sudo` install)
+  stays in the terminal's foreground process group on POSIX, so it can prompt (`sudo`) and it receives the terminal's Ctrl+C and hang-up
+  itself; on Windows it shares the console. After a Ctrl+C it gets `INTERRUPT_GRACE_PERIOD` (15 s, or the `interruptGracePeriod` option) to
+  finish its own shutdown; a second Ctrl+C ends the wait. A child still running then is terminated: `SIGTERM` and `SIGKILL` 1 s later to the
+  direct child on POSIX (its descendants already got the terminal's Ctrl+C), `taskkill /T /F` on Windows. A `SIGTERM` sent to the CLI alone
+  is forwarded to the direct child, followed by `SIGKILL` once the grace period elapses; signal the whole process group to stop its
+  descendants too. A programmatic interruption (no signal) kills it at once.
 
-## Setup
+A cancelled command interrupts: it never turns the cancellation into failed rows, failed phases, or a partial document.
 
-`npm run setup` prepares a checkout. It installs missing toolchains with your consent, restores dependencies and writes local files. It
-never builds, type-checks, tests or starts anything. Install the root packages with `npm ci` first, because setup only checks them.
+Register cleanup in the command scope with `Effect.acquireRelease`, `Effect.addFinalizer`, or `Effect.ensuring`. Finalizers run in LIFO
+order on success, failure, and interruption; a finalizer failure joins the `Cause` beside the primary failure and never replaces it.
 
-| Phase                                   | Prepares                                                                                    | Needs                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `workspace.prerequisites`               | Checks Git, Node.js and npm                                                                 |                                                       |
-| `workspace.root-dependencies`           | Checks the root packages                                                                    | `workspace.prerequisites`                             |
-| `workspace.github-scripts-dependencies` | Packages of `.github/scripts`                                                               | `workspace.prerequisites`                             |
-| `workspace.generators`                  | Generated files, such as the website license manifest                                       | `workspace.root-dependencies`                         |
-| `dotnet`                                | .NET SDK, workloads, packages, tools, AppHost secrets and the HTTPS development certificate |                                                       |
-| `react`                                 | Website `.env` defaults and Playwright Chromium                                             | `workspace.root-dependencies`, `workspace.generators` |
-| `svelte`                                | Generated SvelteKit files of the CV and status sites                                        | `workspace.root-dependencies`                         |
-| `python`                                | Python, and the virtual environment and packages of exp                                     |                                                       |
-| `infrastructure`                        | Container engine and selfhost certificates; checks the local ports                          |                                                       |
+### Sensitive values
 
-Phases run in this order. When one fails, only the phases that need it are skipped. Every phase is required, so any failure makes setup exit
-with `1`. A phase can also finish as degraded, for example without Clerk keys. Setup then exits with `0` and lists what is limited.
+Read a secret as `Redacted<string>` at the point it enters the program and unwrap it with `Redacted.value` only at the call that needs the
+raw value. Pass it to a child process through `env` where the tool allows. There is no redaction registry and no output masking: nothing
+scans child output or diagnostics for secret literals (an accepted risk recorded in RFC 0002 section 19), so never place a raw secret in a
+log line, an echoed command, or an error message.
 
-### Consent
+### Adding a subcommand
 
-| Scope      | Asks first | Examples                                                                                                                       |
-| ---------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Repository | No         | Packages, generated files, website `.env`, the exp virtual environment, Playwright Chromium, the saved engine                  |
-| User       | No         | .NET tools, AppHost secrets, creating the development and selfhost certificates                                                |
-| System     | Yes        | Installing the .NET SDK, workloads, Python, a container engine or mkcert; trusting a certificate; Playwright's Linux libraries |
+1. Create `commands/<family>/cli.ts` exporting `make<Family>Command(...): CliSubcommand` (see
+   [`commands/rates/cli.ts`](./commands/rates/cli.ts)). Build it with `Command.make`, declare its flags and arguments with
+   `Flag`/`Argument`, and wrap the handler program in `withCommandOutput("<context>")` from [`commands/flags.ts`](./commands/flags.ts),
+   which provides the per-invocation `OutputSettings`, `Presenter`, `Process`, and `Inspection` from `--json`, `--verbose`, and the
+   environment.
+2. Write the business program as `Effect.fn("<family>.<name>")(function* (input) { … })` with an explicit requirement type, put its
+   `Schema.TaggedError` classes in `commands/<family>/errors.ts`, and render the completion through `Presenter`. A business-negative
+   completion renders its full output, then fails with `ReportedFailure{exitCode: 1, message}`. Input the parser accepted but the command
+   rejects fails through `reportUsageFailure(message)` ([`platform/exit.ts`](./platform/exit.ts)): one `⛔` line, or under `--json` the
+   `{status: "failed", kind: "usage", message, evidence: []}` document, then exit `2`.
+3. Test the family on `makeTestLayer` with `effectTest`, and test its `cli.ts` by running `runCli` on a harness layer (see
+   [`commands/generate/cli.test.ts`](./commands/generate/cli.test.ts)).
+4. Register the factory in the `rootCommand` list of [`cli.ts`](./cli.ts) and add the npm alias to the root `package.json`.
 
-- `--dry-run` plans every action, changes nothing and wins over `--yes`.
-- `--yes` approves the system actions. It does not choose an engine or fill in a secret.
-- Without a terminal, setup declines the system actions.
-- Setup takes the engine from `--engine`, then `AROLARIU_CONTAINER_ENGINE`, then the saved choice, and then asks. It saves the answer in
-  `.arolariu/tooling.local.json`.
+`CliSubcommand` restricts handler requirements to the base services plus the `--json`/`--verbose` settings, so a family that forgets to
+provide a service fails to compile. Commands compose plain effects, never sibling processes: `status` runs `runDoctor` directly.
 
-## Doctor
+### Direct entrypoints
 
-`npm run doctor` checks the toolchains that setup prepares. It only reads: it never changes the repository, `.nx` or `.arolariu`, and never
-installs, builds, tests, starts or stops anything. Package managers and container tools can still update their own caches.
+Only [`cli.ts`](./cli.ts), [`format.ts`](./format.ts), [`lint.ts`](./lint.ts), and the inspection workers
+([`inspection/aggregate-worker.ts`](./inspection/aggregate-worker.ts), [`inspection/workspace.worker.ts`](./inspection/workspace.worker.ts),
+and [`inspection/workspace-facts.worker.ts`](./inspection/workspace-facts.worker.ts)) start a process. Each worker's `import.meta.main`
+block only calls `runWorker(<worker definition>)` ([`platform/worker.ts`](./platform/worker.ts)), which decodes its argv with the worker's
+`decodeWorkerArgs`, writes the single JSON document, and maps the exit code.
 
-Six modules run at the same time, and the report always lists them in this order:
+The fixed workspace-facts adapter accepts the same single repository-root argument and emits the existing provider's validated
+`InspectionOutcome<WorkspaceFacts>`. CI planning invokes it through an argument-vector helper; reporting/gate jobs do not import the root
+runtime. The existing provider still owns Nx isolation, its timeout, temporary state, and cleanup. This is not another CLI family.
 
-| Module         | Checks                                                                                                                           |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace      | Git, Node.js, npm, installed packages, the Nx project graph, configuration files, host capacity, npm audit and outdated packages |
-| .NET           | SDK, workloads, NuGet packages, solution, tools, HTTPS certificate trust, AppHost settings and secrets, the NuGet feed           |
-| React          | Website packages, `.env`, dictionaries, category catalogs, licenses, Playwright, framework configuration                         |
-| Svelte         | Packages, scripts, generated files and adapter of the CV and status sites                                                        |
-| Python         | Interpreter, virtual environment, exp packages and their conflicts, exp configuration files, PyPI                                |
-| Infrastructure | Selected engine, its command line, backend and Compose provider, local ports, certificates, Compose files, known containers      |
+## Platform layer
 
-Each check passes, warns, fails or is skipped. A warning or failure shows its evidence, its likely cause and a suggested fix, which doctor
-never runs for you.
+[`platform/`](./platform) holds the Effect services every command runs on
+([RFC 0002 section 5](../docs/rfc/0002-lean-monorepo-tooling-architecture.md#5-platform-services-and-layers)). Every service key is
+`"arolariu/scripts/<ServiceName>"`.
 
-- `--quick` skips the checks that use the network and the host capacity check.
-- `--verbose` also shows the evidence of the checks that pass.
-- Without a network, the online checks are skipped, not failed.
-- Only a failed check makes doctor exit with `1`.
-- If the root packages are broken, run `npm ci`. Setup does not install them.
+- [`Environment`](./platform/Environment.ts) — immutable snapshot of variables, cwd, executable path, platform, architecture, CI, and TTY
+  flags, taken once when the layer is built.
+- [`exit.ts`](./platform/exit.ts) — `ReportedFailure`, `reportUsageFailure`, and `exitCodeFor`, the single exit-code mapping (`0`, `1`, `2`,
+  `130`, `143`).
+- [`signals.ts`](./platform/signals.ts) — records which of `SIGINT`/`SIGTERM` arrived (and how many), so interruption maps to `130` or
+  `143`; `cli.ts` provides the recorder as the `TerminationSignals` reference that `Process` reads for the Ctrl+C grace period.
+- [`Output.ts`](./platform/Output.ts) — `Sink` (the only direct stream writer), `OutputSettings`, the Effect logger (`[arolariu::<context>]`
+  lines, human/JSON/silent), and `Presenter` (`success`, `fatal`, `line`, `write`, `section`, `banner`, `table`, `progress`, `json`; a
+  second `json` write fails with `JsonDocumentAlreadyWritten`).
+- [`Process`](./platform/Process.ts) — child processes over `ChildProcessSpawner` with capture/tee/inherit output, stdin, timeout, command
+  echo, bounded evidence (`failureOutput: "full"` keeps a failure's whole captured output for callers that parse it, such as
+  `npm ls --json`), the Ctrl+C grace period of terminal-attached children (`interruptGracePeriod`, see
+  [Cancellation and cleanup](#cancellation-and-cleanup)), and typed
+  `ProcessExited`/`ProcessSignalled`/`ProcessSpawnFailed`/`ProcessTimedOut` failures; [`windows.ts`](./platform/windows.ts) resolves and
+  escapes `.cmd` shims.
+- [`Files.ts`](./platform/Files.ts) — `Glob`, read-only `ReadOnlyFiles`, `GetOnlyHttp`, `TemporaryDirectories` (a scope-owned temporary
+  directory, removed when the scope closes), `writeTextAtomic`, and `readBytesBounded`.
+- [`Http.ts`](./platform/Http.ts) — `readBoundedBytes`/`readBoundedText` stream a response body and fail with `ResponseTooLarge` past
+  `MAX_RESPONSE_BYTES` (10 MiB) without buffering the rest.
+- [`Inspection`](./inspection/Inspection.ts) — shares one memoized repository inspection session per request
+  (`repositoryInspectionRequestKey`) for the invocation (see [Repository inspection](#repository-inspection)).
+- [`Prompts`](./platform/Prompts.ts) — `confirm`, `select`, `text`, and `secret` (returned as `Redacted<string>`) over effect/cli `Prompt`.
+  Without an interactive stdin it never reads input: `confirm`/`select` return their default when one is given, and every other prompt fails
+  with `PromptUnavailable` carrying the `Cannot request <kind> without an interactive terminal…` message.
+- [`layers.ts`](./platform/layers.ts) — `NodeBaseLayer` (every invocation-independent service, provided once by `cli.ts`), `commandLayer`
+  (the per-invocation output services, `Process`, and `Inspection`, each built fresh from `ProcessLayerFactory` and
+  `InspectionLayerFactory`), and `makeNodeLayer`, which composes both.
+- [`worker.ts`](./platform/worker.ts) — `runWorker` runs a child-process worker (`decode` → `program` → `encode`) with `NodeRuntime.runMain`
+  over the JSON-mode node layer, writes its single document through `Presenter.json`, and exits through `exitCodeFor` (a decode throw is a
+  usage failure, exit `2`, with nothing on stdout); `runWorkerProgram` is its testable core.
+- [`testing.ts`](./platform/testing.ts) and [`testing.fs.ts`](./platform/testing.fs.ts) — the test harness (below).
+- [`devcontainer-testing.ts`](./platform/devcontainer-testing.ts) — support for the devcontainer contract tests: it reads the definitions
+  and runs each preparation hook in a temporary checkout with controlled installers.
 
-Every check has a weight. A pass earns all of it, a warning earns half and a failure earns nothing. Skipped checks do not count. The grade
-is A+ from 95 points, A from 90, B from 80, C from 70, D from 60 and F below that.
+### Test harness
 
-## Status
+`makeTestLayer` provides every platform service in memory: in-memory files and temporary directories, scripted processes, HTTP, and prompts,
+a recording sink, a fixed environment, and `TestClock`, with `output()`, `processCalls()`, `httpCalls()`, and `files()` accessors.
+`effectTest(name, body, layer)` registers a Vitest case whose body is an effect run in a fresh scope (`runScoped` rejects with the original
+typed failure). `fileSystem: "node"` serves files, glob, and temporary directories from the real filesystem instead (for fixtures in a real
+temporary directory, such as symbolic links), `clock: "live"` keeps real time, and `scriptedOutcomes(respond)` answers every process request
+from a `ProbeOutcome`-returning responder that sees `{cwd, env, timeoutMs, output}`. Scripted prompts follow the same TTY rule as `Prompts`;
+with `environment: {stdinIsTTY: true}` they consume `prompts` answers in order. With `inspection: {<key>: outcome}`, `Inspection` returns a
+scripted session that dies with `unscripted inspection: <key>` for any other key; otherwise `InspectionLive` runs over the harness services.
 
-`npm run status` shows the projects, their dependencies, the Git state, npm audit and outdated packages, disk use, and doctor's score from a
-quick run. It exits with `0` when it finishes, whatever it finds. A section that it cannot read is `null` in the JSON document. Health is
-the exception: when doctor itself breaks, status fails instead of reporting an empty result.
-
-## Generated files
-
-### Generate
-
-| Task        | Writes                                                                                                                                                         |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`       | The root `.env` and `sites/arolariu.ro/.env`, replacing both. With `INFRA=azure` it reads the values from exp; otherwise it asks for the ones that are missing |
-| `i18n`      | Missing keys in the Romanian and French dictionaries, as empty strings to translate                                                                            |
-| `gql`       | Only a placeholder file in `scripts/__generated__/gql/`, which nothing reads; setup just checks that it exists                                                 |
-| `artifacts` | `sites/arolariu.ro/licenses.json`, from the installed packages                                                                                                 |
-
-The tasks run one after another in this order and stop at the first failure. `i18n` also stops the run with exit code `1` when it added
-keys, so that you notice them. Translate them and run the command again.
-
-`generate --website-licenses-only` writes only the license manifest. The website devcontainer uses it.
-
-### Exchange rates
-
-`npm run rates:update` adds yearly averages from Frankfurter to `sites/arolariu.ro/public/data/exchange-rates.csv`, from 2018 to the current
-year. Limit it with `--year`, or with `--from` and `--to`. When a year fails, the others are still written and the command exits with `1`.
-
-### Documentation
-
-`npm run docs:assemble` extracts the TypeScript, Python and .NET reference into `sites/docs.arolariu.ro/_generated/` and copies `docs/` into
-the site. A failed or interrupted run removes its partial output. `docs prepare-site` copies only the written documentation; the docs site
-runs it for its prose-only preview.
-
-## Local environments and images
-
-The [runbook](../infra/Local/readme.md) covers Aspire and selfhost, and the [images guide](../infra/containers/README.md) covers
-`containers`. All of these commands choose the engine like setup does, but they stop instead of asking. They also check that the engine and
-its Compose provider work before they start anything.
-
-You see the output of the engine and the AppHost as it happens. When one of them fails, the command prints `<tool> exited with code <n>` and
-exits with `1`.
-
-## End-to-end tests
-
-`npm run test:e2e` runs the Newman collections of the website, the API and the CV site, one after another. `test:e2e:frontend`,
-`test:e2e:backend` and `test:e2e:cv` run one.
-
-| Variable               | Meaning                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `E2E_TEST_ENVIRONMENT` | `production` (the default) or `local`. The API collection also accepts `aspire` |
-| `E2E_TEST_AUTH_TOKEN`  | Required for the API, optional for the website, not used for the CV site        |
-
-The output of a target appears when that target finishes. The script first removes tokens from it, and does the same with the report files,
-even when the run fails or is interrupted.
-
-## Format and lint
-
-`npm run format` rewrites files and `npm run lint` only checks. Add a target to limit either one: `npm run lint:website`.
-
-| Target                | Format                       | Lint                                |
-| --------------------- | ---------------------------- | ----------------------------------- |
-| `packages`, `website` | Prettier                     | ESLint                              |
-| `cv`, `status`        | Prettier                     | `svelte-check`, then ESLint         |
-| `api`                 | `dotnet format`              | `dotnet format` check, then a build |
-| `exp`                 | Ruff format and import order | Ruff                                |
-
-- When a target has two steps, the second runs only if the first passes.
-- A target is skipped, not failed, when `dotnet` or Ruff is not installed.
-- `packages` is the component library; its aliases are `format:components` and `lint:components`.
-- Neither command checks `scripts/`. Use `npx eslint scripts`.
-
-Pull requests run ESLint without this wrapper, once per project so that each run releases its memory. To repeat that check without a cache:
-
-```powershell
-$env:NODE_OPTIONS = "--max-old-space-size=8192"
-npx --no-install eslint sites/arolariu.ro --no-cache --max-warnings 0
-npx --no-install eslint packages/components --no-cache --max-warnings 0
-npx --no-install eslint sites/cv.arolariu.ro --no-cache --max-warnings 0
-npx --no-install eslint sites/status.arolariu.ro --no-cache --max-warnings 0
-npx --no-install eslint . --no-cache --max-warnings 0 --ignore-pattern "sites/arolariu.ro/**" --ignore-pattern "packages/components/**" --ignore-pattern "sites/cv.arolariu.ro/**" --ignore-pattern "sites/status.arolariu.ro/**"
-```
-
-Generate the SvelteKit files and build the component library first. The pull request check fails on errors only, so a green result can still
-contain warnings. ESLint covers what `eslint.config.ts` selects: tests, stories, configuration files and `.svelte` markup are not included.
-
-## Working on the scripts
-
-### Layout
-
-| Path                               | Contains                                                                                                                                            |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli.ts`                           | The entrypoint: the root command, failure output and the exit code                                                                                  |
-| `commands/<family>/`               | One command family. `cli.ts` declares its flags and prints its result, `errors.ts` holds its typed failures                                         |
-| `container-runtime/`               | Engine choice, engine checks, Aspire, Compose, images and selfhost                                                                                  |
-| `inspection/`                      | Read-only facts about the repository and the machine, shared by setup, doctor and status                                                            |
-| `platform/`                        | The services that every command uses, and the test harness                                                                                          |
-| `common/`                          | Repository paths, version requirements and the saved engine, plus private modules of format and lint                                                |
-| `azure/`                           | The mapping from exp keys to website variables that `generate env` uses                                                                             |
-| `format.ts`, `lint.ts`, `workers/` | Format and lint, which keep their own [older implementation](../docs/rfc/0002-lean-monorepo-tooling-architecture.md#frozen-format-and-lint-closure) |
-
-### Services
-
-Commands are [Effect](https://effect.website/) programs. They ask for services instead of using Node.js directly:
-
-| Service                                         | Use it for                                                                                                        |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `Environment`                                   | Variables, the working directory, the platform, and CI and terminal flags, read once at start                     |
-| `Presenter`                                     | Everything the user sees: lines, tables, progress and the JSON document                                           |
-| `Process`                                       | Child processes. Choose captured, live or attached output; a failure is typed and carries the end of the output   |
-| `ReadOnlyFiles`, `Glob`, `TemporaryDirectories` | Reading files, and temporary folders that disappear with their scope. `writeTextAtomic` writes a file in one step |
-| `GetOnlyHttp`                                   | Read-only requests. `readBoundedText` stops at a size limit                                                       |
-| `Prompts`                                       | Questions. Without a terminal, a question with a default answers itself and any other fails                       |
-| `Inspection`                                    | Repository facts. Each fact is collected once per command, even when several modules ask for it                   |
-
-### Add a command
-
-1. Create `commands/<family>/cli.ts` that exports `make<Family>Command`. [`commands/rates/cli.ts`](./commands/rates/cli.ts) is a small
-   example. Declare the flags with `Flag` and `Argument`, and wrap the program in `withCommandOutput("<context>")`, which provides the
-   output, process and inspection services.
-2. Write the program with `Effect.fn("<family>.<name>")`. Put its failures in `errors.ts` as `Schema.TaggedError` classes with a clear
-   `message`.
-3. Print the result through `Presenter`. For a negative result, print everything first and then fail with `ReportedFailure`. For input that
-   parsed but makes no sense, use `reportUsageFailure`.
-4. Register the command in `cli.ts` and add an npm alias in the root `package.json`.
-
-Call another command's program directly, as `status` does with doctor. Do not start it as a process.
-
-### Rules to keep
-
-- **Output.** Print only through `Presenter` and the Effect logger.
-- **Cleanup.** Register it in the scope with `Effect.acquireRelease` or `Effect.ensuring`, so it also runs after a failure or Ctrl+C.
-- **Secrets.** Read a secret as `Redacted<string>` and unwrap it only where it is used. Pass it to a child through `env`. Never put it in a
-  log line, an echoed command or an error message.
-- **Setup changes.** Every change that setup makes goes through `SetupActions` in
-  [`commands/setup/actions.ts`](./commands/setup/actions.ts), which applies the consent rules.
-- **Read-only commands.** Doctor, status and `inspection/` cannot use a service that writes. New diagnostic commands go on the list in
-  [`inspection/probes.ts`](./inspection/probes.ts). Read the Nx graph through `Inspection`: Nx rewrites its database whenever it builds the
-  graph, so that work runs in a separate process with a temporary folder.
-- **Doctor checks.** A check has a stable id and a weight in [`commands/doctor/reporter.ts`](./commands/doctor/reporter.ts). A warning or
-  failure needs evidence, a fix, and either one root cause or a ranked list of possible causes.
-
-[`architecture.test.ts`](./architecture.test.ts) enforces these
-[boundaries](../docs/rfc/0002-lean-monorepo-tooling-architecture.md#architecture-rules). When it fails, move the code behind a service
-instead of adding an exception.
-
-### Test your change
-
-`makeTestLayer` from [`platform/testing.ts`](./platform/testing.ts) provides every service in memory. Create one harness per test and do not
-mock repository modules:
+Build one harness per test. Unscripted processes, HTTP requests, prompts, spawns, and unimplemented filesystem members die instead of
+reaching a real boundary, and repository modules are never mocked:
 
 ```ts
 const harness = makeTestLayer({
@@ -321,17 +228,473 @@ effectTest(
 );
 ```
 
-- A process, request, prompt or fact that you did not script stops the test, so a test cannot reach the real machine by accident.
-- `fileSystem: "node"` uses real files and `clock: "live"` uses real time. Otherwise time only moves when the test moves it.
-- To test a `cli.ts`, run `runCli` on the harness, as [`commands/generate/cli.test.ts`](./commands/generate/cli.test.ts) does.
+### Shared repository helpers
 
-Run the tests of the family you changed together with the architecture rules, and then everything:
+The shared repository helpers are Effects over the platform services. `resolveRepositoryPaths(import.meta.url)`
+(`common/repository-paths.ts`) walks up from the module through `ReadOnlyFiles` and fails with the typed `RepositoryRootNotFound` (rendered
+by `cli.ts`, exit `1`) when no ancestor `package.json` names `@arolariu/monorepo`. `loadRepositoryRequirements(paths)`
+(`common/requirements.ts`) reads every manifest source concurrently through `ReadOnlyFiles` and never fails: read and validation problems
+become an `invalid` result. `readToolingConfig(path)` (`common/tooling-config.ts`) needs only `ReadOnlyFiles` and maps a missing file to
+`{status: "missing"}`; `writeToolingConfig(path, config)` writes through `writeTextAtomic` and so requires `FileSystem` and `Path`:
 
-```bash
-npx vitest run --config scripts/vitest.config.ts --coverage.enabled=false scripts/commands/doctor scripts/architecture.test.ts
-npx vitest run --config scripts/vitest.config.ts --coverage.enabled=false
-npx tsc --project scripts/tsconfig.json --noEmit
-npx eslint scripts
+```ts
+const paths = yield * resolveRepositoryPaths(import.meta.url);
+const requirements = yield * loadRepositoryRequirements(paths);
 ```
 
-`npm run test` does not include this suite. CI runs it without coverage and does not type-check `scripts/`, so run both locally.
+## Format, lint, and the frozen closure
+
+[`format.ts`](./format.ts), [`lint.ts`](./lint.ts), and their Piscina workers keep their pre-Effect implementation and behavior
+([RFC 0002 section 3.2](../docs/rfc/0002-lean-monorepo-tooling-architecture.md#32-frozen-format-and-lint-closure)). `format` and `lint`
+([`commands/quality/cli.ts`](./commands/quality/cli.ts)) spawn `node scripts/format.ts|lint.ts <target> [patterns...]` with inherited
+output, so the child renders everything; a non-zero exit becomes `ReportedFailure{exitCode: 1}`.
+
+The closure is the value-import closure of `format.ts`, `lint.ts`, and `workers/*.ts`, pinned exactly by
+[`architecture.test.ts`](./architecture.test.ts): `format.ts`, `lint.ts`, [`workers/format.worker.ts`](./workers/format.worker.ts),
+[`workers/lint.worker.ts`](./workers/lint.worker.ts), [`workers/shell.ts`](./workers/shell.ts), [`common/index.ts`](./common/index.ts),
+[`common/logger.ts`](./common/logger.ts), [`common/runner.ts`](./common/runner.ts), [`common/runner.execa.ts`](./common/runner.execa.ts),
+[`common/runtime.node.ts`](./common/runtime.node.ts), and `../eslint.config.ts` (which `workers/lint.worker.ts` loads through a dynamic
+import). It reaches [`types/format.ts`](./types/format.ts), [`types/lint.ts`](./types/lint.ts), and
+[`platform/Environment.ts`](./platform/Environment.ts) only through `import type`, so those three are pinned as type-only dependencies.
+
+- `common/{index,logger,runner,runner.execa,runtime.node}.ts` are private to the closure; no other production module loads one at runtime.
+  `container-runtime/adapters.ts` and `inspection/probes.ts` take only the structural `ProcessRequest` type from `common/runner.ts`.
+- `common/runtime.node.ts` is only the closure's frozen adapter: `snapshotNodeEnvironment`, `createNodeProcessRunner`, `nodeProcessRunner`
+  (which the Piscina-hosted `workers/shell.ts` takes, because it has no command scope, while keeping its `{code, output}` worker-facing
+  API), and `nodeLoggerRuntimeHost` (real TTY, `NO_COLOR`, and progress for the orchestrators' loggers).
+- `common/runner.execa.ts` is the only production module that imports `execa`.
+
+Migrating the closure, and removing `execa` and `logger.ts` with it, is future work.
+
+### Full ESLint verification
+
+`npm run lint` is a mixed-tool, cached development runner: website/packages use ESLint, CV/status run Svelte checks before ESLint, and the
+API and exp targets use .NET and Ruff. A target whose tool (`dotnet` or Ruff) is not installed is skipped and does not fail the run. The
+runner does not dispatch the root tooling rules; use `npx eslint scripts` for those. A Svelte check failure prevents that target's ESLint
+step from running, and its synthetic failure count is not an ESLint diagnostic.
+
+For a full uncached ESLint check, use the existing hygiene provider's scope: website, components, CV, status, then the repository remainder
+without those four prefixes. Separate processes release typed-project state between projects. After the normal workspace setup
+(`npm run setup`, which syncs SvelteKit, plus `npm run build:components`), the equivalent PowerShell commands are:
+
+```powershell
+$env:NODE_OPTIONS = "--max-old-space-size=8192"
+npx --no-install eslint sites\arolariu.ro --no-cache --max-warnings 0
+npx --no-install eslint packages\components --no-cache --max-warnings 0
+npx --no-install eslint sites\cv.arolariu.ro --no-cache --max-warnings 0
+npx --no-install eslint sites\status.arolariu.ro --no-cache --max-warnings 0
+npx --no-install eslint . --no-cache --max-warnings 0 --ignore-pattern "sites/arolariu.ro/**" --ignore-pattern "packages/components/**" --ignore-pattern "sites/cv.arolariu.ro/**" --ignore-pattern "sites/status.arolariu.ro/**"
+```
+
+This means all **configured** ESLint coverage, not every tracked file. `eslint.config.ts` owns generated/build exclusions and existing
+project exclusions for tests, stories, configuration, declarations, and nested scripts/tests. The Svelte configurations select TypeScript,
+not `.svelte` markup; the root tooling rules have their own scope. Do not interpret unconfigured or ignored files as analyzed files.
+
+The existing hygiene workflow preserves diagnostics and `errorCount`, `warningCount`, and `filesChecked` in `outcome-lint.json`. Its normal
+gate blocks errors only: zero-diagnostic acceptance additionally requires `warningCount === 0`, nonzero file coverage, and verification that
+the run selected the full scope rather than only changed files. Parser/configuration failures and runner failures must remain explicit; they
+are not clean lint results.
+
+## Architecture rules
+
+[`architecture.test.ts`](./architecture.test.ts) sanctions `scripts/platform/**` as the only owner of ambient `process.*`, timer,
+filesystem, network, and `node:*` access outside the frozen closure, whose modules are each exempt from exactly the ambient rules they
+already break (a stale exemption fails as loudly as a new violation). It also enforces:
+
+- the format/lint closure, its type-only frontier, and its private modules exactly as listed above, with no `child_process` import anywhere;
+- `@effect/platform-node` is imported only inside `scripts/platform/` and by [`cli.ts`](./cli.ts);
+- Effect runtimes (`Effect.run*`, `ManagedRuntime.make`, `NodeRuntime.runMain`) start only in `cli.ts`, `platform/worker.ts`,
+  `platform/testing.ts`, and `Output.ts`'s synchronous logger sink;
+- the only modules with an `import.meta.main` block are `cli.ts`, `format.ts`, `lint.ts`, and the three inspection workers. Inside that
+  block, `cli.ts` may read `process.argv` and no other ambient state (the exemption does not apply elsewhere in the file), and each
+  inspection worker's block consists of exactly one `runWorker(...)` call;
+- the read-only families (`scripts/inspection/**` and `scripts/commands/{doctor,status}/**`) never import a mutating capability (see
+  [Read-only command policy](#read-only-command-policy));
+- `effect/cli` is imported only under `scripts/commands/`, by `cli.ts`, by `platform/exit.ts`, and by `platform/Prompts.ts`;
+- no temporary migration marker remains under `scripts/`.
+
+The process fixtures under `scripts/platform/__fixtures__/` (and only those) are exempt from these production scans, so `cancellable-cli.ts`
+may start itself with `NodeRuntime.runMain`.
+
+## Output-policy exemptions
+
+The platform `Sink` in [`platform/Output.ts`](./platform/Output.ts) is the only writer of the process streams for every command; the logger,
+the `Presenter`, and effect/cli's help and error text (routed by `cli.ts` through a `Console` over the sink) all render into it. The
+pre-Effect logger sink in [`common/logger.ts`](./common/logger.ts) holds the same exemption for the frozen closure only.
+
+[`common/output-policy.test.ts`](./common/output-policy.test.ts)'s AST guards enforce these boundaries, including property, direct-function,
+and destructured aliases, and [`architecture.test.ts`](./architecture.test.ts) enforces the wider runtime boundary above. The root ESLint
+configuration provides immediate feedback for direct output syntax. No exemption includes a script entry point.
+
+## Generate, rates, and docs
+
+The `generate`, `rates`, and `docs` families run as Effect programs on the [platform layer](#platform-layer). Each
+`commands/<family>/cli.ts` decodes its flags, runs the family program inside `withCommandOutput("<context>")`, and renders the completion
+through `Presenter`. With `--json`, the family's typed result is the single stdout document; a business-negative run (a stopped `generate`,
+or `rates update` with failed years) still writes that document before exiting `1`, while a typed failure is rendered by `cli.ts` as
+`{status: "failed", …}`. Typed failures are `Schema.TaggedError` classes in each family's `errors.ts`; process failures stay `ProcessError`.
+The [shared repository helpers](#shared-repository-helpers) (for example `resolveRepositoryPaths`, which docs uses) are Effects over
+`ReadOnlyFiles`.
+
+### Module map
+
+| Module                                                                                             | Responsibility                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`commands/generate/cli.ts`](./commands/generate/cli.ts)                                           | `generate [env] [i18n] [gql] [artifacts]` and `generate --website-licenses-only` (a usage failure, exit `2`, when combined with task names); renders the stop line or the success lines                                                                                                       |
+| [`commands/generate/index.ts`](./commands/generate/index.ts)                                       | `runGenerate` orchestrator: runs the selected leaves silently, one at a time, in the fixed order `env`, `i18n`, `gql`, `artifacts`                                                                                                                                                            |
+| [`commands/generate/env.ts`](./commands/generate/env.ts)                                           | Local/offline website `.env` utility; cloud website CI excludes this generator and injects public inputs directly. With `INFRA=azure`, fetches exp configuration; otherwise prompts for missing required keys. Replaces the root `.env` and `sites/arolariu.ro/.env`. Secrets stay `Redacted` |
+| [`commands/generate/i18n.ts`](./commands/generate/i18n.ts)                                         | Synchronizes `ro`/`fr` locale files with the English source, adding missing keys as empty strings                                                                                                                                                                                             |
+| [`commands/generate/gql.ts`](./commands/generate/gql.ts)                                           | Writes only a placeholder file under `scripts/__generated__/gql`. Nothing reads it; setup only checks that it exists                                                                                                                                                                          |
+| [`commands/generate/artifacts.ts`](./commands/generate/artifacts.ts)                               | Writes Website license attribution from the installed packages                                                                                                                                                                                                                                |
+| [`commands/generate/prepare-website-licenses.ts`](./commands/generate/prepare-website-licenses.ts) | `prepareWebsiteLicenses`: only the website license attribution, for `generate --website-licenses-only` (run by the website devcontainer); the JSON document is `{paths}`                                                                                                                      |
+| [`commands/rates/cli.ts`](./commands/rates/cli.ts)                                                 | `rates update [--year <y>] [--from <y>] [--to <y>]`; invalid years are usage failures (exit `2`)                                                                                                                                                                                              |
+| [`commands/rates/update.ts`](./commands/rates/update.ts)                                           | `updateExchangeRates`: yearly Frankfurter averages merged into `sites/arolariu.ro/public/data/exchange-rates.csv`                                                                                                                                                                             |
+| [`commands/docs/cli.ts`](./commands/docs/cli.ts)                                                   | `docs assemble` (renders the extractor and tier summary) and `docs prepare-site`                                                                                                                                                                                                              |
+| [`commands/docs/assemble.ts`](./commands/docs/assemble.ts)                                         | `assembleDocumentation`: concurrent TypeDoc, pydoc-markdown, and DefaultDocumentation runs, tier validation, landing pages, prose mirroring                                                                                                                                                   |
+| [`commands/docs/normalize.ts`](./commands/docs/normalize.ts)                                       | Fills missing Docusaurus frontmatter (`title`, `sidebar_position`) without overwriting existing keys                                                                                                                                                                                          |
+| [`commands/docs/prepare-site.ts`](./commands/docs/prepare-site.ts)                                 | `prepareSiteDocs`: prose-only preparation, without reference extractors or application builds, for the docs site's `prepare:site` script; the JSON document is `{scope: "prose-only"}`                                                                                                        |
+| [`commands/docs/prose.ts`](./commands/docs/prose.ts)                                               | `syncProse`: mirrors authored `docs/` prose into `sites/docs.arolariu.ro/docs/monorepo/`, excluding ignored agent working artifacts; shared by `assemble` and `prepare-site`                                                                                                                  |
+
+### Behavior
+
+- **`npm run generate -- <tasks…>`** (aliases `generate:env`, `generate:i18n`, `generate:gql`, `generate:artifacts`) logs
+  `Running <label>...` and each leaf summary. The usual call is `npm run generate -- artifacts i18n`. The first typed failure, or an i18n
+  run that changed locale files, stops the run with `Generation stopped at the <task> task.` (exit `1`); otherwise it prints
+  `All requested generation tasks completed.` and the executed count. Without a task it warns
+  `No generation tasks selected. Nothing to do.`, prints the tip
+  `Tip: Pass one or more tasks (e.g. npm run generate -- env i18n gql artifacts).`, and exits `0`. The JSON document is
+  `{selected, completed, failed?}`. A terminal quit at an env prompt exits `130`.
+- **`npm run rates:update`** (`-- --year 2025`, or `-- --from 2020 --to 2025`) fetches each year from Frankfurter (2018 to the current year
+  by default) with a polite delay between requests and prints `Updated <n> of <m> year(s).`. When any year fails it warns with every failed
+  year and message and exits `1`. The JSON document is `{years, updatedYears, failedYears: [{year, message}]}`.
+- **`npm run docs:assemble`** cleans `sites/docs.arolariu.ro/_generated/`, runs the three extractor families concurrently, and prints
+  `Assembled documentation from <n> extractor(s) across <m> tier(s).`. When the pipeline fails or is interrupted it removes the partial
+  `_generated` tree again. The JSON document is `{generatedTiers, extractorCount}`.
+
+### Generate, rates, and docs test commands
+
+```powershell
+npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\commands\generate scripts\commands\rates scripts\commands\docs scripts\architecture.test.ts
+npx eslint scripts\commands\generate scripts\commands\rates scripts\commands\docs
+```
+
+## Containers
+
+`dev aspire`, `dev selfhost`, and `containers build|run|compose` run as Effect programs (`runAspire`, `runSelfhost`, `runImage`,
+`runCompose`) from [`container-runtime`](./container-runtime) on the [platform layer](#platform-layer). Each program resolves the container
+engine (`--engine`, then `AROLARIU_CONTAINER_ENGINE`, then the persisted `.arolariu/tooling.local.json` selection) and runs the shared
+preflight probes under the `<command>::preflight` log context (`prepareContainerEngine`), then drives the engine CLI, Compose provider, or
+AppHost through the `Process` service, so every test scripts the processes instead of spawning Docker, Podman, or AppHost. The frontend
+image build and `dev selfhost start` run `generateArtifacts` silently first. Domain failures are `ContainerRuntimeError`; process failures
+stay `ProcessError`. Cancellation is fiber interruption: `runMain` interrupts the command, the `Process` scope finalizer stops the child
+(after the Ctrl+C grace period for the attached AppHost, Compose, image, and selfhost children, see
+[Cancellation and cleanup](#cancellation-and-cleanup)), and the CLI exits `130` (`143` after `SIGTERM`).
+[`platform/cancellation.integration.test.ts`](./platform/cancellation.integration.test.ts) proves this end to end with
+[`platform/__fixtures__/cancellable-cli.ts`](./platform/__fixtures__/cancellable-cli.ts), whose inherited child spawns a grandchild. On
+POSIX a SIGINT to the fixture's process group (a terminal Ctrl+C) lets the child and grandchild exit on their own long before the grace
+period ends (exit `130`), and a SIGTERM to the CLI alone is forwarded to the child (exit `143`). On Windows, where Node cannot deliver a
+catchable signal to another process, a self-interrupt of the main fiber takes the immediate `taskkill /T /F` path (exit `130`). In each case
+the processes it stops are gone within three seconds.
+
+| Module                                                                                                       | Responsibility                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`commands/dev/cli.ts`](./commands/dev/cli.ts)                                                               | `dev aspire [--engine]` and `dev selfhost [start\|stop\|logs] [--engine]`; provides `LocalBlobStorageLive` to selfhost only                                                                          |
+| [`commands/containers/cli.ts`](./commands/containers/cli.ts)                                                 | `containers build\|run --target` and `containers compose --file -- <args…>`; Compose without passthrough arguments is a usage failure (exit `2`)                                                     |
+| [`commands/containers/output.ts`](./commands/containers/output.ts)                                           | `renderContainerCompletion` (the JSON document or the success line) and `reportChildExit` (a non-zero engine or AppHost exit)                                                                        |
+| [`container-runtime/selection.ts`](./container-runtime/selection.ts)                                         | Pure `resolveContainerEngine` (also used by Setup and Doctor) and its Effect counterpart for the commands                                                                                            |
+| [`container-runtime/adapters.ts`](./container-runtime/adapters.ts)                                           | `getContainerAdapter`: the per-engine CLI, Compose, `exec`, `logs`, `build`, and `run` commands and the Aspire runtime selector, plus `runEchoedRuntimeCommand` (the `$ <command>` echo and tee run) |
+| [`container-runtime/preflight.ts`](./container-runtime/preflight.ts)                                         | Engine CLI and Compose provider probes plus Docker Desktop backend rejection; a failing probe is a `ContainerRuntimeError` describing the failing check and its probe output                         |
+| [`container-runtime/aspire.ts`](./container-runtime/aspire.ts)                                               | AppHost startup with inherited output                                                                                                                                                                |
+| [`container-runtime/compose.ts`](./container-runtime/compose.ts), [`image.ts`](./container-runtime/image.ts) | Compose passthrough and image build/run with tee output; frontend builds prepare Website license attribution                                                                                         |
+| [`container-runtime/selfhost.ts`](./container-runtime/selfhost.ts)                                           | Selfhost start/stop/logs over the `infra/Local` stacks, artifacts, certificates, the Traefik config, and the storage bootstrap                                                                       |
+| [`container-runtime/selfhost.bootstrap.ts`](./container-runtime/selfhost.bootstrap.ts)                       | Cosmos provisioning through `HttpClient` (bounded bodies) and Azurite through the `LocalBlobStorage` service, the only Blob SDK owner                                                                |
+| [`container-runtime/traefik.ts`](./container-runtime/traefik.ts)                                             | Builds, writes, and removes the generated Traefik file-provider routes (`infra/Local/Management/traefik/dynamic/selfhost-services.yml`)                                                              |
+| [`container-runtime/types.ts`](./container-runtime/types.ts)                                                 | Shared engine, selection, input, and result types and `ContainerRuntimeError`                                                                                                                        |
+| [`container-runtime/selfhost.testing.ts`](./container-runtime/selfhost.testing.ts)                           | Test support for the selfhost program and `dev selfhost` CLI tests: one harness that records every side effect on one timeline                                                                       |
+
+- **JSON.** With `--json`, every completed invocation writes one stdout document, failures included: the typed result (`{engine}`,
+  `{engine, file, passthrough}`, `{engine, action, target}`, or `{action, engine, stacks}`) on success; on a non-zero engine or AppHost
+  exit, `reportChildExit` writes `{status: "failed", kind: "operational", message, evidence}` and exits `1`; any other typed failure is
+  rendered by `cli.ts` in the same shape. `dev aspire` runs the AppHost with inherited output, so its output shares stdout and precedes the
+  document; an interrupted run writes none.
+- **Child output.** AppHost runs with inherited output; Compose, image, and selfhost commands use tee output (each command echoed as
+  `$ <command>`), so the user sees the child's diagnostics live. A non-zero exit therefore renders one `<tool> exited with code <n>` line
+  (`reportChildExit`, then `ReportedFailure{exitCode: 1}`) instead of repeating the output as evidence.
+- **SQL password.** Selfhost start reads `MSSQL_SA_PASSWORD` from the invocation environment as a `Redacted` value (missing or blank is a
+  `ContainerRuntimeError` that tells you to set it in the shell only) and unwraps it only into the `SQLCMDPASSWORD` environment variable of
+  the `docker`/`podman exec -e SQLCMDPASSWORD mssql …` client: the engine copies the named variable into the container, where `sqlcmd` reads
+  it, so the password never appears in an argument vector or the host process list. The run never echoes under `--verbose`, and a `sqlcmd`
+  failure is rebuilt as a step-only message that carries no process evidence.
+- **Storage readiness.** Selfhost start waits 10 s after the storage stack starts, then bootstraps SQL Server, Cosmos, Azurite, and the .NET
+  storage provisioner. A slow engine (a Podman machine or Rancher Desktop VM that is still warming up) can leave a service unready after
+  that wait, so a non-zero `sqlcmd` exit and a refused Cosmos connection are retried every 5 s, up to 12 times, each retry announced with a
+  warning (and the `sqlcmd` command echoed again). Any other failure, an HTTP error from the emulator included, fails the start at once.
+- **Persistent state.** Started stacks and the generated Traefik file are requested state: a failed or interrupted start leaves what it
+  started running, and only `dev selfhost stop` removes the Traefik file.
+
+## E2E
+
+`test e2e <all|backend|frontend|cv>` ([`commands/e2e/cli.ts`](./commands/e2e/cli.ts)) runs
+[`commands/e2e/index.ts`](./commands/e2e/index.ts) `runE2e`, one Newman run per target. Typed failures are `NewmanFailed` and
+`NewmanReportFailed` ([`commands/e2e/errors.ts`](./commands/e2e/errors.ts)).
+
+- **Environment.** `E2E_TEST_ENVIRONMENT` selects `production` (the default), `local`, or `aspire`; any other value means `production`. The
+  run reads `postman-environment.<name>.json` from the target's directory, and only the API has an `aspire` file.
+- **Auth token.** The token is required for `backend`, optional for `frontend`, and ignored for `cv`. `E2E_TEST_AUTH_TOKEN` is read as a
+  `Redacted` value and unwrapped only for Newman's `--env-var authToken=…` argument, because Newman has no environment channel. Tracked
+  collection and environment files are never mutated.
+- **Captured, redacted output.** Because its command line carries the token, the Newman run never echoes its command, captures its output,
+  and writes it only after redaction (the runtime token, bearer values, and JWTs). There is no live Newman progress: each target's output
+  appears when that run settles. Every `ProcessError` is rebuilt as a `NewmanFailed` from the redacted output alone, never from the error
+  message or command.
+- **Report cleanup.** Each target registers its report cleanup (assertion summary, then JSON, JUnit, and summary sanitization) before its
+  run; one `Effect.ensuring` finalizer runs every registered cleanup, last registered first, on success, failure, or interruption, and
+  attempts every step even after one fails. A Newman failure stays primary, with any cleanup failure appended to its evidence.
+- **JSON.** With `--json`, the single document is `{targets, completed}` on success, or
+  `{status: "failed", kind: "operational", message, evidence}` (redacted evidence) on a Newman failure, which exits `1`.
+
+### Containers and E2E test commands
+
+```powershell
+npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\container-runtime scripts\commands\dev scripts\commands\containers scripts\commands\e2e scripts\platform\cancellation.integration.test.ts scripts\architecture.test.ts
+npx eslint scripts\container-runtime scripts\commands\dev scripts\commands\containers scripts\commands\e2e
+```
+
+## Setup orchestrator (`npm run setup`)
+
+`npm run setup` runs `arolariu setup` (`--dry-run`, `--yes`, `--engine rancher|podman`, plus the global flags).
+[`commands/setup/index.ts`](./commands/setup/index.ts) `runSetup` resolves canonical paths through
+[`common/repository-paths.ts`](./common/repository-paths.ts), loads manifest-derived runtime and package requirements through
+[`common/requirements.ts`](./common/requirements.ts), and reads/writes the non-secret persisted selection at `.arolariu/tooling.local.json`
+through [`common/tooling-config.ts`](./common/tooling-config.ts). Setup restores dependencies, prepares toolchains, and generates checkout
+artifacts; it never builds, type-checks, tests, or starts/stops a service. Every phase (workspace, .NET, React, Svelte, Python,
+infrastructure) is an Effect phase that reads every capability from platform services and submits every mutation through `SetupActions`. A
+required phase that failed (or was skipped by a blocking dependency, or outside a dry run) makes the command exit `1` after the summary
+table; with `--json`, the `{phases}` result is the single document. A phase that finishes `degraded`, such as `react` without a ready Clerk
+pair, keeps exit `0`, and the summary lists what is limited. Cancellation (including a terminal quit at a consent prompt, exit `130`)
+interrupts the whole run rather than failing the current phase.
+
+### Module map
+
+| Module                                                                                 | Owns                                                                                                                                                       |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`commands/setup/index.ts`](./commands/setup/index.ts)                                 | `runSetup`: phase ordering, paths, requirements, the shared inspection session, and the readiness rollup                                                   |
+| [`commands/setup/cli.ts`](./commands/setup/cli.ts)                                     | Flag decoding and the completion: summary table, degraded capabilities, next actions, banner, and exit code                                                |
+| [`commands/setup/runner.ts`](./commands/setup/runner.ts)                               | `runSetupPhases`: sequential, dependency-gated phase execution and per-phase rendering                                                                     |
+| [`commands/setup/actions.ts`](./commands/setup/actions.ts)                             | `SetupActions`: the consent-gated runner of every setup mutation                                                                                           |
+| [`commands/setup/phase-support.ts`](./commands/setup/phase-support.ts)                 | Native phase building blocks: `runPhaseCommand` (setup command defaults), `submitSetupAction`, and `phaseResult`                                           |
+| [`commands/setup/phase-testing.ts`](./commands/setup/phase-testing.ts)                 | Test support for the native phase tests: scripted commands, recording inspection/actions, and the counting clock                                           |
+| [`commands/setup/errors.ts`](./commands/setup/errors.ts)                               | `SetupActionFailed` (a failed setup mutation) and `SetupPhaseFailed` (a failed phase precondition)                                                         |
+| [`commands/setup/types.ts`](./commands/setup/types.ts)                                 | `SetupInput`, `SetupContext`, `SetupPhaseDefinition`, `SetupAction`, `SetupRequirements`, and the status/scope/disposition contracts                       |
+| [`commands/setup/phases/workspace.ts`](./commands/setup/phases/workspace.ts)           | Prerequisite validation, root dependency-tree validation (run `npm ci` first), `.github/scripts` npm restore, and Website license/GraphQL/i18n preparation |
+| [`commands/setup/phases/dotnet.ts`](./commands/setup/phases/dotnet.ts)                 | .NET SDK install, workload/solution/tool restore, AppHost user secrets, and the local HTTPS dev certificate                                                |
+| [`commands/setup/phases/react.ts`](./commands/setup/phases/react.ts)                   | Website package validation, additive website `.env` defaults, and Playwright Chromium                                                                      |
+| [`commands/setup/phases/svelte.ts`](./commands/setup/phases/svelte.ts)                 | CV and status SvelteKit generated `.svelte-kit` state                                                                                                      |
+| [`commands/setup/phases/python.ts`](./commands/setup/phases/python.ts)                 | Isolated `exp` Python interpreter selection/installation, virtual environment, pip upgrade, and pinned dependency install                                  |
+| [`commands/setup/phases/infrastructure.ts`](./commands/setup/phases/infrastructure.ts) | Container engine selection/persistence/install, mkcert, selfhost certificates, required ports, and required runtime files                                  |
+
+### Phase dependency table
+
+Phases run in this exact order; a required dependency that is not `succeeded`/`degraded` (or, during `--dry-run`, planned) skips its
+dependent phase and names the blocking dependency.
+
+| Phase id                                | Title                                | Required | Depends on                                            |
+| --------------------------------------- | ------------------------------------ | :------: | ----------------------------------------------------- |
+| `workspace.prerequisites`               | Validate workspace prerequisites     |    ✅    | —                                                     |
+| `workspace.root-dependencies`           | Validate root workspace dependencies |    ✅    | `workspace.prerequisites`                             |
+| `workspace.github-scripts-dependencies` | Restore GitHub scripts dependencies  |    ✅    | `workspace.prerequisites`                             |
+| `workspace.generators`                  | Generate checkout artifacts          |    ✅    | `workspace.root-dependencies`                         |
+| `dotnet`                                | .NET toolchain                       |    ✅    | —                                                     |
+| `react`                                 | React workspace                      |    ✅    | `workspace.root-dependencies`, `workspace.generators` |
+| `svelte`                                | Svelte workspaces                    |    ✅    | `workspace.root-dependencies`                         |
+| `python`                                | Python toolchain                     |    ✅    | —                                                     |
+| `infrastructure`                        | Local infrastructure                 |    ✅    | —                                                     |
+
+### Mutation scopes and consent
+
+Every mutation runs through the `SetupActions` service of [`commands/setup/actions.ts`](./commands/setup/actions.ts) (phases submit actions
+with `submitSetupAction` from [`commands/setup/phase-support.ts`](./commands/setup/phase-support.ts)), which is the sole place that decides
+whether an action is `executed`, `planned`, or `declined`. The consent policy, checked in this order:
+
+1. **`--dry-run` wins.** Every action is `planned`; nothing executes and nothing prompts, even under `--yes`.
+2. **`--yes` only skips `system` consent.** A `system` action without `--yes` asks `Allow system setup action '<id>' (<scope>): <summary>?`
+   with a `false` default; `repository` and `user` actions never prompt.
+3. **No TTY means declined.** Without an interactive terminal the defaulted `system` confirmation resolves `false`, so the action is
+   `declined`. A terminal quit at the prompt cancels the whole setup run (exit `130`).
+
+Each decision renders exactly one action line under the invocation context `[arolariu::setup]` (never the submitting phase's context), with
+`<metadata>` = `'<id>' (<scope>): <summary>`:
+
+| Disposition | Line                                                              | Stream   |
+| ----------- | ----------------------------------------------------------------- | -------- |
+| `planned`   | `ℹ️ Planned setup action <metadata>`                              | stdout   |
+| prompt      | `Allow system setup action <metadata>?` (the consent question)    | terminal |
+| `declined`  | `⚠️ Declined setup action <metadata>`                             | stderr   |
+| `executed`  | `✅ Executed setup action <metadata>` (after the action succeeds) | stdout   |
+
+| Scope        | Consent behavior                                                             | Representative actions                                                                                                                                                                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository` | Never prompts (still only planned under `--dry-run`)                         | `.github/scripts` `npm ci`, .NET solution restore, checkout-artifact generation, additive website `.env` writes, Playwright Chromium install, Python venv creation/pip upgrade/dependency install, SvelteKit generated-state preparation, container engine persistence to `.arolariu/tooling.local.json` |
+| `user`       | Never prompts (still only planned under `--dry-run`)                         | .NET local tool restore, AppHost local-development user-secret generation, HTTPS dev certificate creation, selfhost certificate generation                                                                                                                                                               |
+| `system`     | Requires an interactive confirm unless `--yes`; without a TTY it is declined | .NET SDK install, .NET workload restore, HTTPS certificate trust, Playwright system dependency install, Python interpreter install, container engine install, mkcert install/trust                                                                                                                       |
+
+`--yes` approves only `system`-scoped actions; it never selects a container engine, invents prompted text, or supplies a secret. Setup takes
+the engine from `--engine`, then `AROLARIU_CONTAINER_ENGINE`, then the persisted selection, and otherwise asks. Under `--dry-run`, no phase
+mutates the repository, the invoking user's profile, or the host — every action reports `planned` instead. `commands/setup/index.test.ts`
+pins this end to end: `setup --dry-run --yes` over the production phases records only read-only probes (pinned exactly, and checked against
+an installer/mutation denylist), leaves the in-memory filesystem unchanged, and renders only `Planned setup action` lines.
+
+### Setup test commands
+
+Focused validation for setup and its direct shared dependencies:
+
+```powershell
+npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\common\repository-paths.test.ts scripts\common\requirements.test.ts scripts\common\tooling-config.test.ts scripts\platform\Prompts.test.ts scripts\commands\setup\index.test.ts scripts\commands\setup\cli.test.ts scripts\commands\setup\actions.test.ts scripts\commands\setup\runner.test.ts scripts\commands\setup\phases\workspace.test.ts scripts\commands\setup\phases\dotnet.test.ts scripts\commands\setup\phases\react.test.ts scripts\commands\setup\phases\svelte.test.ts scripts\commands\setup\phases\python.test.ts scripts\commands\setup\phases\infrastructure.test.ts scripts\commands\generate\env.test.ts scripts\container-runtime\selection.test.ts scripts\common\output-policy.test.ts
+npx eslint scripts\commands\setup scripts\common\repository-paths.ts scripts\common\requirements.ts scripts\common\tooling-config.ts scripts\platform\Prompts.ts scripts\commands\generate\env.ts scripts\container-runtime
+git --no-pager diff --check
+```
+
+The full root-tooling suite in [Targeted validation](#targeted-validation) below includes these setup and shared-dependency test files too;
+it exercises every common, setup, doctor, inspection, container-runtime, and worker test file under `scripts/`. Doctor, its reporter and
+specialist modules, and `commands/status/index.ts` also have a narrower focused command in [Doctor test commands](#doctor-test-commands).
+
+## Doctor diagnostics (`npm run doctor`)
+
+`npm run doctor` runs `arolariu doctor` (`--quick`, plus the global `--json`, `--verbose`, and `--help` flags).
+[`commands/doctor/index.ts`](./commands/doctor/index.ts) owns `runDoctor`, and [`commands/doctor/cli.ts`](./commands/doctor/cli.ts) renders
+its completion. `runDoctor` resolves canonical repository paths and manifest-derived requirements through `ReadOnlyFiles`, obtains one
+shared repository inspection session from the `Inspection` service, then runs every bounded-context module concurrently
+(`Effect.forEach(..., {concurrency: "unbounded"})`), flattening their results back into a fixed rendering order. Every specialist module
+requires only the read-only `DoctorRequirements` profile (`ReadOnlyFiles`, the `GET`-only bounded `NetworkProbe`, `Process` reached through
+opaque probes, `Environment`, and `Presenter`) and receives a plain-data `DoctorContext` (input, paths, requirements, the shared inspection
+session, and the opaque probe runner). In `--json` mode the report is the single JSON document; a report with any failed check exits `1`
+(`ReportedFailure{exitCode: 1}`) after it is rendered. Doctor is strictly read-only at the repository and local-tooling boundary: it never
+mutates repository files, `.nx`, or `.arolariu`, and never installs/upgrades, restores, generates, starts/stops a service, builds,
+type-checks, or tests. Approved metadata/status probes may update external package-manager caches or container-engine client/cache state
+outside that boundary.
+
+### Module map
+
+| Module                                                                                     | Owns                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`commands/doctor/index.ts`](./commands/doctor/index.ts)                                   | `runDoctor`: module orchestration/ordering, fact prewarming, and module-defect normalization                                                                             |
+| [`commands/doctor/cli.ts`](./commands/doctor/cli.ts)                                       | Flag parsing, the live `NetworkProbe` layer, JSON/human completion, and the exit-code rollup                                                                             |
+| [`commands/doctor/types.ts`](./commands/doctor/types.ts)                                   | Shared `DiagnosticResult`/`DoctorContext`/`DoctorInput`/`DoctorRequirements` contracts and diagnostic-result helpers                                                     |
+| [`commands/doctor/diagnostics.ts`](./commands/doctor/diagnostics.ts)                       | Shared diagnostic helpers for bounded evidence, error normalization, and diagnostic-result factories                                                                     |
+| [`commands/doctor/NetworkProbe.ts`](./commands/doctor/NetworkProbe.ts)                     | The bounded, `GET`-only `NetworkProbe` service (10 MiB body bound, one deadline for request and body)                                                                    |
+| [`commands/doctor/reporter.ts`](./commands/doctor/reporter.ts)                             | Stable per-check score weights, report validation (`createDoctorReport`), and human rendering through `Presenter`                                                        |
+| [`commands/doctor/modules/workspace.ts`](./commands/doctor/modules/workspace.ts)           | Repository root, git, Node/npm runtime, dependency trees, Nx workspace graph (read from repository metadata, see below), config files, host capacity, npm audit/outdated |
+| [`commands/doctor/modules/dotnet.ts`](./commands/doctor/modules/dotnet.ts)                 | .NET SDK/host/workloads, NuGet state, solution, local tools, HTTPS certificate trust, AppHost configuration and required local parameters, NuGet feed reachability       |
+| [`commands/doctor/modules/react.ts`](./commands/doctor/modules/react.ts)                   | Website packages, registry component dependency, environment, i18n, category inputs/licenses, Playwright, framework config                                               |
+| [`commands/doctor/modules/svelte.ts`](./commands/doctor/modules/svelte.ts)                 | CV and status SvelteKit packages, Node engine, scripts, generated `.svelte-kit` state, adapter                                                                           |
+| [`commands/doctor/modules/python.ts`](./commands/doctor/modules/python.ts)                 | `exp` runtime, virtual environment, pip, requirements, dependency conflicts, PyPI reachability                                                                           |
+| [`commands/doctor/modules/infrastructure.ts`](./commands/doctor/modules/infrastructure.ts) | Container engine selection, CLI/backend/Compose/socket checks, ports, certificates, manifests, known containers                                                          |
+
+Modules are invoked independently and concurrently, but `commands/doctor/index.ts` always flattens their results back into the module-map
+order above regardless of which module settles first. A module that reads more than one inspection fact declares those facts
+(`DiagnosticModule.facts`) so `commands/doctor/index.ts` starts them together (child fibers started immediately, plus `aggregate` in full
+mode) before the first module runs; the module then reads each memoized outcome sequentially without ever owning a concurrency primitive of
+its own. A module defect never produces a passing or skipped result — it becomes exactly one failed `<module>.module-error` row so the
+report degrades to one row instead of losing the whole run. Interruption is not a defect: a cancelled doctor run interrupts and renders no
+rows.
+
+### Stable result contract
+
+Every check is one `DiagnosticResult`: a stable `id` (module-prefixed, e.g. `workspace.git`), its owning `module`, `name`, `status`
+(`pass`/`warn`/`fail`/`skipped`), `summary`, `evidence`, `durationMs`, `fixes`, and exactly one diagnosis form for a `warn`/`fail` row —
+either `rootCause` or ranked `potentialCauses` (`high`/`medium`/`low`), never both.
+[`commands/doctor/reporter.ts`](./commands/doctor/reporter.ts) rejects an unknown or duplicate `id`, a `warn`/`fail` row missing
+evidence/fixes/diagnosis, and an ANSI-bearing or empty report string. The completed `DoctorReport` (`score`, `grade`, `summary` with
+`passed`/`warnings`/`failed`/`skipped` counts, `checks`, `timestamp`; the `--json` document has exactly these keys and no schema version) is
+scored with a stable per-`id` weight: a pass earns full weight, a warn half, a fail none, and a `skipped` check contributes to neither the
+earned total nor the denominator.
+
+### Read-only command policy
+
+Every diagnostic command runs through the shared inspection probe runner backed by the allowlisted read-only command set in
+[`inspection/probes.ts`](./inspection/probes.ts). Specialist modules never take an unrestricted `Process`, the mutable `FileSystem`, the
+unrestricted `HttpClient`, or `Prompts`: `DoctorRequirements` excludes them at compile time, and
+[`commands/doctor/readonly.test.ts`](./commands/doctor/readonly.test.ts) asserts that exclusion with `expectTypeOf` and snapshots `.nx` and
+`.arolariu` sentinel files to prove real quick and full-profile Doctor runs do not mutate them.
+
+At the import level, one rule of [`architecture.test.ts`](./architecture.test.ts) — **read-only families never import mutating
+capabilities** — AST-scans every production module under `scripts/inspection/**` and `scripts/commands/{doctor,status}/**`, `cli.ts`
+adapters included. It rejects `FileSystem` from `effect` and any import of `effect/FileSystem`, `HttpClient` from `effect/http`, `Prompts`
+(`platform/Prompts.ts`), `writeTextAtomic` (`platform/Files.ts`), the closure's `ProcessRunner` port and its Node runtime and Execa
+adapters, and every `node:fs`/`node:os`/`node:child_process`/`execa` import, whether named, aliased, type-only, whole-module, re-exported,
+or dynamic. Like every module outside the frozen closure, these trees never load the closure's private modules. Read-only families may still
+use `ReadOnlyFiles`, `GetOnlyHttp` (through `NetworkProbe`), `Process` (through the opaque probe runner and the isolated inspection
+workers), `TemporaryDirectories` (scope-owned directories outside the repository), and the shared `resolveRepositoryPaths`,
+`loadRepositoryRequirements`, and `readToolingConfig` helpers, which require only `ReadOnlyFiles`.
+
+No Nx child command is dispatched by doctor or status, and none is allowlisted. Nx always opens (and rewrites) its native workspace database
+when it constructs a project graph. `workspace.nx-projects`, `workspace.nx-graph`, and status's `nxEdges` are instead derived from the
+shared inspection session's workspace facts, which use an isolated Nx Devkit worker process
+([`inspection/workspace.ts`](./inspection/workspace.ts)) that redirects Nx state to a disposable temporary directory.
+
+### Status integration
+
+[`commands/status/index.ts`](./commands/status/index.ts) `collectStatus` requires only
+`StatusRequirements = DoctorRequirements | Inspection` (the same read-only profile) and composes `runDoctor({quick: true, verbose: false})`
+as a plain effect in the same concurrent batch as its collectors (`Effect.all(…, {concurrency: "unbounded"})`), never as a subprocess. Both
+programs request the identical quick session from the invocation's `Inspection` service, so every inspection provider runs at most once per
+`status` run (each provider run is traced as one `inspection.<key>` span, which the status tests count). Health is the one status section
+that is **not** degradation-tolerant: passing and failing doctor reports are ordinary health data (status always exits `0` on completion),
+while a doctor defect fails the status run, so status never reports a fabricated "unavailable" health section for a broken doctor. The five
+collector sections (`workspaces`, `nxEdges`, `git`, `security`, `disk`) remain individually degradation-tolerant: an unavailable result or a
+collector defect maps that section to `null`. [`commands/status/cli.ts`](./commands/status/cli.ts) has no input: with the global `--json` it
+writes the document as the single JSON document; otherwise it renders the dashboard, whose header alone adds the `<node> --version` probe.
+Because the shared session uses the quick profile, its `aggregate` fact is the fixed quick-profile stub and the
+`envinfo`/`systeminformation` aggregate worker is never spawned during `status` (the provider-count test asserts no process call references
+`aggregate-worker`). Status formats disk sizes with its own copy of the `formatBytes` rendering, so it does not load the closure-private
+`common/index.ts` barrel.
+
+### Repository inspection
+
+Doctor and Status read repository facts through the [`Inspection`](./inspection/Inspection.ts) service rather than probing on their own.
+`InspectionLive` keeps one layer-scoped session per request key (`repositoryInspectionRequestKey`: repository root, profile, and requested
+container engine), so every program in an invocation that asks for the same request shares one session, and a conflicting request for the
+same key dies with a conflict message. [`inspection/repository.ts`](./inspection/repository.ts) composes one provider per fact (`workspace`,
+`aggregate`, `npm.root`, `npm.github-scripts`, `packages`, `dotnet`, `python`, `react`, `svelte.cv`, `svelte.status`, `infrastructure`) onto
+a [`session`](./inspection/session.ts) that runs each provider at most once, memoizes its `InspectionOutcome`
+(`available`/`unavailable`/`invalid`), and traces each run as one `inspection.<key>` span. Dependent providers (React, both Svelte
+providers, infrastructure) resolve `packages`/`aggregate` through the same session instead of building their own.
+
+Every provider is an Effect over the read-only `InspectionRequirements` (`ReadOnlyFiles`, `TemporaryDirectories`, `Process`, `Environment`)
+plus its own scope. Process failures become `ProbeOutcome`/`InspectionOutcome` data, never exceptions; processes run as child fibers, and
+temporary directories live in the provider scope, so closing the session interrupts in-flight providers and stops their processes before the
+directories are removed. Two facts run in isolated Node child processes started with `runWorker`
+([`platform/worker.ts`](./platform/worker.ts)): [`inspection/workspace.worker.ts`](./inspection/workspace.worker.ts) builds the Nx project
+graph with Nx state redirected to a disposable temporary directory (a malformed argument list is a usage failure, exit `2`), and
+[`inspection/aggregate-worker.ts`](./inspection/aggregate-worker.ts) is the only module that loads `envinfo`/`systeminformation`. Each
+parent provider validates the worker's single untrusted JSON document and reconstructs bounded facts from it. Under the `quick` profile,
+`aggregate` is a fixed `unavailable` stub and its worker never starts.
+
+### Doctor test commands
+
+Focused validation for doctor, its reporter, every specialist module, `commands/status/index.ts`, and the inspection layer:
+
+```powershell
+npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\commands\doctor scripts\commands\status scripts\inspection scripts\architecture.test.ts
+npx eslint scripts\commands\doctor scripts\commands\status scripts\inspection
+git --no-pager diff --check
+```
+
+## Targeted validation
+
+Run the policy tests after changing script output or the runtime boundary:
+
+```powershell
+npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\common\output-policy.test.ts scripts\architecture.test.ts
+```
+
+Run the complete root-tooling suite through the scripts-scoped Vitest configuration:
+
+```powershell
+npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false
+npx tsc --project scripts\tsconfig.json --noEmit
+npx eslint scripts
+git --no-pager diff --check
+```
+
+`npm run test` does not include this suite. CI runs it without coverage and does not type-check `scripts/`, so run these commands locally.

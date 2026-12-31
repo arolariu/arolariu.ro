@@ -49,6 +49,7 @@ cd packages/components
 npm run build                                          # build dist/ and regenerate the package.json exports
 npm run test                                           # build, pack, and run the full suite against the packed archive
 npm run test:unit -- <files> --coverage.enabled=false  # fast source-only test loop
+npm run test:unit                                      # complete source run with the coverage thresholds
 npm run storybook                                      # local Storybook on port 6006
 npm run build-storybook                                # static Storybook build
 npm run build:exports                                  # regenerate the package.json exports only
@@ -187,6 +188,8 @@ export { Component };
 - Set a stable `displayName`.
 - Add the `Component` namespace with `State` and `Props` aliases for the public typing pattern used in this package.
 - Keep state serializable and focused on what the render callback needs.
+- Put a class helper such as `buttonVariants` in a private module without `"use client"` (`_button-variants.ts`) and re-export it from
+  `src/index.ts`, so that Server Components can call it from the package root.
 
 ### Wrapping an Existing Base UI Primitive
 
@@ -261,6 +264,9 @@ function Component(props: Readonly<Component.Props>): React.ReactElement {
 ````
 
 Avoid documentation that only restates the symbol name.
+
+`src/jsdoc-contracts.test.ts` enforces the basics for the public API: every export has a summary, components have an example, functions
+document their parameters and return values, declared props are documented, `@default` tags match the code, and every `{@link}` resolves.
 
 ---
 
@@ -406,9 +412,7 @@ npm run test:unit -- src/type-contracts.test.ts --coverage.enabled=false
 The test graph emits no declarations: tests and stories are not published declaration surfaces. The package build and real packed contracts
 separately verify the emitted public declarations.
 
----
-
-## The package gate
+### The Package Gate
 
 `npm test` checks the package as applications receive it. It builds the package, packs it with `npm pack`, extracts the tarball beside the
 source and runs the complete Vitest suite with `AROLARIU_COMPONENTS_PACKED_ROOT` set to that copy. It uses the installed peers and neither
@@ -424,9 +428,9 @@ To pass options to Vitest, run `npm run test:packed -- <arguments>`. The gate us
 tested tarball, set `AROLARIU_COMPONENTS_PACK_OUTPUT` to a directory.
 
 The gate removes its temporary `.packed-contract-*` directory when it finishes and when you stop it with Ctrl+C. After a forced kill, delete
-the directory yourself. Git ignores it.
+the directory yourself. Git ignores it. The README has [more detail](./README.md#required-package-verification).
 
-### Coverage thresholds
+### Coverage Thresholds
 
 | Run                 | Lines | Functions | Statements | Branches | Measured code                                             |
 | ------------------- | ----- | --------- | ---------- | -------- | --------------------------------------------------------- |
@@ -506,6 +510,7 @@ Before opening a pull request, verify that you have:
 - [ ] used `color-mix(in oklch, ...)` when deriving dynamic colors
 - [ ] exported the component from `src/index.ts`
 - [ ] regenerated and committed the `package.json` `exports`
+- [ ] added the new module to the lists in `src/index.test.ts`
 - [ ] confirmed the package builds and tests pass
 
 ---
@@ -521,8 +526,9 @@ The [`official-components-publish`](../../.github/workflows/official-components-
 2. `publish` runs in the `npm-publish` environment. It downloads that tarball, verifies the digest and publishes the same file with
    `npm publish --provenance`, or with `npm publish --dry-run` when `dry-run` is set. It does not rebuild.
 
-The tests also pin the version. For a new release, update `package.json`, its entry in the root `package-lock.json` and the expected version
-in `src/index.test.ts`, and move the `[Unreleased]` notes in [CHANGELOG.md](./CHANGELOG.md) under the new version.
+Notable changes are recorded in [CHANGELOG.md](./CHANGELOG.md). The tests also pin the version. For a new release, update `package.json`,
+its entry in the root `package-lock.json` and the expected version in `src/index.test.ts`, and move the `[Unreleased]` notes under the new
+version.
 
 ---
 

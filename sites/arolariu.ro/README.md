@@ -1,105 +1,156 @@
-# arolariu.ro website
+# arolariu.ro Website
 
-The main website. It is a Next.js App Router application with strict TypeScript, Clerk sign-in, `next-intl`, Zustand, CSS Modules, and the
-published `@arolariu/components` library.
+The main website is a Next.js App Router application using React, strict TypeScript, typed internationalization, Clerk authentication, CSS
+Modules, Zustand, and `@arolariu/components`.
 
-Versions, commands, and working rules are in the root [`AGENTS.md`](../../AGENTS.md). The [`AGENTS.md`](./AGENTS.md) in this folder maps the
-source tree.
-
-## Run it
-
-From the repository root:
-
-```bash
-npm ci
-npm run setup
-npm run dev -- --engine rancher   # or podman; starts everything through Aspire
-npm run dev:website               # starts only this site
-```
-
-Start only this site when the services it calls already run, or when you do not need them. The
-[development guide](../../DEVELOPMENT.md) covers setup, addresses, and environment files.
-
-## Debugging
-
-`npm run dev` in this folder deletes `.next` and `storybook-static`, then serves `https://localhost:3000` with a generated certificate and
-opens the Node.js inspector on port 9229.
-
-In VS Code, pick one of the configurations that [`.vscode/README.md`](../../.vscode/README.md) describes:
-
-- **Website only (standalone)** runs `npm run dev` with the debugger attached to server code.
-- **Attach to Next.js (Aspire)** connects to port 9229 when Aspire already runs the site.
-- **Next.js: Debug Client-Side (Edge)** stops at breakpoints in browser code. Start the site first. To debug both sides, run it next to one of
-  the other two.
-
-Without VS Code, open `chrome://inspect` and connect to `localhost:9229`.
-
-`next.config.ts` turns on its debug settings when `NODE_ENV` is `development`, and prints `>>> isDebugBuild ✅`. The build then keeps source
-maps, readable code, and all console calls, and it logs fetches, requests, and Server Action calls. The Content Security Policy only reports:
-a violation shows up in the browser console but nothing is blocked. Every other build enforces the policy, so check a new external source
-against one of those.
-
-To debug the standalone server that the container image runs:
-
-```bash
-npm run build:debug
-node scripts/prepareStandalone.ts   # copies public/ and .next/static/ next to the server
-npm run start:debug                 # serves it with the inspector and source maps
-```
-
-For a slow build, start the site with `NEXT_TURBOPACK_TRACING=1` to record a Turbopack trace.
+Root `AGENTS.md` owns workspace versions, commands, testing policy, and risk boundaries. [`AGENTS.md`](./AGENTS.md) owns the
+website-specific architecture.
 
 ## Architecture
 
-Server Components are the default. `page.tsx` reads data, decides access, and builds metadata. It passes a small serializable result to
-`island.tsx`, the interactive part of the route, which uses the route's own pieces from `_components/`.
+Server Components are the default:
 
-Each topic has one owner:
+```text
+page.tsx / layout.tsx
+  -> private server reads, metadata, and access decisions
+  -> minimal serializable props
+     -> island.tsx / Client Components
+        -> route-local components and Hooks
+```
 
-| Topic                                         | Read                                                                                                                   |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Pages and islands, Server Actions, dialogs    | [RFC 1007](../../docs/rfc/1007-advanced-frontend-patterns.md)                                                          |
-| Messages and languages                        | [RFC 1003](../../docs/rfc/1003-internationalization-system.md)                                                         |
-| Titles, social previews, robots, sitemap      | [RFC 1004](../../docs/rfc/1004-metadata-seo-system.md)                                                                 |
-| Client state and IndexedDB                    | [RFC 1005](../../docs/rfc/1005-state-management-zustand.md)                                                            |
-| Traces, metrics, and logs                     | [RFC 1001](../../docs/rfc/1001-opentelemetry-observability-system.md)                                                  |
-| Styles and design tokens                      | [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) and [RFC 1008](../../docs/rfc/1008-scss-system-architecture.md)               |
-| Shared components                             | [RFC 1006](../../docs/rfc/1006-component-library-architecture.md)                                                      |
-| Code comments                                 | [RFC 1002](../../docs/rfc/1002-comprehensive-jsdoc-documentation-standard.md)                                          |
-| Unit and browser tests                        | [`tests/README.md`](./tests/README.md)                                                                                 |
-| Web Workers                                   | [`src/workers/README.md`](./src/workers/README.md)                                                                     |
-| Emails                                        | [`emails/readme.md`](./emails/readme.md)                                                                               |
+- Use private modules importing `"server-only"` for server-owned reads.
+- Reserve `"use server"` exports for operations invoked by the browser; treat them as public RPC boundaries with independent validation and
+  authorization.
+- Keep `"use client"` on the smallest module that needs Hooks, events, browser APIs, client Context, or Zustand.
+- Keep route-local artifacts under the owning App Router segment.
+- Use CSS/SCSS Modules and shared primitives from `@arolariu/components`.
 
-## Access
+## Published component dependency
 
-`src/proxy.ts` runs the Clerk middleware on pages and API routes and enforces sign-in for `/admin` paths. Server Components and Server Actions
-make every other decision: redirects, guest and public views, ownership, and authorization. Never move one of these checks into client code.
-A change to any of them needs approval first; the root `AGENTS.md` explains why.
+The website consumes the exact npm registry tarball declared in [`package.json`](./package.json). The root
+[`package-lock.json`](../../package-lock.json) records its integrity and installs it under the website's `node_modules`.
+`packages/components` remains an npm workspace and Nx project for independent library development, but website builds, tests, Storybook, and
+containers do not use that workspace's source or `dist`.
 
-[`UX-FLOWS.md`](./UX-FLOWS.md) lists what guests and signed-in users see on each route.
+A semver dependency or npm alias can be linked to a same-name local workspace by npm. The explicit registry tarball prevents that implicit
+link, including when the local and published versions match. Do not restore source/dist test aliases or a local components build
+prerequisite.
 
-## Component library version
+To adopt a future component release, publish and verify it through the existing component release workflow first, then update the website's
+registry tarball and the root comparison pin (the version in the root `package.json`) with npm and commit the resulting lockfile. An
+unpublished local version is not a website release dependency. Reverting those manifest/lock changes restores the prior registry artifact
+without republishing the library.
 
-The site installs `@arolariu/components` from the npm registry, not from `packages/components`. [`package.json`](./package.json) names the
-exact tarball, and the root [`package-lock.json`](../../package-lock.json) records its integrity. Development, builds, tests, Storybook, and
-containers all use that package.
+## Internationalization
 
-The tarball URL is deliberate. npm would link a version range or an alias to the workspace with the same name, even when the versions match.
-Do not add an alias to the library's source or `dist`, and do not build the library as a step of the website build.
+User-visible text uses `next-intl` with typed `next-intl-selector` callbacks. English, Romanian, and French dictionaries share one key
+structure.
 
-To move to a newer release:
+```text
+messages/
+├── en.json
+├── ro.json
+├── fr.json
+└── en.d.json.ts   # generated, gitignored
+```
 
-1. Publish the library with its own release workflow and check the published package.
-2. Update the tarball URL here and the matching version in the root `package.json`.
-3. Install, and commit the changed lockfile. Reverting that commit restores the previous release.
+`en.d.json.ts` is generated by the next-intl plugin (`createMessagesDeclaration` in `next.config.ts`) from `en.json` during `next dev`,
+`next build`, and `next typegen` (which `npm run typecheck` runs); it is gitignored. Add the same source key/ICU variables to all locales,
+then run the root i18n generator (`npm run generate:i18n`). It adds any key missing from `ro.json`/`fr.json` as an empty string and then
+exits with code 1, so translate the new values and rerun. It also fails when `ro.json` or `fr.json` has a key that `en.json` lacks.
 
-A library version that is not published cannot be used here.
+## Metadata
+
+Routes build localized metadata through `src/metadata.ts#createMetadata`; the home page exports none and inherits the English base object
+from the root layout. The base title template appends `| arolariu.ro` to every page title. Current App Router route parameters are
+promise-backed and must be awaited. Message keys use nested `metadata` objects; `__metadata__` is not a second supported schema.
+
+## Authentication and access
+
+`src/proxy.ts` runs the Clerk middleware on all non-static routes (plus `/api`, `/trpc`, and `/manifest` paths) but only enforces sign-in
+(`auth.protect()`) for `/admin*` paths, and no `/admin` page exists. Server Components and Server Actions own the established redirect,
+guest/public, ownership, and authorization checks.
+
+Never move access decisions into client-only UI. Any matcher, identity, ownership, or authorization change follows the repository security
+checkpoint.
+
+## State
+
+Use URL state for bookmarkable, shareable, or navigation-owned behavior. Otherwise choose the narrowest owner: derived render values, local
+component state, scoped Context, an existing store, then an approved new global Zustand boundary.
+
+Invoice and merchant stores use the generic entity-store factory. Scans and preferences retain specialized contracts. Persisted UI must
+distinguish pre-hydration from a settled empty state.
+
+## Transport
+
+Server Actions call the API through the shared transport helpers in `src/lib/utils.server.ts` and validate successful payloads through
+runtime parsers under `src/types/`. Malformed successful API payloads are server/client contract failures, not user validation. The config
+proxy and `/api/health` call `fetch` directly.
+
+## Development
+
+Install dependencies from the repository root:
+
+```powershell
+npm ci
+npm run setup
+```
+
+Aspire is the default full-stack mode:
+
+```powershell
+npm run dev -- --engine rancher
+npm run dev -- --engine podman
+```
+
+The first run also needs `sites/exp.arolariu.ro/config.docker.json`. The [development guide](../../DEVELOPMENT.md) explains how to create
+it.
+
+Use the standalone website only when its upstream dependencies are already available or intentionally unnecessary:
+
+```powershell
+npm run dev:website
+```
+
+The website then runs at `https://localhost:3000` with a generated certificate, and its Node.js inspector listens on port 9229.
+[`DEBUGGING.md`](./DEBUGGING.md) explains how to attach a debugger.
+
+The current Node/npm requirements and all build/test commands are owned by root `AGENTS.md` and `package.json`; they are intentionally not
+duplicated here.
+
+## Testing
+
+Colocated unit/component/hook tests use Vitest and Testing Library. Playwright owns browser/navigation journeys, while the root Newman
+frontend suite covers its separate HTTP contract surface. [`tests/README.md`](./tests/README.md) describes the setup and the patterns.
+
+Tests assert user-visible/public behavior through real repository modules and substitute only true external boundaries such as HTTP, Azure
+SDKs, or Clerk.
 
 ## Documentation
 
-- [`PRODUCT.md`](./PRODUCT.md): audience, purpose, and product principles
-- [`UX-FLOWS.md`](./UX-FLOWS.md): routes, access, user journeys, and known gaps
-- [`DESIGN.md`](./DESIGN.md): visual identity, tokens, and named rules
-- [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md): styling and theming in practice
-- [`docs/screenshots/`](./docs/screenshots/): reference screenshots
-- [TypeScript reference](https://docs.arolariu.ro/reference/typescript/website/): generated from the source comments
+Product, design and UX guides for this site:
+
+- [`PRODUCT.md`](./PRODUCT.md) - audience, purpose, positioning and product principles.
+- [`DESIGN.md`](./DESIGN.md) - normative visual identity ("The Jewel Atelier"): tokens, named rules, Do's and Don'ts.
+- [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) - long-form guide to the token layers, theming runtime, SCSS architecture and component patterns.
+- [`UX-FLOWS.md`](./UX-FLOWS.md) - routes, access rules, global chrome, user journeys, persistence and known UX gaps.
+- [`docs/screenshots/`](./docs/screenshots/) - reference screenshots of the dev environment.
+
+Engineering references:
+
+- [`DEBUGGING.md`](./DEBUGGING.md) - dev server, breakpoints, source maps and launch configurations.
+- [`tests/README.md`](./tests/README.md) - Vitest projects, stubs, test patterns and Playwright.
+- [`src/workers/README.md`](./src/workers/README.md) - the typed Web Worker runtime.
+- [`emails/readme.md`](./emails/readme.md) - email templates and their messages.
+- [`src/app/domains/invoices/create-invoice/README.md`](./src/app/domains/invoices/create-invoice/README.md) - the create-invoice wizard.
+- [TypeScript reference](https://docs.arolariu.ro/reference/typescript/website/) - generated from the source comments, without `src/app/`.
+- [`../../docs/frontend/README.md`](../../docs/frontend/README.md)
+- [`../../docs/rfc/1001-opentelemetry-observability-system.md`](../../docs/rfc/1001-opentelemetry-observability-system.md)
+- [`../../docs/rfc/1002-comprehensive-jsdoc-documentation-standard.md`](../../docs/rfc/1002-comprehensive-jsdoc-documentation-standard.md)
+- [`../../docs/rfc/1003-internationalization-system.md`](../../docs/rfc/1003-internationalization-system.md)
+- [`../../docs/rfc/1004-metadata-seo-system.md`](../../docs/rfc/1004-metadata-seo-system.md)
+- [`../../docs/rfc/1005-state-management-zustand.md`](../../docs/rfc/1005-state-management-zustand.md)
+- [`../../docs/rfc/1006-component-library-architecture.md`](../../docs/rfc/1006-component-library-architecture.md)
+- [`../../docs/rfc/1007-advanced-frontend-patterns.md`](../../docs/rfc/1007-advanced-frontend-patterns.md)
+- [`../../docs/rfc/1008-scss-system-architecture.md`](../../docs/rfc/1008-scss-system-architecture.md)

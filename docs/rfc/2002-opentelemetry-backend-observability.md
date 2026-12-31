@@ -2,313 +2,797 @@
 
 - **Status**: Implemented
 - **Date**: 2025-10-20
-- **Last Updated**: 2026-12-30
 - **Authors**: Alexandru Olariu
-- **Related Components**: `sites/api.arolariu.ro/src/Common/Telemetry`, `sites/api.arolariu.ro/src/Core/Domain/General`, and the `Log.cs`
-  file of each bounded context
-- **Related RFCs**: [RFC 1001](./1001-opentelemetry-observability-system.md) (website telemetry),
-  [RFC 2001](./2001-domain-driven-design-architecture.md) (bounded contexts), [RFC 2003](./2003-the-standard-implementation.md) (service
-  layers and analysis)
+- **Related Components**:
+  - `sites/api.arolariu.ro/src/Common/Telemetry/`
+  - `sites/api.arolariu.ro/src/Core/Domain/General/Extensions/`
+  - `sites/api.arolariu.ro/src/Core/Domain/General/Middlewares/`
 
-## Summary
+---
 
-The API produces traces, metrics, and logs through OpenTelemetry. The three signals share one description of the service and one choice of
-exporters, made at startup. A trace follows a request from the website, through the layers, to the analysis that the queue runs later.
-Telemetry identifies things by ID and never contains receipt content, names, prompts, or credentials.
+## Abstract
 
-This RFC also owns the log event IDs of the API.
+This RFC documents the OpenTelemetry (OTel) observability implementation in the api.arolariu.ro .NET modular monolith. The system provides
+comprehensive distributed tracing, structured logging, and performance metrics collection with Azure Application Insights integration. The
+implementation leverages OpenTelemetry SDK for standardized observability while maintaining zero-allocation performance through source
+generators and automatic instrumentation.
 
-## Context
+---
 
-One request can cross the website, every layer of the API, a queue, and several providers. Without shared context, finding a failure means
-matching timestamps across separate logs. The system therefore has to:
+## 1. Motivation
 
-- connect spans across layers, services, and the queue;
-- stay independent of one telemetry vendor;
-- keep logging cheap on frequent paths;
-- follow the bounded contexts, so that every signal has an owner;
-- keep customer content out.
+### 1.1 Problem Statement
 
-## Decision
+Modern distributed systems require comprehensive observability to:
 
-### Pipeline
+- **Diagnose Performance Issues**: Identify bottlenecks across the Invoices flow (Endpoint/Worker → Management → Processing → Orchestration
+  → Foundation → Broker)
+- **Correlate Distributed Operations**: Track requests through multiple layers of the modular monolith
+- **Monitor System Health**: Collect real-time metrics on throughput, latency, and error rates
+- **Debug Production Issues**: Access structured logs with trace context correlation
+- **Ensure SLA Compliance**: Measure and alert on performance degradation
 
-`AddGeneralDomainConfiguration` in Core registers logging, metrics, and tracing. The implementation lives in `src/Common/Telemetry`:
+Without standardized observability, debugging production issues requires manual log correlation and lacks visibility into cross-layer
+performance characteristics.
 
-| Concern                        | File                                                            |
-| ------------------------------ | --------------------------------------------------------------- |
-| Activity sources               | `Tracing/ActivityGenerators.cs`                                 |
-| Trace registration             | `Tracing/TracingExtensions.cs`                                  |
-| Tag and status helpers         | `Tracing/ActivityExtensions.cs`                                 |
-| Enrichment of every span       | `Tracing/ActivityEnrichingProcessor.cs`                         |
-| Meters and metric registration | `Metering/MeterGenerators.cs`, `Metering/MeteringExtensions.cs` |
-| Log export                     | `Logging/LoggingExtensions.cs`                                  |
-| Service description            | `ResourceBuilderFactory.cs`                                     |
-| Health probe suppression       | `HealthTelemetryPolicy.cs`                                      |
+### 1.2 Design Goals
 
-Every signal gets the same exporters:
+- **Standard Compliance**: Use OpenTelemetry specification for vendor-neutral observability
+- **Zero-Allocation Logging**: Leverage source generators for compile-time logging optimization
+- **Automatic Instrumentation**: Capture HTTP, database, and dependency calls without manual intervention
+- **Azure Integration**: Export telemetry to Azure Application Insights for centralized monitoring
+- **Development Visibility**: Provide console export during debugging for immediate feedback
+- **Modular Architecture**: Align tracing with DDD domain boundaries (Common, Core, Auth, Invoices)
+- **Secure Authentication**: Use the repository Azure credential factory for Azure Monitor export
 
-| Exporter      | Enabled when                                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Azure Monitor | The Application Insights connection string is set. It comes from the exp key `Endpoints:Observability:Telemetry`. |
-| OTLP          | `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Aspire sets it for its dashboard.                                           |
-| Console       | A debugger is attached.                                                                                           |
+---
 
-- Azure Monitor authenticates through `AzureCredentialFactory`. Release builds use the managed identity named by `AZURE_CLIENT_ID`. Debug
-  builds use the developer's credentials.
-- The connection string is read once, at startup. A later configuration refresh does not change a running exporter.
-- No trace sampler is registered. Do not assume a sampling percentage.
+## 2. Technical Design
 
-Every signal carries `service.name` (`arolariu-api`), `service.namespace` (`arolariu.ro`), `service.version` (from `COMMIT_SHA`, or the
-assembly version), `service.instance.id` (the machine name), `deployment.environment`, `cloud.role` (`api`), and `cloud.provider` (`azure`).
+### 2.1 Architecture Overview
 
-### Activity sources
-
-| Source                             | Field                   | Used by                                              |
-| ---------------------------------- | ----------------------- | ---------------------------------------------------- |
-| `arolariu.Backend.Common`          | `CommonPackageTracing`  | The exp configuration client and the refresh service |
-| `arolariu.Backend.Core`            | `CorePackageTracing`    | Nothing yet                                          |
-| `arolariu.Backend.Auth`            | `AuthPackageTracing`    | Nothing yet                                          |
-| `arolariu.Backend.Domain.Invoices` | `InvoicePackageTracing` | Invoices endpoints, services, and Brokers            |
-| `Azure.Cosmos.Operation`           | Cosmos DB SDK           | Cosmos DB operations                                 |
-
-Use the source of the context that owns the operation. Do not create a source for each class.
-
-The generative chat client names its telemetry `arolariu.Backend.Domain.Invoices.Analysis`. That name is not registered, so none of it is
-exported.
-
-### Spans
+The observability system consists of three OpenTelemetry signals that share one resource definition and export through per-signal exporters:
 
 ```text
-Request span (ASP.NET Core)
-  -> Endpoint
-    -> Management
-      -> Processing
-        -> Orchestration
-          -> Foundation
-            -> Broker
-              -> Cosmos DB SDK or HTTP client span
+┌─────────────────────────────────────────────────────────────────┐
+│                    Application Layer                            │
+│  (Minimal API endpoints, background workers, middleware)        │
+└───────────────────────────┬─────────────────────────────────────┘
+                            │
+          ┌─────────────────┼─────────────────┐
+          │                 │                 │
+          ▼                 ▼                 ▼
+   ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
+   │   Tracing    │  │   Logging    │  │   Metering   │
+   │  (Spans &    │  │ (Structured  │  │  (Metrics &  │
+   │  Activities) │  │    Logs)     │  │     KPIs)    │
+   └──────┬───────┘  └──────┬───────┘  └──────┬───────┘
+          │                 │                 │
+          └─────────────────┼─────────────────┘
+                            │  shared resource attributes
+                            ▼
+   ┌────────────────────────────────────────────────────┐
+   │ Per-signal exporters                               │
+   │  - Azure Monitor (when a connection string is set) │
+   │  - OTLP (when OTEL_EXPORTER_OTLP_ENDPOINT is set)  │
+   │  - Console (only while a debugger is attached)     │
+   └────────────────────────────────────────────────────┘
 ```
 
-Endpoint spans have the kind `Server`. A span is named after its method. The exp spans are the exception: `exp.config.fetch`, `exp.ping`,
-and `exp.config.refresh-cycle`.
+Outside the application, Bicep also enables the App Service Application Insights agent (`ApplicationInsightsAgent_EXTENSION_VERSION=~3`) for
+the API web app. That agent is infrastructure-level and is not part of the application's OpenTelemetry pipeline.
 
-| Span                                      | Tags it sets                                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| Endpoint handlers                         | `service.layer`, `service.component`, `operation.type`, identifiers, and results      |
-| Processing, Orchestration, and Foundation | A few identifiers, `analysis.*` values, and results                                   |
-| Cosmos DB Broker                          | `service.layer`, `service.component`, identifiers, and `db.*` with the request charge |
-| exp configuration client                  | `service.layer`, `service.component`, `operation.type`, and `config.*`                |
+### 2.2 Core Components
 
-`ActivityEnrichingProcessor` adds the trace ID, parent, depth, environment, host, process, thread, and start time to every span, and copies
-baggage into `baggage.*` tags. When a span ends, it adds the duration and a display name.
+#### 2.2.1 Tracing Infrastructure
 
-Four libraries create spans on their own:
+**Location**: `Common/Telemetry/Tracing/`
 
-- **ASP.NET Core** adds `http.request.id`, `http.client.ip`, and `http.response.content_length`, and records exceptions.
-- **HttpClient** adds `http.request.uri.host` and records exceptions.
-- **EF Core** covers only the SQL Server identity store. Invoices does not use EF Core.
-- **The Cosmos DB SDK** needs `DisableDistributedTracing = false`, which the Invoices module sets.
+**Purpose**: Distributed request tracing with automatic instrumentation
 
-### Trace context
+**Key Classes**:
 
-- **From the website.** The server helper `fetchWithTimeout` adds W3C trace headers, and ASP.NET Core continues the trace.
-- **To exp.** HttpClient passes the trace on. The client also sends the trace ID as `X-Request-Id`, which helps with searches but is not a
-  parent.
-- **Through the queue.** The analysis message carries the request's `traceparent`. Processing starts a `Consumer` span with it as the
-  parent, and replacement messages keep it. The request, the analysis, and its retries form one trace. The span that polls the queue is not
-  part of it.
+- `TracingExtensions`: Configures OpenTelemetry tracing with ASP.NET Core, HTTP Client, and EF Core instrumentation
+- `ActivityGenerators`: Centralized activity sources for domain-specific tracing
+- `ActivityExtensions`: Fluent tagging helpers for layer, operation, invoice, merchant, user, and Cosmos DB context, plus `RecordSuccess`,
+  `RecordException`, and `AddCustomEvent`
+- `ActivityEnrichingProcessor`: When a span starts, adds correlation, root-trace, parent-span, span-depth, environment, host, process,
+  thread, and start-timestamp tags and copies baggage into `baggage.*` tags; when it ends, adds `duration.ms` and `display.name` and sets an
+  unset status to `Ok` when no `error` tag is present
 
-Do not mix these identifiers up:
-
-| Value                            | Identifies                               |
-| -------------------------------- | ---------------------------------------- |
-| `correlation.id` tag             | The trace. Every span has it.            |
-| `analysis.correlation_id` tag    | One analysis, across all of its attempts |
-| Queue message ID and pop receipt | One delivery of one message              |
-
-### Metrics
-
-| Instrument                                                                       | Owner                | Measures                                                 |
-| -------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------- |
-| `config.refresh.success`, `config.refresh.failure`                               | `CommonMetrics`      | Configuration refresh cycles that worked or failed       |
-| `config.refresh.duration`                                                        | `CommonMetrics`      | Duration of a refresh cycle                              |
-| `arolariu.health.check.failures`                                                 | `HealthCheckMetrics` | Failed health checks, by check                           |
-| `auth.logouts`, `auth.logout_failures`                                           | `AuthMetrics`        | Logouts that worked or failed                            |
-| `auth.jwt.validation_failures`                                                   | `AuthMetrics`        | Failed token validations, by reason                      |
-| `invoices.operations`, `invoices.operations.duration`                            | `InvoiceMetrics`     | Invoice and merchant operations, by outcome              |
-| `invoices.analysis.queue.enqueued`                                               | `InvoiceMetrics`     | Published analysis messages                              |
-| `invoices.analysis.queue.replacements`                                           | `InvoiceMetrics`     | Replacement messages, by attempt                         |
-| `invoices.analysis.queue.discarded`                                              | `InvoiceMetrics`     | Messages with failures left after the last attempt       |
-| `invoices.analysis.capability.outcomes`, `invoices.analysis.capability.duration` | `InvoiceMetrics`     | Capability runs, by outcome                              |
-| `invoices.analysis.capability.retries`                                           | `InvoiceMetrics`     | Retries of a generative call                             |
-| `invoices.analysis.capability.invalid_structured_output`                         | `InvoiceMetrics`     | Generated answers that did not fit the response contract |
-| `invoices.analysis.persistence.failures`                                         | `InvoiceMetrics`     | Failed saves of an analyzed invoice or merchant          |
-| `invoices.cosmosdb.request_charge`                                               | `InvoiceMetrics`     | Request units per Cosmos DB operation                    |
-
-Each context has its own meter: `arolariu.Backend.Common`, `arolariu.Backend.Core`, `arolariu.Backend.Auth`, and
-`arolariu.Backend.Domain.Invoices`. The ASP.NET Core and HttpClient instrumentation add their standard metrics.
-
-`InvoiceMetrics` also declares recorders that nothing calls. Check for a caller before you build a chart or an alert on an instrument.
-
-### Event IDs
-
-Log events are source-generated with `[LoggerMessage]`. The declarations are the registry, and this table explains the ranges:
-
-| Range                | Declared in               | Used for                                                                |
-| -------------------- | ------------------------- | ----------------------------------------------------------------------- |
-| `100_xxx`            | `Invoices/Modules/Log.cs` | Storage and analysis Foundation failures                                |
-| `200_xxx`            | `Invoices/Modules/Log.cs` | Orchestration failures                                                  |
-| `300_xxx`            | `Invoices/Modules/Log.cs` | Processing and queue failures, the worker, and the progress of analyses |
-| `410_1xx`            | `Common/Log.cs`           | Configuration refresh                                                   |
-| `410_2xx`            | `Common/Log.cs`           | Configuration client errors                                             |
-| `500_1xx`            | `Invoices/Modules/Log.cs` | Management failures                                                     |
-| `500_2xx`, `500_3xx` | `Core/Log.cs`             | Request pipeline setup and health checks                                |
-| `600_1xx`            | `Invoices/Modules/Log.cs` | Start of a provider call                                                |
-| `600_1xx`-`600_3xx`  | `Core.Auth/Log.cs`        | Logout, token validation, and middleware setup                          |
-
-Core.Auth and Invoices both declare `600_100` and `600_101`. Filter on the logger category as well as the ID, and do not add another shared
-ID.
-
-### Health probes
-
-Probes run often and say little when they succeed. `HealthTelemetryPolicy` keeps `/health`, `/api/health`, and `/api/ready` out of traces,
-request metrics, and informational logs. The match ignores case, the query string, and trailing slashes.
-
-Suppression is on by default. Only `OTEL_SUPPRESS_HEALTH_TELEMETRY=false` turns it off. The website and exp use the same variable.
-
-A failed check always increases `arolariu.health.check.failures` with the name of the check, even while suppression is on.
-
-### Privacy
-
-Telemetry may contain operation names, layers, identifiers, enum values, counts, attempts, durations, and database request charges.
-
-Never put any of these into a span, a metric label, or a log event:
-
-- receipt images, scan locations, OCR text, or request bodies;
-- names of products, merchants, or people;
-- prompts, generated answers, or raw provider responses;
-- credentials, tokens, authorization headers, or connection strings.
-
-Two rules follow from how the helpers work:
-
-- `RecordException` and several failure events store the exception message. Never put customer or provider content into an exception
-  message.
-- Request spans carry the client's IP address and can carry a user identifier. Treat telemetry as personal data when you decide on access,
-  retention, or export.
-
-## Consequences
-
-- One trace shows a request from the website to the last retry of its analysis.
-- Exporters change through configuration, not code. A new Azure Monitor connection string needs a restart.
-- Successful health probes are invisible in traces. Use the failure counter to watch them.
-- Azure also runs the App Service Application Insights agent for the API. It is not part of this pipeline.
-
-## Alternatives considered
-
-- **Serilog with manual logging.** It has no automatic instrumentation, and correlation would be manual.
-- **The Application Insights SDK alone.** It ties the code to one vendor.
-- **A custom tracing layer.** It would cost maintenance without adding anything that OpenTelemetry lacks.
-
-## Working with it
-
-### Add a span
-
-Shortened from `InvoiceEndpoints.Handlers.cs`:
+**Activity Sources** (aligned with DDD domains):
 
 ```csharp
-using var activity = InvoicePackageTracing.StartActivity(nameof(RetrieveSpecificInvoiceAsync), ActivityKind.Server);
-activity?
-  .SetLayerContext("Endpoint", nameof(InvoiceEndpoints))
-  .SetOperationType("CRUD.Read");
+public static class ActivityGenerators
+{
+  // Infrastructure layer tracing
+  public static readonly ActivitySource CommonPackageTracing =
+    new("arolariu.Backend.Common");
 
-var potentialUserIdentifier = RetrieveUserIdentifierClaimFromPrincipal(httpContext);
-activity?.SetInvoiceContext(id, potentialUserIdentifier);
+  // Application core tracing
+  public static readonly ActivitySource CorePackageTracing =
+    new("arolariu.Backend.Core");
 
-// Call Management here.
+  // Authentication domain tracing
+  public static readonly ActivitySource AuthPackageTracing =
+    new("arolariu.Backend.Auth");
 
-activity?.RecordSuccess();
+  // Invoice domain tracing
+  public static readonly ActivitySource InvoicePackageTracing =
+    new("arolariu.Backend.Domain.Invoices");
+}
 ```
 
-- Name the span with `nameof`, and set tags through the helpers in `ActivityExtensions`. Add a helper there when none fits.
-- Set the error status before the span ends. A span that ends without a status or an `error` tag is exported as `Ok`.
-- A span declared inside `try` has ended before `catch` runs. In an endpoint's `catch`, `Activity.Current` is therefore the request span,
-  and it receives the exception.
-- Do not mark a client disconnect as an error.
-- Create one manual span for a provider call, not one in every layer.
-- The code must work when no listener is attached and `StartActivity` returns `null`.
+`TracingExtensions` registers these four sources plus the Cosmos DB SDK source `Azure.Cosmos.Operation`. The Invoices module enables Cosmos
+DB SDK distributed tracing with `CosmosClientTelemetryOptions.DisableDistributedTracing = false`. No code starts an Activity from the Core
+or Auth source today. The generative chat client emits its telemetry as `arolariu.Backend.Domain.Invoices.Analysis`
+(`InvoiceMetrics.AnalysisTelemetrySourceName`); neither `TracingExtensions` nor `MeteringExtensions` registers that name, so it is not
+exported.
 
-### Add a metric
+**Resource Attributes** (`Common/Telemetry/ResourceBuilderFactory.cs`, shared by traces, metrics, and logs):
 
-- Add the instrument to the class that owns the meter, together with the call that records it.
-- Use labels with few possible values, such as operation, entity, outcome, or capability. Never use an identifier or user text as a label.
-- When you change a name, a unit, or a label, review every place that records it.
+- `service.name`: `arolariu-api`
+- `service.namespace`: `arolariu.ro`
+- `service.version`: the `COMMIT_SHA` environment variable, falling back to the assembly version and then `1.0.0`
+- `service.instance.id`: the machine name
+- `deployment.environment`: `ASPNETCORE_ENVIRONMENT`, defaulting to `Development`
+- `cloud.role`: `api`; `cloud.provider`: `azure`
 
-### Add or change a log event
+**Automatic Instrumentation**:
 
-1. Declare it in the `Log.cs` of the context that raises it. Reuse an existing event when the meaning is the same.
-2. Pick a free ID next to related events. The ID is on the `LoggerMessage` line or on the line below it, so search with both:
+- **ASP.NET Core**: HTTP request spans with route, status code, and duration. Health probe requests are filtered out (see
+  [2.2.6](#226-health-probe-telemetry-suppression)). Spans are enriched with `http.request.id`, `http.client.ip`, `enduser.id` (when a `sub`
+  or `userId` claim is present), and `http.response.content_length`, and record exceptions.
+- **HTTP Client**: Outbound dependency tracking with correlation headers, enriched with `http.request.uri.host`. Outbound probe requests are
+  filtered out (see [2.2.6](#226-health-probe-telemetry-suppression)), and dependency exceptions are recorded.
+- **Entity Framework Core**: EF Core command spans, which in practice cover only the SQL Server Identity store (`AuthDbContext`). Invoice
+  and merchant Cosmos DB access uses the raw `CosmosClient` and is traced through broker activities and the `Azure.Cosmos.Operation` source.
 
-   ```bash
-   git grep -n -A1 "LoggerMessage(" -- 'sites/api.arolariu.ro/src/*.cs'
+#### 2.2.2 Logging Infrastructure
+
+**Location**: `Common/Telemetry/Logging/LoggingExtensions.cs` (provider setup); source-generated `Log` classes per bounded context in
+`Common/Log.cs`, `Core/Log.cs`, `Core.Auth/Log.cs`, and `Invoices/Modules/Log.cs`. Event IDs are registered in the
+[event ID registry](../backend/event-id-registry.md).
+
+**Purpose**: High-performance structured logging with compile-time optimization
+
+**Key Classes**:
+
+- `LoggingExtensions`: Configures OpenTelemetry logging (formatted messages and scopes included) with Azure Monitor and OTLP export
+- `Log`: Source-generated logging methods (zero-allocation), one partial class per bounded context
+
+**Source-Generated Logging Pattern** (excerpt from `Common/Log.cs`):
+
+```csharp
+public static partial class Log
+{
+  [LoggerMessage(
+    EventId = 410_103,
+    Level = LogLevel.Information,
+    Message = "Config and features refreshed from proxy.")]
+  public static partial void LogRefreshSucceeded(this ILogger logger);
+
+  [LoggerMessage(
+    EventId = 410_201,
+    Level = LogLevel.Warning,
+    Message = "exp returned HTTP {StatusCode} for config key '{Key}'.")]
+  public static partial void LogConfigKeyHttpError(this ILogger logger, int statusCode, string key);
+}
+```
+
+**Benefits**:
+
+- **Zero Allocation**: No boxing, string interpolation, or closure allocation
+- **Compile-Time Validation**: Type-safe parameters with compiler checks
+- **Trace Correlation**: Automatic log-trace correlation via Activity context
+
+#### 2.2.3 Metering Infrastructure
+
+**Location**: `Common/Telemetry/Metering/`
+
+**Purpose**: Performance metrics and KPI collection
+
+**Key Classes**:
+
+- `MeteringExtensions`: Configures OpenTelemetry metrics with automatic instrumentation and registers the domain meters
+- `MeterGenerators`: Domain meters `arolariu.Backend.Common`, `arolariu.Backend.Core`, `arolariu.Backend.Auth`, and
+  `arolariu.Backend.Domain.Invoices` (version `1.0.0`)
+- `HealthCheckMetrics`: Failed health-check counter (see [2.2.6](#226-health-probe-telemetry-suppression))
+- `CommonMetrics`, `AuthMetrics`, `InvoiceMetrics`: Per-context custom instruments
+
+**Custom Metrics** (the owning classes are the source of truth for the full instrument list):
+
+- `CommonMetrics` (`Common/CommonMetrics.cs`, meter `arolariu.Backend.Common`): `config.refresh.success`, `config.refresh.failure`,
+  `config.refresh.duration`
+- `HealthCheckMetrics` (`Common/Telemetry/Metering/HealthCheckMetrics.cs`, meter `arolariu.Backend.Core`): `arolariu.health.check.failures`
+- `AuthMetrics` (`Core.Auth/AuthMetrics.cs`, meter `arolariu.Backend.Auth`): `auth.logouts`, `auth.logout_failures`,
+  `auth.jwt.validation_failures`
+- `InvoiceMetrics` (`Invoices/Modules/InvoiceMetrics.cs`, meter `arolariu.Backend.Domain.Invoices`):
+  - `invoices.operations` and `invoices.operations.duration`
+  - `invoices.analysis.queue.enqueued`, `invoices.analysis.queue.replacements`, `invoices.analysis.queue.discarded`, and
+    `invoices.analysis.persistence.failures`
+  - `invoices.analysis.capability.outcomes`, `invoices.analysis.capability.duration`, `invoices.analysis.capability.retries`, and
+    `invoices.analysis.capability.invalid_structured_output`
+  - declared, but never recorded by application code: `invoices.analysis`, `invoices.analysis.duration`,
+    `invoices.analysis.content_filter.triggered`, `invoices.analysis.queue.depth`, `invoices.analysis.queue.wait`,
+    `invoices.analysis.messages`, `invoices.analysis.message.duration`, `invoices.analysis.lease.recovered`, `invoices.analysis.lease.lost`,
+    `invoices.analysis.capability.content_filter`, `invoices.analysis.tokens.input`, `invoices.analysis.tokens.output`, and
+    `invoices.analysis.cost.estimated`
+  - `invoices.cosmosdb.request_charge`: Cosmos DB request units
+
+Check that an instrument has a caller before you build a chart or an alert on it.
+
+**Automatic Metrics Collection**:
+
+- **ASP.NET Core Metrics**:
+  - `http.server.request.duration`: Request latency histogram
+  - `http.server.active_requests`: Concurrent request counter
+
+- **HTTP Client Metrics**:
+  - `http.client.request.duration`: Dependency call latency
+  - `http.client.active_requests`: Concurrent outbound requests
+
+#### 2.2.4 Queued Analysis Trace and Retry Telemetry
+
+Invoice and merchant analysis requests capture W3C `traceparent` in `QueueAnalysisMessage`. `InvoiceProcessingService.ProcessAnalysisAsync`
+parses that context and starts an `ActivityKind.Consumer` activity with it as the parent, so background work remains correlated with the
+request that published it. The API creates no span links.
+
+Failed-only replacement messages preserve the original `CorrelationId` and `TraceParent` while incrementing the bounded logical
+`AttemptNumber`. Each replacement attempt therefore remains in the same distributed trace without using Azure Queue dequeue count as
+application retry state.
+
+Bounded analysis telemetry records:
+
+- capability success, failure, and dependency-blocked outcomes;
+- logical replacement attempt number;
+- replacement publication;
+- attempt-three discard; and
+- target persistence failure.
+
+These logs and metrics accept only correlation and provider message identifiers, bounded enums, attempt numbers, counts, and durations. OCR
+content, product or merchant names, prompts, provider responses, scan URLs, and credentials are excluded.
+
+#### 2.2.5 Azure Monitor Export Integration
+
+**Location**: Implemented directly in:
+
+- `Common/Telemetry/Logging/LoggingExtensions.cs`
+- `Common/Telemetry/Metering/MeteringExtensions.cs`
+- `Common/Telemetry/Tracing/TracingExtensions.cs`
+
+**Purpose**: Export OpenTelemetry logs, metrics, and traces to Azure Monitor/Application Insights using
+`Azure.Monitor.OpenTelemetry.Exporter`.
+
+**Features**:
+
+- Azure Monitor exporters per signal (logs/metrics/traces), added only when the resolved Application Insights connection string is non-blank
+- `DefaultAzureCredential` + managed identity support via `AZURE_CLIENT_ID`
+- OTLP exporter per signal when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the Aspire AppHost injects it for the Aspire dashboard)
+- Console exporters for local diagnostics, added only while a debugger is attached
+
+#### 2.2.6 Health Probe Telemetry Suppression
+
+**Location**: `Common/Telemetry/HealthTelemetryPolicy.cs`, `Core/Domain/General/Middlewares/HealthTelemetrySuppressionMiddleware.cs`, and
+`Common/Telemetry/Metering/HealthCheckMetrics.cs`
+
+**Purpose**: Keep high-frequency liveness and readiness probes out of traces, request metrics, and logs without hiding failed checks.
+
+`HealthTelemetryPolicy` suppresses telemetry for the `/health`, `/api/health`, and `/api/ready` paths. Matching is exact and
+case-insensitive after the query string and trailing slashes are removed. Suppression is enabled by default. Set
+`OTEL_SUPPRESS_HEALTH_TELEMETRY=false` to disable it; a missing, blank, or unparseable value keeps it enabled.
+
+When suppression is enabled, it is applied by:
+
+- the ASP.NET Core trace `Filter` and the HttpClient `FilterHttpRequestMessage` in `TracingExtensions`, which also drop outbound probes such
+  as the exp `/api/ready` ping;
+- a `Warning` minimum level for the `Microsoft.Extensions.Diagnostics.HealthChecks` category on the OpenTelemetry logger provider in
+  `LoggingExtensions`;
+- `HealthTelemetrySuppressionMiddleware`, which runs probe requests inside a `SuppressInstrumentationScope`; and
+- `DisableHttpMetrics()` on the `/health` endpoint.
+
+Failed checks are always counted by `arolariu.health.check.failures` (`HealthCheckMetrics`, `arolariu.Backend.Core` meter, unit `{failure}`,
+tag `check`), even while suppression is enabled. The website and the exp service honour the same environment variable.
+
+### 2.3 Configuration & Integration
+
+**Startup Configuration** (`Core/Domain/General/Extensions/WebApplicationBuilderExtensions.cs`):
+
+```csharp
+public static void AddGeneralDomainConfiguration(this WebApplicationBuilder builder)
+{
+  // ... other services
+
+  builder.AddOTelLogging();      // OpenTelemetry logging
+  builder.AddOTelMetering();     // OpenTelemetry metrics
+  builder.AddOTelTracing();      // OpenTelemetry tracing
+}
+```
+
+**Azure Monitor authentication**:
+
+- The exporter uses the configured Application Insights connection string and the shared `AzureCredentialFactory`.
+- Debug builds use the normal `DefaultAzureCredential` developer chain.
+- Release builds configure the managed-identity client ID from `AZURE_CLIENT_ID`.
+- Console exporters are added only when a debugger is attached.
+
+**Local Swagger personas**:
+
+- Aspire runs a loopback-only `local-identities` tooling resource for Alice, Bob, Charlie, and Dmitryi.
+- Tokens use the same issuer, audience, signature, lifetime validation, and `userIdentifier` claim contract as normal API Bearer tokens.
+- Development Swagger injects persona controls only when the environment is Development, `INFRA=local`, no Azure managed identity is
+  present, and AppHost supplies the loopback identity endpoint.
+- The API content security policy adds that exact loopback origin to `connect-src`; production retains the same-origin-only policy.
+- Tokens, signing secrets, connection strings, raw fixture documents, and scan contents are never logged or exported.
+- The identity helper and seed bootstrap are excluded from deployment manifests; production authentication and observability remain
+  unchanged.
+
+**Connection String Resolution** (`Common/Telemetry/Tracing/TracingExtensions.cs`; the logging and metering extensions use the same
+pattern):
+
+```csharp
+// Resolved at startup for every INFRA mode via the exp config proxy:
+// exp key "Endpoints:Observability:Telemetry" → AzureOptions:ApplicationInsightsEndpoint
+// (CloudOptionsManager). Exporters keep this startup value: later refreshes by
+// ConfigRefreshHostedService do not reconfigure them. exp reads Azure App
+// Configuration (+ Key Vault references) when INFRA=azure, otherwise its local config.json.
+using var serviceProvider = builder.Services.BuildServiceProvider();
+var connectionString = serviceProvider
+  .GetRequiredService<IOptionsManager>()
+  .GetApplicationOptions()
+  .ApplicationInsightsEndpoint ?? string.Empty;
+```
+
+Any value that is not blank turns the Azure Monitor exporters on, and a value that is not a valid connection string stops the API at
+startup. The template `sites/exp.arolariu.ro/config.template.json` holds a placeholder, so set `Endpoints:Observability:Telemetry` to an
+empty string in the local `config.docker.json` before the first run.
+
+---
+
+## 3. Implementation Examples
+
+### 3.1 Manual Activity Creation (Processing Layer)
+
+```csharp
+public sealed partial class InvoiceProcessingService : IInvoiceProcessingService
+{
+  public async Task CreateInvoice(Invoice invoice, Guid? userIdentifier, CancellationToken cancellationToken) =>
+    await TryCatchAsync(async () =>
+    {
+      // Create activity for distributed tracing
+      using var activity = InvoicePackageTracing.StartActivity(nameof(CreateInvoice));
+      var sw = Stopwatch.StartNew();
+
+      // Activity automatically captures:
+      // - Start/end timestamps
+      // - Parent-child relationships
+      // - Trace/span IDs for correlation
+
+      await invoiceOrchestrationService
+        .CreateInvoiceObject(invoice, userIdentifier, cancellationToken)
+        .ConfigureAwait(false);
+
+      sw.Stop();
+      InvoiceMetrics.RecordOperation("create", "invoice", "success", sw.Elapsed.TotalMilliseconds);
+
+      // Activity disposed automatically; duration recorded
+    }).ConfigureAwait(false);
+}
+```
+
+### 3.2 Activity with Tags (Endpoint Layer)
+
+```csharp
+internal static async partial Task<IResult> CreateNewInvoiceAsync(
+  IInvoiceManagementService invoiceManagementService,
+  IHttpContextAccessor httpContext,
+  CreateInvoiceRequestDto invoiceDto)
+{
+  using var writeScope = RequestCancellation.ForWrite(
+    httpContext.HttpContext!,
+    RequestCancellation.CrudWriteBudget);
+
+  try
+  {
+    using var activity = InvoicePackageTracing.StartActivity(
+      nameof(CreateNewInvoiceAsync),
+      ActivityKind.Server);
+    activity?
+      .SetLayerContext("Endpoint", nameof(InvoiceEndpoints))
+      .SetOperationType("CRUD.Create");
+
+    var invoice = invoiceDto.ToInvoice();
+    activity?.SetInvoiceContext(invoice.id, invoice.UserIdentifier);
+
+    await invoiceManagementService
+      .CreateInvoice(invoice, invoice.UserIdentifier, writeScope.Token)
+      .ConfigureAwait(false);
+
+    activity?.RecordSuccess("Invoice created successfully");
+    return TypedResults.Created(
+      $"/rest/v1/invoices/{invoice.id}",
+      InvoiceResponseDto.FromInvoice(invoice));
+  }
+  catch (OperationCanceledException)
+  {
+    return HandleCancellation(
+      httpContext.HttpContext!,
+      writeScope,
+      "create",
+      "invoice");
+  }
+  catch (Exception ex)
+  {
+    Activity.Current?.RecordException(ex);
+    Activity.Current?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
+    return ExceptionToHttpResultMapper.ToHttpResult(ex, Activity.Current);
+  }
+}
+```
+
+Endpoints record bounded identifiers and operation labels, never request payloads, OCR content, merchant/product names, prompts, provider
+responses, or credentials. Writes use the repository-owned cancellation budget; timeout and client-disconnect outcomes are classified before
+the safe shared exception mapper. The endpoint Activity is declared inside `try`, so it has ended before a `catch` block runs:
+`Activity.Current` there is the ASP.NET Core request span, which receives the exception and error status.
+
+### 3.3 High-Performance Logging
+
+Excerpt from `Common/Configuration/ConfigProxyClient.cs`; the `LogConfigKeyHttpError` definition is shown in
+[2.2.2](#222-logging-infrastructure).
+
+```csharp
+public sealed class ConfigProxyClient(HttpClient httpClient, ILogger<ConfigProxyClient> logger) : IConfigProxyClient
+{
+  public async Task<ConfigValueResponse?> GetConfigValueAsync(string name, string? label = null, CancellationToken ct = default)
+  {
+    using var activity = ActivityGenerators.CommonPackageTracing.StartActivity("exp.config.fetch");
+    activity?.SetTag("config.key", name);
+    activity?.SetTag("peer.service", "exp");
+    activity?
+      .SetLayerContext("Broker", nameof(ConfigProxyClient))
+      .SetOperationType("Config.Read");
+    // ... correlation identifier, remaining tags, and log scope elided
+
+    try
+    {
+      var uri = $"/api/v1/config?name={Uri.EscapeDataString(name)}";
+      // ... optional label query parameter elided
+
+      var requestUri = new Uri(uri, UriKind.Relative);
+      using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+      // ... X-Request-Id header elided
+
+      using var response = await httpClient.SendAsync(request, ct).ConfigureAwait(false);
+
+      activity?.SetTag("http.response.status_code", (int)response.StatusCode);
+
+      if (!response.IsSuccessStatusCode)
+      {
+        activity?.SetStatus(ActivityStatusCode.Error, $"HTTP {(int)response.StatusCode}");
+
+        // Zero-allocation structured log (EventId 410_201), correlated with the active trace
+        logger.LogConfigKeyHttpError((int)response.StatusCode, name);
+        return null;
+      }
+
+      var result = await response.Content.ReadFromJsonAsync<ConfigValueResponse>(cancellationToken: ct).ConfigureAwait(false);
+      activity?.SetTag("config.resolved", result is not null);
+      return result;
+    }
+    catch (HttpRequestException ex)
+    {
+      activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+      // ... exception span event elided
+      logger.LogConfigKeyNetworkError(ex, name);
+      return null;
+    }
+    // ... timeout and JSON error handlers elided
+  }
+}
+```
+
+### 3.4 Automatic Instrumentation (No Code Changes)
+
+```csharp
+// Invoices/Endpoints/InvoiceEndpoints.Mappings.cs: the mapping itself contains no tracing code.
+router // Retrieve a specific invoice, given its identifier.
+  .MapGet("/invoices/{id}", RetrieveSpecificInvoiceAsync)
+  .Produces<InvoiceResponseDto>(StatusCodes.Status200OK)
+  // ... remaining response metadata elided
+  .RequireAuthorization()
+  .RequireRateLimiting(RateLimitPolicies.StandardReads)
+  .WithName(nameof(RetrieveSpecificInvoiceAsync))
+  .WithRequestTimeout(RequestTimeoutPolicies.Crud);
+
+// ASP.NET Core instrumentation automatically creates:
+// - Server span with http.request.method, http.route, http.response.status_code
+// - Parent-child relationship with upstream requests
+// - Correlation headers (traceparent, tracestate)
+//
+// Child spans come from the handler's own InvoicePackageTracing activity (see 3.2), the Cosmos DB
+// broker activities, and the Azure.Cosmos.Operation source. Invoice reads use the raw CosmosClient,
+// not EF Core; EF Core instrumentation applies only to the SQL Server Identity store (AuthDbContext).
+```
+
+---
+
+## 4. Trade-offs and Alternatives
+
+### 4.1 Considered Alternatives
+
+- **Alternative 1: Manual Logging with Serilog**
+  - **Rejected**: Lacks automatic instrumentation, no standardized tracing, manual correlation required
+
+- **Alternative 2: Application Insights SDK Only**
+  - **Rejected**: Vendor lock-in, no OpenTelemetry standard compliance, limited cross-platform support
+
+- **Alternative 3: Custom Tracing Solution**
+  - **Rejected**: Reinventing the wheel, no community support, high maintenance burden
+
+### 4.2 Trade-offs
+
+**Pros**:
+
+- ✅ **Standard Compliance**: OpenTelemetry is CNCF standard with broad adoption
+- ✅ **Zero-Allocation Logging**: Source generators eliminate runtime overhead
+- ✅ **Automatic Instrumentation**: ASP.NET Core, HttpClient, EF Core, and Cosmos DB SDK spans require no per-call code
+- ✅ **Vendor Flexibility**: Can switch exporters without application changes
+- ✅ **Rich Ecosystem**: Extensive instrumentation libraries for .NET
+- ✅ **Azure Integration**: Native support for Application Insights export
+
+**Cons**:
+
+- ❌ **Learning Curve**: Developers must understand Activity/Span concepts
+- ❌ **Configuration Complexity**: Multiple extension methods for full setup
+- ❌ **Package Dependencies**: Requires 9 telemetry NuGet packages (8 `OpenTelemetry.*` packages plus
+  `Azure.Monitor.OpenTelemetry.Exporter`; see [Appendix A](#appendix-a-nuget-dependencies))
+- ❌ **Dual Telemetry**: The App Service Application Insights agent (`~3`) runs alongside OpenTelemetry export; the
+  `Microsoft.ApplicationInsights*` SDK packages are still referenced but not initialized in code
+
+---
+
+## 5. Performance Considerations
+
+The implementation uses source-generated logging for recurring events and bounded metric labels to control allocation and cardinality.
+OpenTelemetry providers perform their configured batching/export behavior.
+
+No custom trace sampler is currently registered; do not claim a production sampling percentage without adding and testing one.
+
+Console exporters are added when `Debugger.IsAttached`, not through a DEBUG conditional compilation contract. Activity/listener absence must
+not affect business behavior.
+
+---
+
+## 6. Security Considerations
+
+The ASP.NET Core request enrichment records the remote IP as the `http.client.ip` span tag and, when a `sub` or `userId` claim is present,
+that value as the `enduser.id` span tag and `enduser.id` baggage. `ActivityEnrichingProcessor` copies baggage into `baggage.*` tags on spans
+that carry it. No consent gate is implemented for that enrichment. Treat these values as personal data when defining access, retention,
+export, or deletion policy.
+
+Application code must not add OCR/scan content, names, prompts, request bodies, credentials, authorization headers, connection strings, or
+raw provider responses to telemetry. The current shared exception recorder still emits exception type, message, and stack trace, and several
+generated exception logs accept `exception.Message`; these are implemented privacy debts, not redacted patterns.
+
+The generative chat client sets `EnableSensitiveData = false`. Keep it off, because it would add prompts and answers to its telemetry.
+
+Telemetry region and retention are deployment/configuration concerns. The repository's current infrastructure parameters and Azure resource
+settings are authoritative; this RFC does not assert a compliance region or fixed retention period.
+
+---
+
+## 7. Testing Strategy
+
+### 7.1 Unit Tests
+
+**Approach**: Test telemetry configuration without actual export. The example is illustrative; the live wiring tests are
+`AddOTelTracing_WiresAspNetCoreFilter` and `AddOTelTracing_WiresHttpClientFilter` in `HealthTraceFilterTests`.
+
+```csharp
+[TestMethod]
+public void AddOTelTracing_ShouldRegisterActivitySources()
+{
+  // Arrange
+  var builder = WebApplication.CreateBuilder();
+  builder.Services.AddSingleton<IOptionsManager>(
+    new FakeOptionsManager(new LocalOptions()));
+
+  // Act
+  builder.AddOTelTracing();
+
+  // Assert
+  var serviceProvider = builder.Services.BuildServiceProvider();
+  var tracerProvider = serviceProvider.GetService<TracerProvider>();
+  Assert.IsNotNull(tracerProvider);
+}
+```
+
+### 7.2 Integration Tests
+
+**Approach**: Verify spans with an `ActivityListener`. Invoice tests use the `InvoiceActivityRecorder` helper
+(`sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Helpers/InvoiceActivityRecorder.cs`), which listens to the
+`arolariu.Backend.Domain.Invoices` source. In-memory exporter tests (`OpenTelemetry.Exporter.InMemory`) cover the health-check metrics and
+middleware. The example is illustrative.
+
+```csharp
+[TestMethod]
+public async Task CreateInvoice_ShouldCreateActivitySpan()
+{
+  // Arrange
+  using var activities = new InvoiceActivityRecorder();
+
+  // Act
+  await invoiceProcessingService.CreateInvoice(testInvoice, testInvoice.UserIdentifier, CancellationToken.None);
+
+  // Assert
+  Assert.IsNotNull(activities.FindActivity("CreateInvoice"));
+}
+```
+
+The live suites for each contract:
+
+| Contract                                            | Evidence                                                                                            |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Span name, kind, parent, status, and tags           | `InvoiceActivityRecorder` in the Invoices test helpers                                              |
+| Metric values and labels                            | `InvoiceMetricRecorder` in the Invoices test helpers                                                |
+| No forbidden content in endpoint spans              | `InvoiceEndpointsTelemetryPrivacyTests`                                                             |
+| No sensitive arguments in analysis logs and metrics | `AnalysisTelemetryTests`                                                                            |
+| Trace continuity through the queue                  | `InvoiceProcessingServiceCurrentArchitectureTests`                                                  |
+| Health probe suppression                            | `HealthTelemetryPolicyTests`, `HealthTraceFilterTests`, `HealthTelemetrySuppressionMiddlewareTests` |
+| Failed health check counting                        | `HealthCheckMetricsTests`                                                                           |
+
+### 7.3 Observability Tests
+
+**Approach**: Validate telemetry appears in Azure Application Insights
+
+- Manual validation using Azure Portal Application Map
+- Query Kusto logs for expected trace patterns
+- Alert testing for critical scenarios
+
+---
+
+## 8. Migration Guide
+
+### 8.1 Breaking Changes
+
+**None** - This is the initial observability implementation.
+
+### 8.2 Migration from Legacy Logging
+
+**For developers adding new features**:
+
+1. **Replace manual logging**:
+
+   ```csharp
+   // Before
+   logger.LogWarning($"exp returned HTTP {(int)response.StatusCode} for config key '{name}'.");
+
+   // After
+   logger.LogConfigKeyHttpError((int)response.StatusCode, name);
    ```
 
-3. Keep the message template stable, and pass only values that [Privacy](#privacy) allows.
-4. Log an event in one layer. Let the trace connect it to the others.
+2. **Add activity tracing**:
 
-An event ID is a contract. Alerts and saved queries can depend on it, so treat a new number for an existing event as a breaking change.
+   ```csharp
+   // Add to service methods
+   using var activity = InvoicePackageTracing.StartActivity(nameof(MethodName));
+   ```
 
-### Query traces
+3. **Use appropriate activity source**:
+   - Common infrastructure: `CommonPackageTracing`
+   - Core application: `CorePackageTracing`
+   - Authentication: `AuthPackageTracing`
+   - Invoice domain: `InvoicePackageTracing`
 
-All spans and logs of one trace:
+---
 
-```kusto
-union requests, dependencies, traces, exceptions
-| where operation_Id == "<trace-id>"
-| order by timestamp asc
+## 9. Documentation Requirements
+
+- [x] XML documentation on all telemetry classes
+- [x] Usage guides in [`docs/backend/opentelemetry-guide.md`](../backend/opentelemetry-guide.md),
+      [`docs/backend/distributed-tracing.md`](../backend/distributed-tracing.md), and
+      [`docs/backend/event-id-registry.md`](../backend/event-id-registry.md)
+- [x] Architecture diagram showing telemetry flow
+- [ ] Azure Application Insights dashboard setup guide
+- [ ] Runbook for common troubleshooting scenarios using telemetry
+
+---
+
+## 10. Future Work
+
+### 10.1 Planned Enhancements
+
+- **Business KPI Dashboards**: Throughput and latency views (for example invoices processed per hour) built on the existing
+  `invoices.operations` and `invoices.operations.duration` metrics
+- **Span Events**: Fine-grained operation markers within long-running activities, beyond the current `invoice.soft_deleted` and
+  `access.denied` events
+- **Baggage Propagation**: Cross-service propagation of additional context (for example user preferences); today only `enduser.id` is added
+  as baggage
+- **Auto-Instrumentation**: Eliminate manual activity creation via source generators
+- **OpenTelemetry Collector**: Deploy OTEL Collector for advanced filtering/routing
+- **Distributed Context**: Propagate business context (tenant ID, user roles) across boundaries
+
+### 10.2 Deprecation Plan
+
+- **Phase Out Application Insights SDK**: Remove the unused `Microsoft.ApplicationInsights`, `Microsoft.ApplicationInsights.AspNetCore`, and
+  `Microsoft.ApplicationInsights.DependencyCollector` package references, and decide whether to keep the App Service Application Insights
+  agent
+- **Timeline**: TBD (the original Q2 2026 target has passed)
+
+---
+
+## 11. References
+
+- [OpenTelemetry .NET Documentation](https://opentelemetry.io/docs/instrumentation/net/)
+- [Azure Monitor OpenTelemetry Exporter](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable)
+- [W3C Trace Context Specification](https://www.w3.org/TR/trace-context/)
+- [.NET Source Generators (LoggerMessage)](https://learn.microsoft.com/en-us/dotnet/core/extensions/logger-message-generator)
+- [Application Insights Documentation](https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview)
+
+---
+
+## 12. Appendices
+
+### Appendix A: NuGet Dependencies
+
+The API uses Central Package Management. Versions are pinned in `sites/api.arolariu.ro/Directory.Packages.props`:
+
+```xml
+<PackageVersion Include="Azure.Monitor.OpenTelemetry.Exporter" Version="1.10.0" />
+<PackageVersion Include="OpenTelemetry" Version="1.20.1" />
+<PackageVersion Include="OpenTelemetry.Api" Version="1.20.1" />
+<PackageVersion Include="OpenTelemetry.Exporter.Console" Version="1.20.1" />
+<PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
+<PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
+<PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.1" />
+<PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.20.1-beta.1" />
+<PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.20.1" />
+<PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.20.1" />
 ```
 
-Time spent in endpoints and Brokers:
+`sites/api.arolariu.ro/src/Common/arolariu.Backend.Common.csproj` references the runtime packages without versions, for example
+`<PackageReference Include="OpenTelemetry" />`. `OpenTelemetry.Exporter.InMemory` is referenced only by the Core test project.
 
-```kusto
-union requests, dependencies
-| where tostring(customDimensions["service.layer"]) != ""
-| project timestamp, name, duration, success, operation_Id,
-          layer = tostring(customDimensions["service.layer"]),
-          operation = tostring(customDimensions["operation.type"])
-| order by timestamp asc
+### Appendix B: Activity Naming Conventions
+
+**Pattern**: Use method name as activity display name. The exp configuration spans are the exception: `exp.config.fetch`, `exp.ping`, and
+`exp.config.refresh-cycle`.
+
+```csharp
+// ✅ Correct
+using var activity = InvoicePackageTracing.StartActivity(nameof(CreateInvoice));
+
+// ❌ Incorrect
+using var activity = InvoicePackageTracing.StartActivity("create_invoice");
 ```
 
-The layers in between do not set `service.layer`. Follow `operation_ParentId` to see them.
+**Benefits**:
 
-Cosmos DB request charge:
+- Consistent naming across codebase
+- Refactoring-safe (renames propagate automatically)
+- IDE autocomplete support
+
+### Appendix C: Azure Application Insights Query Examples
+
+**Find slow invoice creation requests**:
 
 ```kusto
 dependencies
-| extend requestCharge = todouble(customDimensions["db.cosmosdb.request_charge"])
-| where isnotnull(requestCharge)
-| summarize average = avg(requestCharge), p95 = percentile(requestCharge, 95), calls = count()
-  by tostring(customDimensions["db.operation"]), tostring(customDimensions["db.cosmosdb.container"])
+| where name == "CreateInvoice"
+| where duration > 5000 // > 5 seconds
+| project timestamp, duration, success, resultCode
+| order by duration desc
 ```
 
-Check a query against current data before you use it in an alert.
+**Trace request through all layers**:
 
-### Testing
+```kusto
+union traces, requests, dependencies
+| where operation_Id == "4bf92f3577b34da6a3ce929d0e0e4736"
+| project timestamp, itemType, name, message, duration
+| order by timestamp asc
+```
 
-| Contract                                             | Evidence                                                                                                                       |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Span name, kind, parent, status, and tags            | `InvoiceActivityRecorder` in the Invoices test helpers                                                                         |
-| Metric values and labels                             | `InvoiceMetricRecorder` in the Invoices test helpers                                                                           |
-| No forbidden content in endpoint spans               | `InvoiceEndpointsTelemetryPrivacyTests`                                                                                        |
-| No sensitive parameters in analysis logs and metrics | `AnalysisTelemetryTests`                                                                                                       |
-| Trace continuity through the queue                   | `InvoiceProcessingServiceCurrentArchitectureTests`                                                                             |
-| Health suppression and failure counting              | `HealthTelemetryPolicyTests`, `HealthTraceFilterTests`, `HealthTelemetrySuppressionMiddlewareTests`, `HealthCheckMetricsTests` |
+---
 
-## References
-
-- [`src/Common/Telemetry`](https://github.com/arolariu/arolariu.ro/tree/main/sites/api.arolariu.ro/src/Common/Telemetry)
-- [Azure observability resources](https://github.com/arolariu/arolariu.ro/blob/main/infra/Azure/Bicep/observability/README.md)
-- [OpenTelemetry for .NET](https://opentelemetry.io/docs/instrumentation/net/)
-- [Azure Monitor OpenTelemetry](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable)
-- [W3C Trace Context](https://www.w3.org/TR/trace-context/)
-- [Compile-time logging source generation](https://learn.microsoft.com/en-us/dotnet/core/extensions/logger-message-generator)
+**Document Version**: 1.1.0 **Last Updated**: 2026-12-31 **Reviewed By**: Alexandru Olariu **Status**: Implemented

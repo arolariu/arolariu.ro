@@ -154,18 +154,20 @@ shadows.
 not rely on `font-weight` to build hierarchy; build it with size, color and spacing.
 
 **The Token Reach Rule.** Colors reach the screen through the token layers. A literal hex in a component breaks presets and dark mode. The
-hero call to action (`white` on `black`) and the globe (`#8B5CF6` and `#6366F1` in `TechSphere.tsx`) are fixed, and 13 CSS Modules still
+hero call to action (`white` on `black`) and the globe (`#8B5CF6` and `#6366F1` in `TechSphere.tsx`) are fixed, and 11 CSS Modules still
 contain hex values; treat them as debt, not precedent.
 
 ## Colors
 
 The palette is a neutral bench plus a three-color triad. All values below are the **light** theme and match the HSL channel tokens in the
-site stylesheet; dark counterparts follow in a table. Names describe the role; exact values sit in parentheses.
+site stylesheet (`src/styles/base/_globals.scss`); dark counterparts follow in a table. Names describe the role; exact values sit in
+parentheses.
 
 ### Primary
 
 - **Royal Blue** (`hsl(221.2 83.2% 53.3%)`, about `rgb(37 99 235)`): the brand anchor. Used for focus rings, text selection, the footer slab
-  and the leading stop of the gradient. On white it measures 5.2:1, so it is safe for text and icons on paper.
+  and the leading stop of the gradient. On white it measures 5.2:1, so it is safe for text and icons on paper. The dark-mode blue measures
+  about 4.2:1 on black, so keep it to large text, icons and fills there.
 - **Royal Blue Foreground** (`hsl(210 40% 98%)`): text and icons placed on Royal Blue. Measured at 4.94:1 against the footer slab.
 - **Library Blue** (`oklch(0.488 0.243 264.376)`): the deeper blue that the shared component library uses for its own primary fill. It is a
   second blue next to Royal Blue; see the Two-Blues Rule.
