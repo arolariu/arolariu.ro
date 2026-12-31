@@ -21,6 +21,8 @@ internal static class WebsiteResources
       })
       // Next replaces Aspire's CA bundle with mkcert's; Node must also trust the OS's API development certificate.
       .WithEnvironment("NODE_USE_SYSTEM_CA", "1")
+      // The exp launcher (`exp run`) reads this label of the emulator's build-time document before `next dev` starts.
+      .WithEnvironment("SITE_ENV", "DEVELOPMENT")
       .WithIconName("Globe")
       .WithHttpHealthCheck("/api/health/")
       .WithDevelopmentCertificateRenewal(

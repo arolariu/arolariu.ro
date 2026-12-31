@@ -43,11 +43,21 @@ export const SELFHOST_CERTIFICATES: Readonly<Record<string, string>> = {
   "infra/Local/Management/certs/local-key.pem": "local-key",
 };
 
-/** Gitignored exp seed-file bind mount and website build secret the start action requires. */
+/** Gitignored exp seed file the start action requires as a bind mount. */
 export const SELFHOST_PRIVATE_CONFIGURATION: Readonly<Record<string, string>> = {
   "sites/exp.arolariu.ro/config.local.json": "{}",
-  "sites/arolariu.ro/.env": "SITE_ENV=DEVELOPMENT",
 };
+
+/** The exp build-time document a selfhost run reads the website build values from. */
+export const SELFHOST_EXP_BUILD_DOCUMENT = {
+  "Site:Environment": "DEVELOPMENT",
+  "Site:Name": "dev.arolariu.ro",
+  "Site:Url": "http://localhost:3000",
+  "Auth:Clerk:PublishableKey": "pk_test_exp",
+} as const;
+
+/** The origin selfhost reads exp's build-time document from (exp's published host port). */
+const selfhostExpOrigin = "http://localhost:5002";
 
 /**
  * A Cosmos emulator answer, `"refused"` for a connection the emulator refuses (a transport failure),
@@ -78,6 +88,8 @@ export interface SelfhostFixtureOptions {
   readonly process?: (command: string, args: readonly string[]) => ProcessAnswer;
   /** Answers every Cosmos request by path; defaults to `201 {}`. */
   readonly cosmos?: (path: string) => CosmosAnswer;
+  /** Answers each exp build-time request by its 1-based attempt; defaults to the complete {@link SELFHOST_EXP_BUILD_DOCUMENT}. */
+  readonly exp?: (attempt: number) => CosmosAnswer;
   /** Makes one blob step fail. */
   readonly blobFailure?: BlobFailure;
   /** Omit the website package manifest to exercise attribution preparation failure. */
@@ -251,15 +263,24 @@ export function selfhostFixture(options: SelfhostFixtureOptions = {}): SelfhostF
 
   const cosmosHttp = Layer.effect(
     HttpClient.HttpClient,
-    Effect.map(Effect.service(HttpClient.HttpClient), (inner) =>
-      HttpClient.make((request, url): Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError> => {
-        if (url.origin !== localCosmosEndpoint) {
+    Effect.map(Effect.service(HttpClient.HttpClient), (inner) => {
+      let expAttempts = 0;
+      return HttpClient.make((request, url): Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError> => {
+        const isExp = url.origin === selfhostExpOrigin;
+        if (url.origin !== localCosmosEndpoint && !isExp) {
           return inner.execute(request);
         }
         const body = requestBody(request);
-        cosmosCalls.push(url.pathname);
-        record({http: request.method, url: url.href, headers: {"Content-Type": body.contentType}, body: body.text});
-        const answer = options.cosmos?.(url.pathname) ?? {status: 201, body: "{}"};
+        if (isExp) {
+          expAttempts += 1;
+          record({http: request.method, url: url.href, headers: {"X-Exp-Target": request.headers["x-exp-target"]}});
+        } else {
+          cosmosCalls.push(url.pathname);
+          record({http: request.method, url: url.href, headers: {"Content-Type": body.contentType}, body: body.text});
+        }
+        const answer = isExp
+          ? (options.exp?.(expAttempts) ?? {status: 200, body: JSON.stringify({config: SELFHOST_EXP_BUILD_DOCUMENT})})
+          : (options.cosmos?.(url.pathname) ?? {status: 201, body: "{}"});
         if (answer === "refused") {
           const cause = new Error(`connect ECONNREFUSED 127.0.0.1:${url.port}`);
           return Effect.fail(new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request, cause})}));
@@ -267,8 +288,8 @@ export function selfhostFixture(options: SelfhostFixtureOptions = {}): SelfhostF
         return answer === "never"
           ? Effect.never
           : Effect.succeed(HttpClientResponse.fromWeb(request, new Response(answer.body, {status: answer.status})));
-      }),
-    ),
+      });
+    }),
   );
 
   const recordingFileSystem = Layer.effect(

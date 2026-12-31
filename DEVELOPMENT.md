@@ -94,7 +94,7 @@ Local configuration lives only in the App Configuration emulator, served by exp.
 **Single-service standalone (no AppHost coordination — fallback only):**
 
 ```bash
-npm run dev:website     # Next.js only — no infra, no AppHost
+npm run dev:website     # Next.js only — no infra, no AppHost (needs EXP_PROXY_URL; see "How Config Works")
 npm run dev:api         # .NET API only — needs infra running separately
 npm run dev:cv          # SvelteKit only
 npm run dev:config-store  # App Configuration emulator for exp — start before dev:exp
@@ -175,8 +175,13 @@ a live database:
 
 ```bash
 npm run setup
-npm run dev:website       # Just the website with hot reload — no AppHost, no infrastructure containers
+npm run dev:config-store  # App Configuration emulator (separate terminal)
+npm run dev:exp           # exp service on http://localhost:5002 (separate terminal)
+EXP_PROXY_URL=http://localhost:5002 npm run dev:website   # Just the website with hot reload — no AppHost, no infrastructure containers
 ```
+
+The website's public build values come from exp, so exp must be reachable at `EXP_PROXY_URL` before `dev:website`, `build:website`, or
+Storybook starts (`$env:EXP_PROXY_URL = "http://localhost:5002"` in PowerShell). Aspire sets it for you.
 
 **Hot reload behavior per service:**
 
@@ -524,10 +529,16 @@ exp endpoint, selfhost Compose sets `http://exp:8080`, and the standalone API (`
 `/api/v1/run-time?for=website` at startup and fetches any other key from `/api/v1/config?name=<key>`. Local website runs fall back to `.env`
 values when exp is unreachable within its 2-second deadline; cloud runs fail startup instead.
 
-For bare-metal local development, environment variables are set via `sites/arolariu.ro/.env`, which `npm run setup` additively populates
-with core local defaults (`SITE_ENV`, `SITE_NAME`, `SITE_URL`) without overwriting existing entries. `npm run generate:env` can also
-(re)generate the root `.env` and copy it over `sites/arolariu.ro/.env`, but it **overwrites both files unconditionally** — treat it as a
-manual, destructive regeneration command, not a step to run after `npm run setup`.
+For bare-metal local development the website's build values are not read from a file. `npm run dev:website`, `npm run build:website`,
+Storybook, and the Playwright web server run through the launcher `node scripts/cli.ts exp run -- <command>`, which reads
+`GET /api/v1/build-time?for=website` from `EXP_PROXY_URL` for the label in `SITE_ENV` (`DEVELOPMENT` unless `SITE_ENV` is `PRODUCTION`;
+Aspire sets `SITE_ENV=DEVELOPMENT`) and hands `SITE_ENV`, `SITE_NAME`, `SITE_URL`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` to the command,
+together with `COMMIT_SHA` and `TIMESTAMP`. `node scripts/cli.ts exp env --format json|github-env|build-args` prints the same values for CI
+and container builds. Next.js refuses to build or serve without `SITE_ENV`, `SITE_URL`, and `SITE_NAME`, naming the missing ones, so a plain
+`npx next dev` fails instead of inlining empty values. `Site:Environment` in the store must match the requested label.
+`sites/arolariu.ro/.env` no longer supplies those values: `npm run setup` still writes it and `npm run generate:env` can still rewrite it,
+but both are being retired, and **`generate:env` overwrites both `.env` files unconditionally** — it is a manual, destructive regeneration
+command, not a step to run after `npm run setup`.
 
 ### Required Variables
 

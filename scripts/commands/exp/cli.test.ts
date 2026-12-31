@@ -95,8 +95,13 @@ describe("exp env", () => {
   });
 
   it("derives_the_label_from_SITE_ENV_when_no_label_is_given", async () => {
-    const result = await run(["exp", "env", "--format", "github-env"], {variables: {SITE_ENV: "PRODUCTION"}});
+    const result = await run(["exp", "env", "--format", "github-env"], {
+      variables: {SITE_ENV: "PRODUCTION"},
+      config: {...publicConfig, "Site:Environment": "Production"},
+    });
 
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("SITE_ENV=PRODUCTION\n");
     expect(requestedUrls(result)).toEqual(["http://localhost:5002/api/v1/build-time?for=website&label=PRODUCTION"]);
   });
 

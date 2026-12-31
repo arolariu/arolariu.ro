@@ -188,13 +188,13 @@ export function fetchWebsiteBuildEnvironment(
     }
     const document = config as Readonly<Record<string, unknown>>;
 
-    const siteEnvironment = readPublicValue(document, "Site:Environment");
+    const siteEnvironmentValue = readPublicValue(document, "Site:Environment");
     const siteName = readPublicValue(document, "Site:Name");
     const siteUrl = readPublicValue(document, "Site:Url");
     const publishableKey = readPublicValue(document, "Auth:Clerk:PublishableKey");
-    if (siteEnvironment === undefined || siteName === undefined || siteUrl === undefined || publishableKey === undefined) {
+    if (siteEnvironmentValue === undefined || siteName === undefined || siteUrl === undefined || publishableKey === undefined) {
       const keys = [
-        ["Site:Environment", siteEnvironment],
+        ["Site:Environment", siteEnvironmentValue],
         ["Site:Name", siteName],
         ["Site:Url", siteUrl],
         ["Auth:Clerk:PublishableKey", publishableKey],
@@ -204,8 +204,16 @@ export function fetchWebsiteBuildEnvironment(
         keys,
       });
     }
+    // The website compares SITE_ENV with the canonical upper-case label (for example the CSP choice), while
+    // the stores spell it `Production` and `Development`; a value for another label would bake the wrong site.
+    if (parseExpLabel(siteEnvironmentValue) !== label) {
+      return yield* new ExpBuildConfigurationInvalid({
+        message: `The exp build-time document for label ${label} must have Site:Environment ${label}.`,
+        keys: ["Site:Environment"],
+      });
+    }
     return {
-      SITE_ENV: siteEnvironment,
+      SITE_ENV: label,
       SITE_NAME: siteName,
       SITE_URL: siteUrl,
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: publishableKey,

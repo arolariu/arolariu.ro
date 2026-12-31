@@ -463,6 +463,8 @@ The exp service is the only source of configuration, so builds receive their pub
 
 - **Allow-listed mapping.** Only `Site:Environment`→`SITE_ENV`, `Site:Name`→`SITE_NAME`, `Site:Url`→`SITE_URL`, and
   `Auth:Clerk:PublishableKey`→`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` are exported. The website build-time document carries no secret.
+  `SITE_ENV` is the canonical upper-case label (`Development` becomes `DEVELOPMENT`) because the website compares it exactly; a
+  `Site:Environment` that names another label fails with `ExpBuildConfigurationInvalid` instead of baking the wrong site.
 - **Strict values.** A value that is missing, not a string, blank, or contains a control character or line break fails with
   `ExpBuildConfigurationInvalid`, naming the keys and never echoing a value, so output appended to `$GITHUB_ENV` cannot inject lines. An
   unreachable exp, a missing `EXP_PROXY_URL`, or a non-success status fails with `ExpUnavailable`.

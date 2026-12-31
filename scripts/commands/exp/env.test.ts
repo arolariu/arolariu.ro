@@ -76,17 +76,54 @@ describe("fetchWebsiteBuildEnvironment", () => {
   }
 
   {
+    const harness = expHarness(JSON.stringify({config: {...publicConfig, "Site:Environment": "Development"}}), {expUrl: LOCAL_EXP});
+    effectTest(
+      "normalizes_the_site_environment_to_the_canonical_upper_case_label",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const environment = yield* fetchWebsiteBuildEnvironment("DEVELOPMENT");
+
+          // Assert
+          expect(environment.SITE_ENV).toBe("DEVELOPMENT");
+        }),
+      harness.layer,
+    );
+  }
+
+  for (const siteEnvironment of ["Production", "Staging"]) {
+    const harness = expHarness(JSON.stringify({config: {...publicConfig, "Site:Environment": siteEnvironment}}), {expUrl: LOCAL_EXP});
+    effectTest(
+      `rejects_site_environment_${siteEnvironment}_for_the_DEVELOPMENT_label`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toEqual(
+            new ExpBuildConfigurationInvalid({
+              message: "The exp build-time document for label DEVELOPMENT must have Site:Environment DEVELOPMENT.",
+              keys: ["Site:Environment"],
+            }),
+          );
+        }),
+      harness.layer,
+    );
+  }
+
+  {
     const harness = expHarness(JSON.stringify({config: publicConfig}), {expUrl: `${LOCAL_EXP}/`});
     effectTest(
       "sends_website_target_header_and_label_without_a_bearer_token_for_a_local_exp",
       () =>
         Effect.gen(function* () {
           // Act
-          yield* fetchWebsiteBuildEnvironment("PRODUCTION");
+          yield* fetchWebsiteBuildEnvironment("DEVELOPMENT");
 
           // Assert
           expect(harness.httpCalls().map((request) => ({method: request.method, url: request.url, headers: request.headers}))).toEqual([
-            {method: "GET", url: `${LOCAL_EXP}${BUILD_TIME_PATH}&label=PRODUCTION`, headers: {"x-exp-target": "website"}},
+            {method: "GET", url: `${LOCAL_EXP}${BUILD_TIME_PATH}&label=DEVELOPMENT`, headers: {"x-exp-target": "website"}},
           ]);
         }),
       harness.layer,
@@ -185,7 +222,9 @@ describe("fetchWebsiteBuildEnvironment", () => {
   }
 
   {
-    const harness = expHarness(JSON.stringify({config: publicConfig}), {expUrl: "https://exp.arolariu.ro"});
+    const harness = expHarness(JSON.stringify({config: {...publicConfig, "Site:Environment": "PRODUCTION"}}), {
+      expUrl: "https://exp.arolariu.ro",
+    });
     effectTest(
       "sends_a_bearer_token_only_to_the_cloud_exp_origin",
       () =>
