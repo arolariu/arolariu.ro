@@ -1,5 +1,5 @@
 ﻿/**
- * Parser for the FastAPI experimental service at `exp.arolariu.ro`. The
+ * Parser for the FastAPI configuration service at `exp.arolariu.ro`. The
  * endpoint follows a similar `{status}` convention to the main site, with
  * one extra value: `"NotReady"` (emitted during warmup/cold-start) maps
  * to `Unhealthy` rather than `Degraded` — a NotReady instance cannot

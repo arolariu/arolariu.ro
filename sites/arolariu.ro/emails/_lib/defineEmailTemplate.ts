@@ -12,8 +12,8 @@ import {createEmailTranslator, DEFAULT_LOCALE, type EmailLocale, type EmailTrans
  * The HOF resolves the locale exactly once per render and constructs the
  * namespace-scoped translator (`t`) from a single `loadMessages` call.
  * Templates must use the translator handed to them in the render context —
- * do not call `loadMessages` themselves; doing so re-parses the bundle and
- * defeats the optimisation.
+ * do not call `loadMessages` themselves; doing so builds a second translator
+ * for messages that are already loaded.
  *
  * `EmailLayout` resolves its own `emails.layout`-scoped translator via the
  * memoised `getLayoutTranslator` helper, so no `tLayout` is threaded
@@ -118,8 +118,8 @@ export type EmailTemplate<P> = ((props: P & {readonly locale?: EmailLocale}) => 
  *   the message bundle, and constructs the namespace-scoped translator
  *   once. Templates must use the translator handed to them — do not call
  *   `loadMessages` or `createEmailTranslator` directly.
- * - **`PreviewProps` is unchanged.** Attach `PreviewProps` to the returned
- *   template the same way as before; the HOF does not interpose on it.
+ * - **`PreviewProps` stays yours.** Attach `PreviewProps` to the returned
+ *   template; only the preview tooling reads it, not the HOF.
  *
  * @example
  * ```ts

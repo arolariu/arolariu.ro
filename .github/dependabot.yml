@@ -554,7 +554,7 @@ updates:
           - "major"
 
   # ===========================================================================
-  # EXPERIMENTAL SERVICE - PYTHON / FASTAPI
+  # CONFIGURATION SERVICE (EXP) - PYTHON / FASTAPI
   # ===========================================================================
   # FastAPI config service: requirements.txt + requirements-dev.txt
   - package-ecosystem: "pip"

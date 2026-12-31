@@ -124,19 +124,20 @@ type DialogMode = Readonly<"view" | "add" | "edit" | "delete" | "share"> | null;
  * dispatching dialogs without required payloads.
  *
  * **Payload Types**:
- * - **Complex objects**: `{invoice: Invoice}`, `{merchant: Merchant}`, etc.
+ * - **Complex objects**: `Invoice`, `Merchant`, `{invoice: Invoice}`, `{scan: CachedScan}`, etc.
  * - **Primitives**: `string` for image URLs
  * - **undefined**: Dialogs with no required data (import/export)
  *
- * **Type Safety**: Compile-time enforcement prevents calling
- * `openDialog("EDIT_INVOICE__ITEMS", "edit")` without an `Invoice` payload.
+ * **Type Safety**: The compiler rejects a payload of the wrong shape. The
+ * `payload` argument is optional, so it does not reject a missing one: the
+ * dialog then receives `null` and must guard against it.
  *
  * **Example**:
  * ```typescript
  * // ✅ Type-safe - payload matches DialogPayloads["EDIT_INVOICE__ITEMS"]
- * openDialog("EDIT_INVOICE__ITEMS", "edit", {invoice});
+ * openDialog("EDIT_INVOICE__ITEMS", "edit", invoice);
  *
- * // ❌ Compile error - missing required payload
+ * // ⚠️ Compiles - the dialog receives a `null` payload
  * openDialog("EDIT_INVOICE__ITEMS", "edit");
  *
  * // ❌ Compile error - wrong payload shape
