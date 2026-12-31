@@ -65,9 +65,11 @@ website `.env` as this secret, without embedding the file in an image or introdu
 
 Frontend `containers:run` requires the generated website `.env`, parses its quoted values and supplies them through the child process
 environment with engine variable-name flags, never secret values in arguments. Exp `containers:run` requires
-`sites/exp.arolariu.ro/config.docker.json` and mounts it read-only through `EXP_LOCAL_CONFIG_PATH`. Neither file is copied into an image.
-Supply runtime configuration privately through the established environment contract. Authentication configuration and migration are owned by
-their separate workstream; this container follow-up does not provision provider-specific cloud settings.
+`sites/exp.arolariu.ro/config.local.json`, mounts it read-only as the seed file (`EXP_SEED_FILE`) and points
+`EXP_APPCONFIG_CONNECTION_STRING` at the local App Configuration emulator on the host (`host.docker.internal:8483`; start it with
+`npm run dev:config-store`). Neither file is copied into an image. Supply runtime configuration privately through the established
+environment contract. Authentication configuration and migration are owned by their separate workstream; this container follow-up does not
+provision provider-specific cloud settings.
 
 Use the package feeds configured for your environment. The image helper accepts `AROLARIU_CONTAINER_NPM_CONFIG`,
 `AROLARIU_CONTAINER_PIP_CONFIG` and `AROLARIU_CONTAINER_NUGET_CONFIG` as paths to private feed-policy files. The corresponding build secret
@@ -322,7 +324,9 @@ A hand-written Compose file must supply what those files do:
   These values are baked into the bundle, so a runtime-only `SITE_ENV` cannot replace them.
 - `INFRA=local` and `EXP_PROXY_URL=http://exp:8080` on both applications. The backend image default `INFRA=unknown` stops API startup, and
   without the override both applications target `http://exp` on port 80 while exp listens on 8080.
-- An exp service built from `Dockerfile.exp` with `sites/exp.arolariu.ro/config.docker.json` mounted read-only.
+- An exp service built from `Dockerfile.exp` with `sites/exp.arolariu.ro/config.local.json` mounted read-only as `EXP_SEED_FILE`, and an App
+  Configuration emulator service (`mcr.microsoft.com/azure-app-configuration/app-configuration-emulator`) that
+  `EXP_APPCONFIG_CONNECTION_STRING` points at. See `infra/Local/Storage/docker-compose.yml` for the exact settings.
 - A frontend probe on `/api/health/`: with `trailingSlash: true`, `/api/health` answers with a 308 redirect, which `curl -f` treats as
   success.
 

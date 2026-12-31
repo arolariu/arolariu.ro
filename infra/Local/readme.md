@@ -237,7 +237,8 @@ The local environment is organized into four main container groups:
 1. **Management** — Traefik reverse proxy with dashboard, plus the Healthchecks dashboard
 
 2. **Storage** — Data persistence and configuration
-   - `exp.arolariu.ro` — experimentation / config proxy (serves all runtime config)
+   - `exp.arolariu.ro` — experimentation / config proxy (serves all runtime config from the App Configuration emulator)
+   - Azure App Configuration emulator (`appconfig`, the only store of configuration)
    - Microsoft SQL Server (auth database)
    - CosmosDB vNext emulator (invoice document store)
    - Azurite (blob storage emulator)
@@ -252,7 +253,7 @@ The local environment is organized into four main container groups:
 ```
 Frontend (localhost:3000)  →  exp (http://exp:8080)  ←  Backend (localhost:5000)
      ↓                            ↓                        ↓
-   Clerk Auth               config.docker.json         CosmosDB / SQL / Azurite
+   Clerk Auth               appconfig emulator         CosmosDB / SQL / Azurite
 ```
 
 The API and website fetch their indexed runtime configuration from the exp service. Each consumer applies its own typed cache/refresh
@@ -296,13 +297,16 @@ Certificates in `Management/certs/` are gitignored.
 
 ### 3. Create local config files
 
-The exp service needs a local config file with your secrets:
+The exp service seeds the App Configuration emulator from a local, gitignored file with your values:
 
 ```bash
 cd sites/exp.arolariu.ro
-cp config.template.json config.docker.json
-# Edit config.docker.json with your real values (Clerk keys, etc.)
+cp config.local.example.json config.local.json
+# Edit config.local.json with your real values (Clerk keys, etc.)
 ```
+
+If you already have a `config.docker.json` from an earlier setup, copy it instead: `cp config.docker.json config.local.json`. It is the same
+shape, and nothing reads `config.docker.json` any more.
 
 The frontend needs Clerk keys for Docker Compose:
 
@@ -315,13 +319,15 @@ echo 'CLERK_SECRET_KEY=sk_test_YOUR_KEY' >> .env
 
 The frontend image build also reads `sites/arolariu.ro/.env` as the `website_env` build secret. Create it with `npm run setup`.
 
-These files are gitignored — they will never be committed. `npm run dev:selfhost` checks that `config.docker.json` and
+These files are gitignored — they will never be committed. `npm run dev:selfhost` checks that `config.local.json` and
 `sites/arolariu.ro/.env` exist as files before starting any stack. Otherwise Docker Compose and podman-compose would create the missing exp
 bind source as a directory, and the frontend build would fail only after the other stacks had started.
 
-Exp configuration is mounted read-only, never baked into its image. Local admin updates change only the in-memory snapshot, as before; edit
-the developer-owned source outside the container for persistent changes and allow the normal refresh. Exp listens on unprivileged port 8080
-internally (host port 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses `/api/ready`, which checks
+The seed file is mounted into exp read-only, never baked into its image. On start, exp adds every key the emulator does not already hold
+(label `DEVELOPMENT`), so values you change through the admin UI survive restarts. The `appconfig` emulator stores its data in the named
+volume `arolariu-selfhost-appconfig-1.2.0`; `dev:selfhost:stop` preserves it. Exp starts after the emulator and retries
+(`restart: on-failure:10`) because the distroless emulator image has no shell for a Compose healthcheck. Exp listens on unprivileged port
+8080 internally (host port 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses `/api/ready`, which checks
 configuration readability, not upstream storage or identity-service availability.
 
 Selfhost SQL and Cosmos now store data in the named volumes `arolariu-selfhost-mssql-data` and `arolariu-selfhost-cosmos-data`. These are
@@ -378,7 +384,8 @@ existence alone is not sufficient.
 
 ### How config flows locally
 
-1. **exp** loads `config.docker.json` at startup (contains all config keys)
+1. **exp** seeds the `appconfig` emulator from `config.local.json` at startup (adding only missing keys), then loads every key from the
+   emulator
 2. **API** fetches its indexed configuration values from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
 3. **Website** fetches config keys on demand from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
 4. **Ordinary website config values** use the server-declared refresh interval in the process-local cache, with stale fallback while its
@@ -388,8 +395,9 @@ existence alone is not sufficient.
 
 ### Changing config at runtime
 
-Open http://localhost:5002/admin to view and edit config values. Changes are ephemeral (reset on container restart). Consumers may retain a
-value until its current refresh interval expires; feature-flag reads refresh on each request.
+Open http://localhost:5002/admin to view and edit config values. Edits are written to the `appconfig` emulator, so they persist across
+container restarts and `dev:selfhost:stop`/`start`; editing `config.local.json` later does not overwrite a key the emulator already holds.
+Consumers may retain a value until its current refresh interval expires; feature-flag reads refresh on each request.
 
 ## Container runtime engines
 
@@ -481,6 +489,19 @@ npm run containers:compose -- --engine podman --file infra/Local/Storage/docker-
 
 Every command uses the selected engine adapter. The helper does not support `--engine docker`.
 
+### Standalone configuration store (no Aspire, no selfhost)
+
+`npm run dev:exp` needs an App Configuration emulator on `localhost:8483`. Start only the emulator with `npm run dev:config-store`, or pick
+the engine explicitly (the script takes it from `AROLARIU_CONTAINER_ENGINE` or your persisted local tooling configuration):
+
+```powershell
+npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/docker-compose.yml -- up -d
+```
+
+Then run `npm run dev:exp`. exp seeds the emulator from `sites/exp.arolariu.ro/config.local.json` on every start and keeps your admin edits.
+The standalone store uses its own volume, `arolariu-standalone-appconfig-1.2.0`, and port 8483, so stop it before starting Aspire or
+selfhost (`npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/docker-compose.yml -- down`).
+
 ## Stopping the Environment
 
 ```bash
@@ -564,8 +585,8 @@ npm run dev:selfhost -- --engine rancher
 
 | Issue                   | Solution                                                                                                                              |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Port conflicts          | Ensure ports 80, 443, 8080, 1234, 3000, 5000, 5002, 6379, 8081, 8082, and 10000–10002 are free                                        |
-| `exp` not starting      | Check `config.docker.json` exists and is valid JSON                                                                                   |
+| Port conflicts          | Ensure ports 80, 443, 8080, 1234, 3000, 5000, 5002, 6379, 8081, 8082, 8483, and 10000–10002 are free                                  |
+| `exp` not starting      | Check `config.local.json` exists and is valid JSON, and that the `appconfig` container is running (exp retries up to 10 times)        |
 | Clerk auth errors       | Verify Clerk keys in `Frontend/.env` match your Clerk dashboard                                                                       |
 | Scan images not loading | Ensure the current selfhost bootstrap configured Azurite CORS and the required container                                              |
 | Invoice creation fails  | Check CosmosDB containers exist with correct partition keys                                                                           |

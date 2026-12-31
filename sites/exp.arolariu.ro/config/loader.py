@@ -10,7 +10,6 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from config.emulator import LOCAL_LABEL, load_emulator_config
@@ -72,12 +71,6 @@ _config_by_label: dict[str, tuple[ConfigSnapshot, float]] = {}
 _label_epoch = 0
 
 
-def _service_root() -> Path:
-    """Return the exp service root regardless of the current module location."""
-
-    return Path(__file__).resolve().parent.parent
-
-
 def _is_refresh_due(current_time: float | None = None) -> bool:
     """Determine whether automatic refresh should run for the current snapshot."""
 
@@ -93,15 +86,6 @@ def _is_refresh_due(current_time: float | None = None) -> bool:
 
     now = current_time if current_time is not None else time.monotonic()
     return (now - _last_loaded_at) >= refresh_interval_seconds
-
-
-def _resolve_local_config_paths() -> tuple[Path, Path]:
-    """Resolve the primary and fallback config paths for local-mode loading."""
-
-    local_path = os.getenv("EXP_LOCAL_CONFIG_PATH", "").strip()
-    primary_path = Path(local_path) if local_path else _service_root() / "config.json"
-    fallback_path = _service_root() / "config.template.json"
-    return primary_path, fallback_path
 
 
 def _normalize_config_snapshot(payload: Mapping[object, object]) -> ConfigSnapshot:
@@ -120,40 +104,6 @@ def resolve_environment_label() -> str:
         or "Development"
     )
     return "PRODUCTION" if environment == "Production" else "DEVELOPMENT"
-
-
-def _load_local_config() -> ConfigSnapshot:
-    """Load configuration from the service-local JSON files for local development."""
-
-    config_path, template_path = _resolve_local_config_paths()
-    if not config_path.exists():
-        if template_path.exists():
-            logger.warning(
-                "Local config not found at %s; loading template from %s",
-                config_path,
-                template_path,
-            )
-            config_path = template_path
-        else:
-            logger.warning("Local config not found at %s, using empty config", config_path)
-            return {}
-
-    try:
-        with config_path.open("r", encoding="utf-8") as handle:
-            payload = json.load(handle)
-    except (OSError, json.JSONDecodeError) as exception:
-        logger.error("Failed to load local config from %s: %s", config_path, exception)
-        return {}
-
-    if not isinstance(payload, dict):
-        logger.error(
-            "Local config root must be a JSON object at %s, but found %s",
-            config_path,
-            type(payload).__name__,
-        )
-        return {}
-
-    return _normalize_config_snapshot(payload)
 
 
 def _load_azure_config(label: str | None = None) -> ConfigSnapshot:
@@ -194,10 +144,10 @@ def _load_config_for_infrastructure(infra: str) -> ConfigSnapshot:
     if infra == "azure":
         return _load_azure_config()
 
-    if get_appconfig_connection_string() is not None:
-        return load_emulator_config(LOCAL_LABEL)
+    if get_appconfig_connection_string() is None:
+        raise RuntimeError("EXP_APPCONFIG_CONNECTION_STRING is required when INFRA=local")
 
-    return _load_local_config()
+    return load_emulator_config(LOCAL_LABEL)
 
 
 def _load_config_for_label(label: str) -> ConfigSnapshot:
@@ -331,7 +281,7 @@ def get_config_for_label(label: str) -> ConfigSnapshot:
     """Return a configuration snapshot for the given App Configuration label.
 
     Only ``DEVELOPMENT`` and ``PRODUCTION`` labels are accepted. Unknown labels fall back to the default
-    snapshot. The local emulator (and the legacy local JSON file) hold a single live label
+    snapshot. The local emulator holds a single live label
     (:data:`config.emulator.LOCAL_LABEL`), so a local exp serves its default snapshot for every requested label:
     callers such as the API always ask for ``PRODUCTION``, whichever environment they run in. Only Azure App
     Configuration is label-aware.
@@ -439,20 +389,6 @@ def get_config_stats() -> ConfigLoaderStats:
             load_count=_load_count,
             last_loaded_at=_last_loaded_at_utc.isoformat() if _last_loaded_at_utc is not None else None,
         )
-
-
-def update_config_value(key: str, value: str) -> bool:
-    """Update a single key in the in-memory config snapshot.
-
-    Returns ``True`` if the key already existed, ``False`` if it was newly
-    created.  The change lives in memory only and is lost on process restart; edits that must persist go through
-    :func:`config.emulator.write_emulator_value` or Azure App Configuration.
-    """
-
-    with _config_lock:
-        existed = key in _config
-        _config[key] = value
-        return existed
 
 
 def _parse_bool(value: str) -> bool | None:

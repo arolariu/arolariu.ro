@@ -1,0 +1,28 @@
+# Standalone Azure App Configuration emulator for `npm run dev:exp`.
+#
+# exp.arolariu.ro reads and seeds its configuration from this store. Aspire and selfhost run their own
+# emulator, so this file is only for running exp (and the services that call it) without either.
+# The image is distroless (no shell), so it has no healthcheck. The credential is a committed,
+# non-secret loopback value.
+
+name: "arolariu-config-store"
+
+volumes:
+  appconfig-data:
+    name: arolariu-standalone-appconfig-1.2.0
+
+services:
+  appconfig:
+    image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51"
+    container_name: "config-store"
+    environment:
+      Tenant__HmacSha256Enabled: "true"
+      Tenant__AccessKeys__0__Id: "arolariu-local"
+      Tenant__AccessKeys__0__Secret: "bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx"
+      Tenant__AnonymousAuthEnabled: "true"
+      Authentication__Anonymous__AnonymousUserRole: "Owner"
+    ports:
+      - "127.0.0.1:8483:8483" # App Configuration emulator REST endpoint
+    volumes:
+      - "appconfig-data:/app/.aace"
+    restart: "unless-stopped"

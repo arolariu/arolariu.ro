@@ -501,7 +501,7 @@ describe("pythonDoctorModule", () => {
   });
 
   it("fails python.configuration when issues exist", async () => {
-    const facts = healthyPythonFacts({configurationIssues: ["config.docker.json is missing required key 'Site:Name'."]});
+    const facts = healthyPythonFacts({configurationIssues: ["config.local.json is missing required key 'Site:Name'."]});
     const fixture = createPythonFixture({outcome: {kind: "available", value: facts, durationMs: 0}});
 
     const results = await fixture.run();

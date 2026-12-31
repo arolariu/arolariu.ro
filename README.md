@@ -323,6 +323,7 @@ npm run storybook --workspace packages/components  # 🧩 Storybook → http://l
 npm run dev:api            # ⚙️ API → http://localhost:5000
 npm run dev:cv             # 📄 CV → http://localhost:5173
 npm run dev:docs           # 📚 Docs → http://localhost:3100
+npm run dev:config-store   # 🗄️ App Configuration emulator for exp (start before dev:exp)
 npm run dev:exp            # 🐍 exp config service → http://localhost:5002
 npm run dev:status         # 📟 Status page → http://localhost:5174
 ```

@@ -318,7 +318,7 @@ function diagnoseConfiguration(ctx: Readonly<ModuleRunContext>, facts: Readonly<
     startedAt,
     "python.configuration",
     "Configuration parity",
-    "config.docker.json satisfies every key required by config.template.json.",
+    "config.local.json satisfies every key required by config.local.example.json.",
     ["No configuration issues detected."],
   );
 }

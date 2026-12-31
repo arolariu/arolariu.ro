@@ -1,4 +1,4 @@
-"""Admin UI for viewing and editing the in-memory config snapshot."""
+"""Admin UI for viewing and editing the configuration snapshot."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from config.emulator import LOCAL_LABEL, persist_emulator_value, scalar_to_text
-from config.loader import get_config, refresh_config, update_config_value
-from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
+from config.loader import get_config, refresh_config
+from config.settings import get_runtime_infra_mode
 from security.authz import AZURE_INFRA_MODE, LOCAL_INFRA_MODES
 
 logger = logging.getLogger(__name__)
@@ -188,9 +188,9 @@ async def admin_put_config(
     """Update a single config value.
 
     When ``label`` is provided in the JSON body and the service runs in Azure
-    mode, writes the value directly to Azure App Configuration for that label.
-    With a local App Configuration emulator, writes to its single label and
-    refreshes the snapshot. Otherwise updates only the in-memory snapshot.
+    mode, writes the value directly to Azure App Configuration for that label;
+    Azure mode without a label is rejected. In local mode, writes to the App
+    Configuration emulator's single label and refreshes the snapshot.
     """
 
     auth_error = _require_auth(authorization)
@@ -229,12 +229,13 @@ async def admin_put_config(
             logger.warning("Failed to set config key '%s' (label=%s): %s", key, label, exc)
             return JSONResponse({"error": f"Failed to persist: {exc}"}, status_code=500)
 
-    if not _is_azure_mode() and get_appconfig_connection_string() is not None:
+    if not _is_azure_mode():
         return await _put_emulator_value(key, text, label)
 
-    existed = update_config_value(key, text)
-    status = 200 if existed else 201
-    return JSONResponse({"key": key, "value": text, "existed": existed}, status_code=status)
+    return JSONResponse(
+        {"error": "Azure configuration can only be edited by selecting a label"},
+        status_code=400,
+    )
 
 
 async def _put_emulator_value(key: str, value: str, requested_label: object) -> Response:

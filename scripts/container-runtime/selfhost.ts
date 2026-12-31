@@ -110,8 +110,8 @@ function assertPersistentSelfhostStorage(
 }
 
 /**
- * Requires the private, gitignored files the start stacks read: the exp `config.docker.json` bind
- * mount and the website `.env` Frontend build secret.
+ * Requires the private, gitignored files the start stacks read: the exp `config.local.json` seed
+ * bind mount and the website `.env` Frontend build secret.
  *
  * @remarks
  * Docker Compose and podman-compose both create a missing bind source as a directory instead of
@@ -128,7 +128,10 @@ function assertSelfhostPrivateConfiguration(): Effect.Effect<
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* resolveRepositoryPaths(import.meta.url);
     const requiredFiles = [
-      {path: join(paths.expRoot, "config.docker.json"), remedy: "Copy sites/exp.arolariu.ro/config.template.json to config.docker.json."},
+      {
+        path: join(paths.expRoot, "config.local.json"),
+        remedy: "Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.",
+      },
       {path: paths.websiteEnvironment, remedy: "Run `npm run setup` to create it."},
     ];
     for (const {path, remedy} of requiredFiles) {

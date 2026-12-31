@@ -3,6 +3,7 @@
 # - Microsoft NoSQL Server (CosmosDB);
 # - Azure Storage Emulator (Azurite for blob storage);
 # - Redis Cache Server;
+# - Azure App Configuration emulator (the store behind exp.arolariu.ro);
 
 name: "arolariu-storage"
 
@@ -13,6 +14,8 @@ volumes:
     name: arolariu-selfhost-mssql-data
   cosmos-data:
     name: arolariu-selfhost-cosmos-data
+  appconfig-data:
+    name: arolariu-selfhost-appconfig-1.2.0
 
 networks:
   default: {}
@@ -141,6 +144,26 @@ services:
       - "traefik.http.routers.redis.entrypoints=websecure"
       - "traefik.http.routers.redis.tls=true"
 
+  appconfig:
+    # Local Azure App Configuration emulator: the store exp reads and seeds. The image is distroless
+    # (no shell), so it has no healthcheck. The credential is a committed, non-secret loopback value.
+    image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51"
+    container_name: "appconfig"
+    environment:
+      Tenant__HmacSha256Enabled: "true"
+      Tenant__AccessKeys__0__Id: "arolariu-local"
+      Tenant__AccessKeys__0__Secret: "bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx"
+      Tenant__AnonymousAuthEnabled: "true"
+      Authentication__Anonymous__AnonymousUserRole: "Owner"
+    ports:
+      - "127.0.0.1:8483:8483" # App Configuration emulator REST endpoint
+    volumes:
+      - "appconfig-data:/app/.aace"
+    networks:
+      - arolariu-network
+      - default
+    restart: "unless-stopped"
+
   exp:
     profiles: [selfhost]
     build:
@@ -152,9 +175,15 @@ services:
     environment:
       - INFRA=local
       - EXP_CONFIG_REFRESH_INTERVAL_SECONDS=300
-      - EXP_LOCAL_CONFIG_PATH=/app/config.docker.json
+      # Committed, non-secret loopback credential of the local emulator (see the appconfig service).
+      - EXP_APPCONFIG_CONNECTION_STRING=Endpoint=http://appconfig:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx
+      - EXP_SEED_FILE=/app/config.local.json
     volumes:
-      - "../../../sites/exp.arolariu.ro/config.docker.json:/app/config.docker.json:ro"
+      - "../../../sites/exp.arolariu.ro/config.local.json:/app/config.local.json:ro"
+    depends_on:
+      - appconfig
+    # The emulator image has no shell, so a healthcheck is impossible; exp retries until the emulator is up.
+    restart: "on-failure:10"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/ready', timeout=5)"]
       interval: 30s

@@ -52,8 +52,6 @@ flowchart LR
     subgraph LocalSources[Local mode]
         EMULATOR[App Configuration emulator]
         SEED_JSON[config.local.json seed]
-        LOCAL_JSON[config.json legacy]
-        TEMPLATE_JSON[config.template.json legacy]
     end
 
     subgraph AzureSources[Azure mode]
@@ -63,8 +61,6 @@ flowchart LR
 
     LOADER --> EMULATOR
     SEED_JSON -. seeds at startup .-> EMULATOR
-    LOADER --> LOCAL_JSON
-    LOADER --> TEMPLATE_JSON
     LOADER --> APP_CONFIG
     APP_CONFIG --> KEY_VAULT
 ```
@@ -320,9 +316,9 @@ when the caller's identity is allow-listed for more than one of the key's target
 
 `/build-time`, `/run-time`, and `/config` accept an optional `label` that selects an App Configuration label. The value is trimmed and
 uppercased. Only `DEVELOPMENT` and `PRODUCTION` are honored, and only by Azure App Configuration (`INFRA=azure`), which is label-aware. Any
-other value uses the default snapshot (see `EXP_ENVIRONMENT`). A local exp holds one live label, `DEVELOPMENT` (the local emulator, or the
-legacy JSON file), so it serves its default snapshot for every requested label. Azure label-specific snapshots are cached and refreshed on
-the same interval as the default snapshot.
+other value uses the default snapshot (see `EXP_ENVIRONMENT`). A local exp holds one live label, `DEVELOPMENT` (the local emulator), so it
+serves its default snapshot for every requested label. Azure label-specific snapshots are cached and refreshed on the same interval as the
+default snapshot.
 
 The API always sends `label=PRODUCTION`. The website server sends `PRODUCTION` or `DEVELOPMENT`, derived from `SITE_ENV`. Against a local
 exp both receive the same `DEVELOPMENT` values.
@@ -342,15 +338,15 @@ authentication, so never expose the exp port beyond your machine. In Azure mode 
 `api/admin.py`. Any other `INFRA` value (for example a typo such as `locl`) is refused with `500`, so a misspelled mode can never open the
 persistent write path. The caller authorization described under "Security model" applies to `/api/v1/*` only.
 
-With a local App Configuration emulator (`EXP_APPCONFIG_CONNECTION_STRING` set), `PUT /admin/api/config/{key}` writes the value to the
-emulator's single label, `DEVELOPMENT`, and refreshes the snapshot, so the edit survives an exp restart (`persisted: true` in the response;
-`refreshed: false` means the write committed but the snapshot refresh failed; the next read retries it, and the admin page shows the row as
-not applied until then). A body `label` is accepted only when it names `DEVELOPMENT`; any other label is rejected with `400`, because no
-reader serves it. The key is spelled the way the registry or the store already spells it (keys are case-sensitive, so `site:name` edits
-`Site:Name` instead of creating a second key; a registered feature flag is always stored as `FeatureManagement:<id>`, the key the run-time
-document reads), and a blank key or one with control characters is rejected with `400`. The `value` must be a string, number, or boolean
-(numbers and booleans are stored as JSON text such as `true`); an object or array is rejected with `400`. Without the emulator the edit
-stays in memory only and is lost on restart.
+Outside Azure mode, `PUT /admin/api/config/{key}` writes the value to the local emulator's single label, `DEVELOPMENT`, and refreshes the
+snapshot, so the edit survives an exp restart (`persisted: true` in the response; `refreshed: false` means the write committed but the
+snapshot refresh failed; the next read retries it, and the admin page shows the row as not applied until then). A body `label` is accepted
+only when it names `DEVELOPMENT`; any other label is rejected with `400`, because no reader serves it. The key is spelled the way the
+registry or the store already spells it (keys are case-sensitive, so `site:name` edits `Site:Name` instead of creating a second key; a
+registered feature flag is always stored as `FeatureManagement:<id>`, the key the run-time document reads), and a blank key or one with
+control characters is rejected with `400`. The `value` must be a string, number, or boolean (numbers and booleans are stored as JSON text
+such as `true`); an object or array is rejected with `400`. If the emulator cannot be reached the request fails with `500` rather than
+editing an in-memory copy. In Azure mode the request must select a label; without one it is rejected with `400`.
 
 ## Endpoint access patterns
 
@@ -744,17 +740,20 @@ az rest --method PUT --headers "Content-Type=application/json" --url "..." --bod
 
 ### Local
 
-With `EXP_APPCONFIG_CONNECTION_STRING` set, exp reads the local Azure App Configuration emulator (its single label, `DEVELOPMENT`, whatever
-`EXP_ENVIRONMENT` says) and never reads a configuration file at request time:
+Local mode (`INFRA=local`) requires `EXP_APPCONFIG_CONNECTION_STRING`: exp reads the local Azure App Configuration emulator (its single
+label, `DEVELOPMENT`, whatever `EXP_ENVIRONMENT` says) and never reads a configuration file at request time. Without the connection string,
+startup and label requests fail with `EXP_APPCONFIG_CONNECTION_STRING is required when INFRA=local`; there is no JSON fallback.
 
-- The emulator is the only place local values live. It is created by the Aspire stack (`appconfig`, port `8483`).
+- The emulator is the only place local values live. Aspire (`appconfig`, port `8483`), selfhost (`infra/Local/Storage/docker-compose.yml`)
+  and standalone development (`npm run dev:config-store`, `infra/Local/ConfigStore/docker-compose.yml`) each run it.
 - At startup (`INFRA=local` and a connection string, plus `EXP_SEED_FILE` or `EXP_SEED_OVERRIDE__*` variables) exp seeds the emulator from
-  the developer-owned, git-ignored `config.local.json` (copy `config.local.example.json` to start). Developer keys are added only when
-  missing, so values edited later through `/admin` are never overwritten; a registered key is stored with the registry's spelling even if
-  the file spells it in another case, a registered feature flag seeded by its bare name is stored as `FeatureManagement:<id>`, and two
-  spellings of one key fail startup; JSON strings, numbers, and booleans are stored as text (`true` -> `"true"`), while `null`, objects, and
-  arrays fail startup naming the key. A required key that still holds the example file's `<replace-...>` placeholder also fails startup,
-  naming the key; an optional key with a placeholder is not stored, so filling it in later still seeds it.
+  the developer-owned, git-ignored `config.local.json` (copy `config.local.example.json` to start; an old `config.docker.json` has the same
+  shape and can be copied over). Developer keys are added only when missing, so values edited later through `/admin` are never overwritten;
+  a registered key is stored with the registry's spelling even if the file spells it in another case, a registered feature flag seeded by
+  its bare name is stored as `FeatureManagement:<id>`, and two spellings of one key fail startup; JSON strings, numbers, and booleans are
+  stored as text (`true` -> `"true"`), while `null`, objects, and arrays fail startup naming the key. A required key that still holds the
+  example file's `<replace-...>` placeholder also fails startup, naming the key; an optional key with a placeholder is not stored, so
+  filling it in later still seeds it.
 - AppHost-owned infrastructure keys are passed as `EXP_SEED_OVERRIDE__<Key with ":" written "__">` (for example
   `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`) and are upserted on every start, with or without a seed file, so they track the running
   containers. An override must name a key the registry or the seed file declares; a typo stops startup instead of storing a key no reader
@@ -763,10 +762,6 @@ With `EXP_APPCONFIG_CONNECTION_STRING` set, exp reads the local Azure App Config
 - If the emulator is unreachable, or holds no keys under its label (for example without `EXP_SEED_FILE` on a fresh volume), exp fails
   instead of serving an empty snapshot. Once a snapshot is loaded, a failed refresh keeps serving that last good snapshot (and logs the
   failure) until the emulator answers again.
-
-Legacy JSON path (deprecated; removed in a later change): without a connection string exp still reads `config.json`, the
-`EXP_LOCAL_CONFIG_PATH` override, or `config.template.json`, and Docker Compose uses `config.docker.json` so containerized callers resolve
-Docker DNS names like `http://exp`.
 
 ### Azure
 
@@ -857,8 +852,7 @@ flowchart LR
 | `EXP_CALLER_INFRA_IDS`                 | Azure only     | Comma-separated principal IDs for Infrastructure UAMI (merged into both targets). Alternative: append the infra ID to both `API_IDS` and `WEBSITE_IDS`                                                                                                                                                                                                                             |
 | `EXP_CONFIG_REFRESH_INTERVAL_SECONDS`  | Optional       | Snapshot refresh interval in seconds (default `300`; `0` disables automatic refresh; invalid or negative values fall back to `300`)                                                                                                                                                                                                                                                |
 | `EXP_LOCAL_SHARED_TOKEN`               | Optional       | Shared token for local/proxy mode                                                                                                                                                                                                                                                                                                                                                  |
-| `EXP_LOCAL_CONFIG_PATH`                | Deprecated     | Path (absolute, or relative to the working directory) to an alternate local config JSON; used only without `EXP_APPCONFIG_CONNECTION_STRING` (selfhost: `/app/config.docker.json`)                                                                                                                                                                                                 |
-| `EXP_APPCONFIG_CONNECTION_STRING`      | Local emulator | Connection string (`Endpoint=http://localhost:8483;Id=...;Secret=...`) of the local App Configuration emulator; when set, local mode reads, seeds, and writes it instead of a JSON file                                                                                                                                                                                            |
+| `EXP_APPCONFIG_CONNECTION_STRING`      | Local          | Connection string (`Endpoint=http://localhost:8483;Id=...;Secret=...`) of the local App Configuration emulator; required when `INFRA=local`, which reads, seeds, and writes it (there is no JSON fallback)                                                                                                                                                                         |
 | `EXP_SEED_FILE`                        | Local emulator | Path to the developer-owned seed JSON (`config.local.json`); read once at startup to add missing keys to the emulator                                                                                                                                                                                                                                                              |
 | `EXP_SEED_OVERRIDE__<Section>__<Name>` | Local emulator | AppHost-owned key (`__` stands for `:`) upserted into the emulator on every start, such as `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`                                                                                                                                                                                                                                           |
 | `EXP_ENVIRONMENT`                      | Optional       | Azure App Configuration label for the default snapshot (requests without an honored `label`): `Production` (exact case) selects `PRODUCTION`; any other value, or unset, selects `DEVELOPMENT`. Falls back to `AZURE_FUNCTIONS_ENVIRONMENT`, then `ENVIRONMENT`. Ignored by the local emulator, which always uses `DEVELOPMENT`. Also used as the telemetry deployment environment |
@@ -913,14 +907,19 @@ Aspire seeds the emulator from the gitignored `config.local.json`. Create it onc
 Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json
 ```
 
-For container parity, `npm run dev:selfhost -- --engine rancher` (or `--engine podman`) still reads the gitignored `config.docker.json`
-until selfhost moves to the emulator; create it from the template:
+For container parity, `npm run dev:selfhost -- --engine rancher` (or `--engine podman`) mounts the same `config.local.json` into exp as
+`EXP_SEED_FILE` and runs its own `appconfig` emulator container (`infra/Local/Storage/docker-compose.yml`), so selfhost data and admin edits
+persist in the `arolariu-selfhost-appconfig-1.2.0` volume.
+
+To run exp without Aspire or selfhost, start the standalone emulator first (it keeps its own `arolariu-standalone-appconfig-1.2.0` volume),
+then exp, which seeds it from `config.local.json`:
 
 ```powershell
-cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
+npm run dev:config-store
+npm run dev:exp
 ```
 
-To start only the exp container:
+To start only the exp container with its emulator:
 
 ```powershell
 docker network create arolariu-network
@@ -953,11 +952,14 @@ cover the same checks.
 ```powershell
 cd sites/exp.arolariu.ro
 $env:INFRA = "local"
+$env:EXP_APPCONFIG_CONNECTION_STRING = "Endpoint=http://localhost:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx"
+$env:EXP_SEED_FILE = "config.local.json"
 python -m uvicorn main:app --host 0.0.0.0 --port 5002
 ```
 
-On POSIX shells, use `INFRA=local python -m uvicorn main:app --host 0.0.0.0 --port 5002`. Without `INFRA`, every `/api/v1/*` request returns
-`500`. From the repository root, `npm run dev:exp` sets `INFRA=local` and starts exp with reload on port 5002.
+On POSIX shells, set the same variables inline. Without `INFRA`, every `/api/v1/*` request returns `500`; with `INFRA=local` and no
+connection string, startup fails. From the repository root, `npm run dev:exp` sets all three variables and starts exp with reload on port
+5002; run `npm run dev:config-store` first.
 
 Local console exporters are enabled by default for traces and metrics. If you also want OpenTelemetry log records printed in addition to the
 normal container logs, set `EXP_OTEL_CONSOLE_LOG_EXPORT_ENABLED=true`.

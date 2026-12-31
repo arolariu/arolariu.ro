@@ -378,9 +378,9 @@ describe("runSelfhost start", () => {
 
   for (const {name, missing, expected} of [
     {
-      name: "exp Docker configuration",
-      missing: "sites/exp.arolariu.ro/config.docker.json",
-      expected: "Copy sites/exp.arolariu.ro/config.template.json to config.docker.json.",
+      name: "exp local configuration seed",
+      missing: "sites/exp.arolariu.ro/config.local.json",
+      expected: "Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.",
     },
     {name: "website build secret", missing: "sites/arolariu.ro/.env", expected: "Run `npm run setup` to create it."},
   ]) {
@@ -408,7 +408,7 @@ describe("runSelfhost start", () => {
     "rejects a private configuration path that a container engine turned into a directory",
     {
       privateConfiguration: {
-        "sites/exp.arolariu.ro/config.docker.json/created-by-engine": "",
+        "sites/exp.arolariu.ro/config.local.json/created-by-engine": "",
         "sites/arolariu.ro/.env": "SITE_ENV=DEVELOPMENT",
       },
     },
@@ -420,8 +420,8 @@ describe("runSelfhost start", () => {
         // Assert
         expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
         expect(error.message.replaceAll("\\", "/")).toContain("Private runtime configuration must be a file: ");
-        expect(error.message.replaceAll("\\", "/")).toContain("sites/exp.arolariu.ro/config.docker.json");
-        expect(error.message).toContain("Remove it, then: Copy sites/exp.arolariu.ro/config.template.json to config.docker.json.");
+        expect(error.message.replaceAll("\\", "/")).toContain("sites/exp.arolariu.ro/config.local.json");
+        expect(error.message).toContain("Remove it, then: Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.");
         expect(formatCalls(fixture)).toHaveLength(podmanPreflightProbeCount + 1);
         expect(fixture.harness.httpCalls()).toEqual([]);
       }),

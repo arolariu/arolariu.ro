@@ -29,7 +29,7 @@ const WORKSPACE_FILES: Readonly<Record<string, string>> = {
   "package.json": JSON.stringify({name: "@arolariu/monorepo"}),
   "sites/arolariu.ro/package.json": JSON.stringify({}),
   "sites/arolariu.ro/.env": "NEXT_PUBLIC_SERVICE_KEY=public-fixture\nRUNTIME_API_KEY=private-runtime-only\n",
-  "sites/exp.arolariu.ro/config.docker.json": "{}",
+  "sites/exp.arolariu.ro/config.local.json": "{}",
 };
 
 function succeeded(stdout = ""): ProbeOutcome {
@@ -118,7 +118,7 @@ describe("buildImageRunCommand", () => {
       ports: ["5002:8080"],
       environment: {INFRA: "local"},
       environmentNames: ["RUNTIME_API_KEY"],
-      mounts: ["type=bind,source=C:\\private\\exp.json,target=/app/config.docker.json,readonly"],
+      mounts: ["type=bind,source=C:\\private\\exp.json,target=/app/config.local.json,readonly"],
     });
 
     expect(command.args).toEqual([
@@ -129,7 +129,7 @@ describe("buildImageRunCommand", () => {
       "-e",
       "RUNTIME_API_KEY",
       "--mount",
-      "type=bind,source=C:\\private\\exp.json,target=/app/config.docker.json,readonly",
+      "type=bind,source=C:\\private\\exp.json,target=/app/config.local.json,readonly",
       "-e",
       "INFRA=local",
       "arolariu-exp",
@@ -208,7 +208,7 @@ describe("runImage", () => {
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
-          const path = join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.docker.json");
+          const path = join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.local.json");
           yield* fs.remove(path);
           yield* fs.makeDirectory(path);
 
@@ -246,7 +246,7 @@ describe("runImage", () => {
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
-          yield* fs.remove(join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.docker.json"));
+          yield* fs.remove(join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.local.json"));
 
           const error = yield* Effect.flip(runImage({action: "run", target: "exp", engine: "podman"}));
 
@@ -352,11 +352,13 @@ describe("runImage", () => {
                 "-p",
                 "5002:8080",
                 "--mount",
-                `type=bind,source=${join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.docker.json")},target=/app/config.docker.json,readonly`,
+                `type=bind,source=${join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.local.json")},target=/app/config.local.json,readonly`,
                 "-e",
                 "INFRA=local",
                 "-e",
-                "EXP_LOCAL_CONFIG_PATH=/app/config.docker.json",
+                "EXP_APPCONFIG_CONNECTION_STRING=Endpoint=http://host.docker.internal:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx",
+                "-e",
+                "EXP_SEED_FILE=/app/config.local.json",
                 "arolariu-exp",
               ],
             },

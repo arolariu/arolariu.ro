@@ -47,7 +47,6 @@
 **/NuGet.Config
 **/pip.conf
 sites/exp.arolariu.ro/config*.json
-!sites/exp.arolariu.ro/config.template.json
 
 # --- Dependencies ---
 **/node_modules

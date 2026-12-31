@@ -9,7 +9,6 @@ conftest.py
 *.pyd
 local.settings.json
 config*.json
-!config.template.json
 **/.env*
 **/*.pem
 **/*.key

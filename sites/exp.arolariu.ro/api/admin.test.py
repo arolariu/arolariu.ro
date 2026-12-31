@@ -220,8 +220,17 @@ class TestAdminPutConfig:
         assert response.status_code == 201
         assert on_event_loop == [False, False]
 
-    def test_put_stays_in_memory_without_a_connection_string(self, client: TestClient, clean_loader):
+    def test_put_without_a_connection_string_fails_instead_of_editing_memory_only(self, client: TestClient):
         response = client.put("/admin/api/config/Site:Name", json={"value": "ephemeral"})
 
-        assert response.status_code == 201
-        assert response.json() == {"key": "Site:Name", "value": "ephemeral", "existed": False}
+        assert response.status_code == 500
+        assert "Failed to persist" in response.json()["error"]
+
+    def test_put_in_azure_mode_without_a_label_is_rejected(self, client: TestClient, monkeypatch):
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setattr("api.admin._require_auth", lambda authorization: None)
+
+        response = client.put("/admin/api/config/Site:Name", json={"value": "ephemeral"})
+
+        assert response.status_code == 400
+        assert "label" in response.json()["error"]

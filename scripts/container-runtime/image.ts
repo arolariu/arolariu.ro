@@ -65,6 +65,16 @@ const feedConfigsByTarget: Readonly<Record<ImageTarget, readonly [string, string
 };
 
 /**
+ * Connection string for the local App Configuration emulator published on the host at port 8483.
+ *
+ * @remarks
+ * The emulator only listens on loopback and its credential is a committed, non-secret local value, so
+ * it is safe to keep in source. `host.docker.internal` resolves to the host in Docker, Rancher and Podman.
+ */
+const LOCAL_CONFIG_EMULATOR_CONNECTION_STRING =
+  "Endpoint=http://host.docker.internal:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx";
+
+/**
  * Builds an engine-owned image build command.
  *
  * @param adapter - Selected runtime adapter.
@@ -101,8 +111,8 @@ export function buildImageRunCommand(adapter: ContainerRuntimeAdapter, options: 
  * Frontend builds forward only allowlisted public values from
  * the invocation environment or generated `.env`; private values never become build arguments.
  * Frontend runs parse `.env` and deliver values through the child environment by variable name;
- * exp runs mount its private configuration
- * read-only. Missing runtime files fail before image startup. The command is echoed as `$ <command>`
+ * exp runs mount its `config.local.json` seed read-only and point at the local App Configuration
+ * emulator on the host (start it with `npm run dev:config-store`). Missing runtime files fail before image startup. The command is echoed as `$ <command>`
  * and runs with tee output; only runtime file paths, not their contents, reach that echo.
  *
  * @param input - Typed command input.
@@ -171,7 +181,7 @@ export const runImage: (
   const mounts: string[] = [];
   const environment: Record<string, string> = {INFRA: "local"};
   if (input.target === "frontend" || input.target === "exp") {
-    const configPath = input.target === "frontend" ? paths.websiteEnvironment : join(paths.expRoot, "config.docker.json");
+    const configPath = input.target === "frontend" ? paths.websiteEnvironment : join(paths.expRoot, "config.local.json");
     if (!(yield* fs.exists(configPath))) {
       return yield* new ContainerRuntimeError({message: `Required private runtime configuration is missing: ${configPath}`});
     }
@@ -183,8 +193,9 @@ export const runImage: (
       privateEnvironment = parsed;
       environmentNames.push(...Object.keys(parsed));
     } else {
-      mounts.push(`type=bind,source=${configPath},target=/app/config.docker.json,readonly`);
-      environment["EXP_LOCAL_CONFIG_PATH"] = "/app/config.docker.json";
+      mounts.push(`type=bind,source=${configPath},target=/app/config.local.json,readonly`);
+      environment["EXP_APPCONFIG_CONNECTION_STRING"] = LOCAL_CONFIG_EMULATOR_CONNECTION_STRING;
+      environment["EXP_SEED_FILE"] = "/app/config.local.json";
     }
   }
   yield* runEchoedRuntimeCommand(
