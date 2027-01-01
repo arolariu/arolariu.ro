@@ -316,8 +316,7 @@ If you already have a `config.docker.json` from an earlier setup, move it instea
 same shape, nothing reads `config.docker.json` any more, and `npm run doctor` flags a leftover copy.
 
 The frontend needs no Clerk file for Docker Compose. The Clerk publishable key comes from exp's build-time document and the Clerk secret
-from its run-time document, so keep both in `config.local.json` (`Auth:Clerk:PublishableKey` and `Auth:Clerk:SecretKey`). A leftover
-`infra/Local/Frontend/.env` is no longer used for them.
+from its run-time document, so keep both in `config.local.json` (`Auth:Clerk:PublishableKey` and `Auth:Clerk:SecretKey`).
 
 The frontend image build needs no file of its own. Once exp is ready, `npm run dev:selfhost` reads the public build values (`SITE_ENV`,
 `SITE_NAME`, `SITE_URL`, and the Clerk publishable key) from `http://localhost:5002/api/v1/build-time?for=website&label=DEVELOPMENT` — the

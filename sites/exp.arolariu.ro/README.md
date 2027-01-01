@@ -753,13 +753,12 @@ startup and label requests fail with `EXP_APPCONFIG_CONNECTION_STRING is require
 - The emulator is the only place local values live. Aspire (`appconfig`, port `8483`), selfhost (`infra/Local/Storage/docker-compose.yml`)
   and standalone development (`npm run dev:config-store`, `infra/Local/ConfigStore/docker-compose.yml`) each run it.
 - At startup (`INFRA=local` and a connection string, plus `EXP_SEED_FILE` or `EXP_SEED_OVERRIDE__*` variables) exp seeds the emulator from
-  the developer-owned, git-ignored `config.local.json` (copy `config.local.example.json` to start; an old `config.docker.json` has the same
-  shape and can be copied over). Developer keys are added only when missing, so values edited later through `/admin` are never overwritten;
-  a registered key is stored with the registry's spelling even if the file spells it in another case, a registered feature flag seeded by
-  its bare name is stored as `FeatureManagement:<id>`, and two spellings of one key fail startup; JSON strings, numbers, and booleans are
-  stored as text (`true` -> `"true"`), while `null`, objects, and arrays fail startup naming the key. A required key that still holds the
-  example file's `<replace-...>` placeholder also fails startup, naming the key; an optional key with a placeholder is not stored, so
-  filling it in later still seeds it.
+  the developer-owned, git-ignored `config.local.json` (copy `config.local.example.json` to start). Developer keys are added only when
+  missing, so values edited later through `/admin` are never overwritten; a registered key is stored with the registry's spelling even if
+  the file spells it in another case, a registered feature flag seeded by its bare name is stored as `FeatureManagement:<id>`, and two
+  spellings of one key fail startup; JSON strings, numbers, and booleans are stored as text (`true` -> `"true"`), while `null`, objects, and
+  arrays fail startup naming the key. A required key that still holds the example file's `<replace-...>` placeholder also fails startup,
+  naming the key; an optional key with a placeholder is not stored, so filling it in later still seeds it.
 - AppHost-owned infrastructure keys are passed as `EXP_SEED_OVERRIDE__<Key with ":" written "__">` (for example
   `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`) and are upserted on every start, with or without a seed file, so they track the running
   containers. An override must name a key the registry or the seed file declares; a typo stops startup instead of storing a key no reader
@@ -906,8 +905,8 @@ Aspire is the default local mode: `npm run dev -- --engine rancher` (or `--engin
 `INFRA=local` and the Aspire-owned App Configuration emulator. See the [local-environment runbook](../../infra/Local/readme.md) for the full
 flow, including **Reset local data**, which clears the emulator and lets exp re-seed it.
 
-Aspire seeds the emulator from the gitignored `config.local.json`. Create it once from the committed example (or copy an existing
-`config.docker.json`, which has the same shape) and fill in your values; afterwards edit values through `/admin`:
+Aspire seeds the emulator from the gitignored `config.local.json`. Create it once from the committed example and fill in your values;
+afterwards edit values through `/admin`:
 
 ```powershell
 # Fails instead of replacing an existing config.local.json, which holds your values.

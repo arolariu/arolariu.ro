@@ -489,8 +489,8 @@ Each resource has a health check; check the dashboard's **Health** column for th
 
 The API waits for the local scenario bootstrap to complete successfully and for exp and the local identity service to become healthy. Those
 resources have their own SQL, Cosmos, and Azurite dependency gates. If exp remains Starting, inspect its dependency health and the **exp
-resource's console logs** in the dashboard. `ExpConfigGenerator` runs synchronously before AppHost starts the dashboard;
-configuration-generation failures appear in **AppHost startup output**, not dashboard resource logs.
+resource's console logs** in the dashboard. A missing `config.local.json` stops the AppHost before it starts the dashboard, and the
+**AppHost startup output** names the example file to copy.
 
 </details>
 
@@ -784,7 +784,7 @@ Core.Auth is a deliberate exception: framework Identity routes and the custom lo
 |    🖥️ **Compute**    | App Service Plans                                                                 | Production and development hosting                             |
 |     🌍 **Sites**     | App Services and Static Web Apps                                                  | Web applications                                               |
 |   🔐 **Identity**    | User-Assigned Managed Identities                                                  | Workload identity                                              |
-| ⚙️ **Configuration** | Key Vault, App Configuration                                                      | Secrets & feature flags                                        |
+| ⚙️ **Configuration** | Key Vault, App Configuration                                                      | Backing stores of the exp configuration service                |
 |    📦 **Storage**    | Blob Storage, SQL Server, Cosmos DB, ACR                                          | Data persistence                                               |
 | 📊 **Observability** | Log Analytics, App Insights (Grafana dashboards in Azure Monitor, portal-managed) | Monitoring & alerting                                          |
 |      🤖 **AI**       | Azure AI Foundry (AIServices account + project)                                   | Generative invoice analysis for the API (`AzureFoundryBroker`) |
