@@ -47,10 +47,14 @@ function createConfigValuePayload(name: string, value: string, refreshIntervalSe
   } as const;
 }
 
+/** Where the startup snapshot lives: next to the process, not in a module a bundler may instantiate twice. */
+const RUNTIME_SNAPSHOT_KEY = Symbol.for("arolariu.ro.config.runtimeSnapshot");
+
 beforeEach(() => {
   vi.stubEnv("INFRA", "");
   vi.stubEnv("WEBSITE_INSTANCE_ID", "");
   vi.stubEnv("EXP_PROXY_URL", "");
+  Reflect.deleteProperty(globalThis, RUNTIME_SNAPSHOT_KEY);
 });
 
 afterEach(() => {
@@ -281,6 +285,20 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
     expect(process.env["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"]).toBe("public-from-ci");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/v1/run-time?for=website&label=DEVELOPMENT");
+  });
+
+  it("shares the startup snapshot with a second copy of the module, as Turbopack layers are separate module graphs", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const first = await import("./configProxy");
+    await first.initializeRuntimeEnvironmentConfiguration();
+
+    vi.resetModules();
+    const laterFetch = vi.fn();
+    vi.stubGlobal("fetch", laterFetch);
+    const second = await import("./configProxy");
+
+    await expect(second.fetchConfigValue("Auth:JWT:Secret")).resolves.toBe("private-jwt");
+    expect(laterFetch).not.toHaveBeenCalled();
   });
 
   it("local_expUnreachable_throwsInsteadOfFallingBackToDotenv", async () => {
@@ -704,14 +722,14 @@ describe("configProxy typed helpers", () => {
       expect(await fetchApiUrl()).toBe("");
     });
 
-    it("returns empty string instead of the environment variable when exp fails", async () => {
+    it("rejects instead of answering with an empty value or the environment variable when exp fails", async () => {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(createJsonResponse({error: "unavailable"}, 500)));
       process.env["API_URL"] = "https://api-env.example.com";
 
       const {fetchApiUrl, invalidateConfigCache} = await import("./configProxy");
       invalidateConfigCache();
 
-      expect(await fetchApiUrl()).toBe("");
+      await expect(fetchApiUrl()).rejects.toThrow("status=500");
     });
   });
 
@@ -748,14 +766,14 @@ describe("configProxy typed helpers", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it("returns empty string instead of the environment variable when exp fails", async () => {
+    it("rejects instead of answering with an empty value or the environment variable when exp fails", async () => {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(createJsonResponse({error: "unavailable"}, 500)));
       process.env["API_JWT"] = "env-jwt-fallback";
 
       const {fetchApiJwtSecret, invalidateConfigCache} = await import("./configProxy");
       invalidateConfigCache();
 
-      expect(await fetchApiJwtSecret()).toBe("");
+      await expect(fetchApiJwtSecret()).rejects.toThrow("status=500");
     });
 
     it("returns empty string instead of the environment variable when exp returns an empty value", async () => {
@@ -802,14 +820,14 @@ describe("configProxy typed helpers", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it("returns empty string instead of the environment variable when exp fails", async () => {
+    it("rejects instead of reporting email as disabled when exp fails; only an explicit empty value disables it", async () => {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(createJsonResponse({error: "unavailable"}, 500)));
       process.env["RESEND_API_KEY"] = "re_env_key";
 
       const {fetchResendApiKey, invalidateConfigCache} = await import("./configProxy");
       invalidateConfigCache();
 
-      expect(await fetchResendApiKey()).toBe("");
+      await expect(fetchResendApiKey()).rejects.toThrow("status=500");
     });
 
     it("returns empty string instead of the environment variable when exp returns an empty value", async () => {
@@ -1009,6 +1027,41 @@ describe("configProxy circuit breaker", () => {
 
     await expect(fetchConfigValue("Auth:JWT:Secret")).rejects.toThrow("exp circuit breaker open");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends one request for concurrent reads of the same key", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(createJsonResponse(createConfigValuePayload("Shared:Key", "one")));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    const values = await Promise.all([fetchConfigValue("Shared:Key"), fetchConfigValue("Shared:Key"), fetchConfigValue("Shared:Key")]);
+
+    expect(values).toEqual(["one", "one", "one"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes again after the cooldown even when callers keep polling while it is open", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce(createJsonResponse(createConfigValuePayload("Poll:Key", "recovered")));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    await expect(fetchConfigValue("Poll:Key")).rejects.toThrow("Network error");
+    vi.advanceTimersByTime(20_000);
+    // A short-circuited call is not a new failure, so it must not restart the cooldown.
+    await expect(fetchConfigValue("Poll:Key")).rejects.toThrow("exp circuit breaker open");
+    vi.advanceTimersByTime(20_000);
+
+    await expect(fetchConfigValue("Poll:Key")).resolves.toBe("recovered");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
   });
 
   it("should convert plain object headers to Headers instance", async () => {

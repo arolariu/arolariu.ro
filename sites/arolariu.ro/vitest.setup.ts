@@ -13,9 +13,6 @@ import "fake-indexeddb/auto";
 import type {ReactNode} from "react";
 import {vi} from "vitest";
 
-// ── Environment ──
-process.env["RESEND_API_KEY"] = "re_test_mock_api_key_for_vitest";
-
 // ── Browser API mocks (Next.js) ──
 
 vi.mock("next/navigation", () => ({

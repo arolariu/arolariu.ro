@@ -152,7 +152,7 @@ const LOCAL_EXP_URL = "http://exp";
  * Explicit INFRA=local retains local routing even when Azure credentials exist.
  * Bare-metal dev sets EXP_PROXY_URL=http://localhost:5002 to reach bare-metal exp.
  */
-const EXP_BASE_URL: string = process.env["EXP_PROXY_URL"]?.trim() || (IS_CLOUD_DEPLOYMENT ? AZURE_EXP_URL : LOCAL_EXP_URL);
+export const EXP_BASE_URL: string = process.env["EXP_PROXY_URL"]?.trim() || (IS_CLOUD_DEPLOYMENT ? AZURE_EXP_URL : LOCAL_EXP_URL);
 
 /** Whether to acquire Azure AD tokens — only when targeting the Azure-hosted exp instance. */
 const USE_AZURE_AUTH = URL.canParse(EXP_BASE_URL) && new URL(EXP_BASE_URL).origin === AZURE_EXP_URL;
@@ -169,12 +169,22 @@ const RUNTIME_ENVIRONMENT_KEYS = {
   "Endpoints:Storage:Blob": "STORAGE_BLOB_ENDPOINT",
 } as const;
 
-let runtimeConfiguration: Readonly<Record<string, string>> | null = null;
+/**
+ * The startup snapshot lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer
+ * (instrumentation, route handlers, server actions); a module-local variable would leave every layer but the one that ran
+ * the startup fetch without the snapshot.
+ */
+const RUNTIME_SNAPSHOT_KEY = Symbol.for("arolariu.ro.config.runtimeSnapshot");
+
+function readRuntimeConfiguration(): Readonly<Record<string, string>> | null {
+  type RuntimeSnapshotHost = {[RUNTIME_SNAPSHOT_KEY]?: Readonly<Record<string, string>>};
+  return (globalThis as RuntimeSnapshotHost)[RUNTIME_SNAPSHOT_KEY] ?? null;
+}
 
 /**
  * Timeout for individual exp config reads.
  * Cloud: 10 seconds. Bootstrap has a separate cold-start budget.
- * Local dev: 2 seconds — exp may not be running; fail fast to env-var fallback.
+ * Local: 2 seconds — exp runs beside the website, so a slower answer means it is unhealthy; the read fails.
  */
 const CONFIG_FETCH_TIMEOUT_MS = IS_CLOUD_DEPLOYMENT ? 10_000 : 2000;
 const CONFIG_AUTHENTICATION_TIMEOUT_MS = 30_000;
@@ -276,13 +286,20 @@ async function getRequestHeaders(signal?: AbortSignal): Promise<Record<string, s
 }
 
 /**
- * Circuit breaker: once exp is unreachable, skip further network calls for this duration.
- * Local dev: 5 minutes — exp is typically not running at all, avoid periodic 2s stalls.
- * Production: 30 seconds — exp should recover quickly from transient failures.
+ * Circuit breaker: once an exp read fails, skip further network calls for 30 seconds so a struggling exp is not
+ * hammered. exp is required in every deployment (Aspire starts it first), so the same short cooldown applies locally.
  */
 let expCircuitOpen = false;
 let expCircuitOpenedAt = 0;
-const CIRCUIT_RESET_MS = IS_CLOUD_DEPLOYMENT ? 30_000 : 300_000;
+const CIRCUIT_RESET_MS = 30_000;
+
+/** A read refused without a request because the circuit is open; it says nothing new about exp's health. */
+class ExpCircuitOpenError extends Error {
+  public constructor(key: string) {
+    super(`exp circuit breaker open — skipping fetch for '${key}'`);
+    this.name = "ExpCircuitOpenError";
+  }
+}
 
 function isExpCircuitOpen(): boolean {
   if (!expCircuitOpen) return false;
@@ -292,6 +309,9 @@ function isExpCircuitOpen(): boolean {
   }
   return true;
 }
+
+/** Reads already on the wire, so concurrent callers of one key share a single request. */
+const inflightConfigPayloads = new Map<string, Promise<ConfigValueResponse>>();
 
 /**
  * Fetches one typed config payload from exp, honoring the process-local cache.
@@ -314,9 +334,20 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
       logWithTrace("debug", "Circuit open — returning stale cached value", {key}, "server");
       return staleEntry;
     }
-    throw new Error(`exp circuit breaker open — skipping fetch for '${key}'`);
+    throw new ExpCircuitOpenError(key);
   }
 
+  const pending = inflightConfigPayloads.get(key);
+  if (pending) return pending;
+
+  const request = requestConfigPayload(key).finally(() => {
+    inflightConfigPayloads.delete(key);
+  });
+  inflightConfigPayloads.set(key, request);
+  return request;
+}
+
+function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
   return withSpan("http.client.exp.config.fetch", async () => {
     addSpanEvent("exp.config.fetch.start", {key});
 
@@ -355,6 +386,7 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
  * Server-only — guarded by the `server-only` package import.
  */
 export async function fetchConfigValue(key: string): Promise<string> {
+  const runtimeConfiguration = readRuntimeConfiguration();
   const initializedValue = runtimeConfiguration && Object.hasOwn(runtimeConfiguration, key) ? runtimeConfiguration[key] : undefined;
   if (initializedValue !== undefined) return initializedValue;
 
@@ -362,10 +394,13 @@ export async function fetchConfigValue(key: string): Promise<string> {
     const payload = await getConfigPayload(key);
     return payload.value;
   } catch (error) {
-    // Trip the circuit breaker so subsequent calls fail fast
-    expCircuitOpen = true;
-    expCircuitOpenedAt = Date.now();
-    logWithTrace("warn", `Failed to fetch config key "${key}" from exp — circuit breaker tripped`, {key, error: String(error)}, "server");
+    // A refused call is not a fresh failure: re-arming the cooldown here would keep the circuit open for as long as
+    // callers keep asking.
+    if (!(error instanceof ExpCircuitOpenError)) {
+      expCircuitOpen = true;
+      expCircuitOpenedAt = Date.now();
+      logWithTrace("warn", `Failed to fetch config key "${key}" from exp — circuit breaker tripped`, {key, error: String(error)}, "server");
+    }
     throw error;
   }
 }
@@ -503,7 +538,7 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
   for (const {variable, value} of resolved) {
     process.env[variable] = value;
   }
-  runtimeConfiguration = config;
+  Object.defineProperty(globalThis, RUNTIME_SNAPSHOT_KEY, {value: config, configurable: true, writable: true});
   logWithTrace("info", "Private runtime environment configuration initialized", {count: resolved.length, environment}, "server");
 }
 
@@ -521,31 +556,16 @@ const EXP_KEY_API_JWT_SECRET = "Auth:JWT:Secret" as const;
 const EXP_KEY_RESEND_API_KEY = "Communication:Email:ApiKey" as const;
 
 /**
- * Reads one value from exp for a typed helper.
- *
- * @param key - Canonical exp config key name.
- * @returns The exp value, or an empty string — never an environment variable — when exp cannot supply it.
- */
-async function fetchExpValueOrEmpty(key: string): Promise<string> {
-  try {
-    return await fetchConfigValue(key);
-  } catch {
-    logWithTrace("warn", "exp unavailable — treating the configuration value as empty", {key}, "server");
-    return "";
-  }
-}
-
-/**
  * Returns the backend REST API base URL.
  *
  * @remarks
  * Returns the value from the initialized runtime document, or from the exp proxy when
  * initialization has not supplied one. No environment variable substitutes for it.
  *
- * @returns Base URL string (e.g. `"https://api.arolariu.ro"`), or an empty string when exp cannot supply it.
+ * @returns Base URL string (e.g. `"https://api.arolariu.ro"`); rejects when exp cannot supply it, so an outage is never mistaken for an empty value.
  */
 export async function fetchApiUrl(): Promise<string> {
-  return fetchExpValueOrEmpty(EXP_KEY_API_URL);
+  return fetchConfigValue(EXP_KEY_API_URL);
 }
 
 /**
@@ -558,10 +578,10 @@ export async function fetchApiUrl(): Promise<string> {
  * **Security**: The returned value is a cryptographic secret.  Never log,
  * serialise, or forward it to the browser.
  *
- * @returns Base64-encoded HS256 signing secret, or an empty string when exp cannot supply it.
+ * @returns Base64-encoded HS256 signing secret; rejects when exp cannot supply it.
  */
 export async function fetchApiJwtSecret(): Promise<string> {
-  return fetchExpValueOrEmpty(EXP_KEY_API_JWT_SECRET);
+  return fetchConfigValue(EXP_KEY_API_JWT_SECRET);
 }
 
 /**
@@ -575,8 +595,8 @@ export async function fetchApiJwtSecret(): Promise<string> {
  * **Security**: The returned value is a secret API key.  Never log,
  * serialise, or forward it to the browser.
  *
- * @returns Resend API key string, or an empty string if exp holds none or cannot supply it.
+ * @returns Resend API key string, or an empty string when exp explicitly holds none (email disabled); rejects when exp cannot supply it.
  */
 export async function fetchResendApiKey(): Promise<string> {
-  return fetchExpValueOrEmpty(EXP_KEY_RESEND_API_KEY);
+  return fetchConfigValue(EXP_KEY_RESEND_API_KEY);
 }

@@ -15,6 +15,9 @@ const instrumentationMocks = vi.hoisted(() => ({
   counterAdd: vi.fn(),
 }));
 
+// The website test project aliases the config proxy to a stub, so each test installs exactly the exp surface it needs.
+const configMocks = vi.hoisted(() => ({fetchApiUrl: vi.fn<() => Promise<string>>()}));
+
 // Mock server-only and OTel before any imports
 vi.mock("@/instrumentation.server", () => ({
   withSpan: vi.fn((_name: string, fn: () => unknown) => fn()),
@@ -39,14 +42,13 @@ describe("/api/health", () => {
     vi.resetModules();
     mockFetch.mockReset();
     instrumentationMocks.counterAdd.mockReset();
+    configMocks.fetchApiUrl.mockReset().mockResolvedValue("http://api:8080");
+    vi.doMock("@/lib/config/configProxy", () => ({EXP_BASE_URL: "http://exp", fetchApiUrl: configMocks.fetchApiUrl}));
     vi.stubEnv("SITE_ENV", "DEVELOPMENT");
     vi.stubEnv("COMMIT_SHA", "abc123def456");
     vi.stubEnv("SITE_NAME", "dev.arolariu.ro");
     vi.stubEnv("SITE_URL", "https://dev.arolariu.ro");
     vi.stubEnv("INFRA", "local");
-    vi.stubEnv("AZURE_CLIENT_ID", undefined);
-    vi.stubEnv("EXP_PROXY_URL", undefined);
-    vi.stubEnv("API_URL", undefined);
   });
 
   afterEach(() => {
@@ -259,70 +261,49 @@ describe("/api/health", () => {
     expect(body.build.infraMode).toBe("unknown");
   });
 
-  it("uses Azure production URLs when AZURE_CLIENT_ID is set", async () => {
-    // Set AZURE_CLIENT_ID before importing so the module-level constant picks it up
-    vi.stubEnv("AZURE_CLIENT_ID", "test-azure-client-id");
+  it("probes the API base URL that exp supplies, normalized", async () => {
+    configMocks.fetchApiUrl.mockResolvedValue(" http://localhost:5000/ ");
+    mockFetch.mockResolvedValue({ok: true, status: 200});
+
+    const {GET} = await import("./route");
+    const response = await GET();
+
+    expect(await response.json()).toMatchObject({dependencies: [{url: "http://exp/api/health"}, {url: "http://localhost:5000/health"}]});
+    expect(mockFetch).toHaveBeenNthCalledWith(2, "http://localhost:5000/health", expect.any(Object));
+  });
+
+  it("probes exp at the base URL the config proxy resolved", async () => {
+    vi.doMock("@/lib/config/configProxy", () => ({EXP_BASE_URL: "https://localhost:5002///", fetchApiUrl: configMocks.fetchApiUrl}));
+    mockFetch.mockResolvedValue({ok: true, status: 200});
+
+    const {GET} = await import("./route");
+    const response = await GET();
+
+    expect(await response.json()).toMatchObject({dependencies: [{url: "https://localhost:5002/api/health"}, {}]});
+    expect(mockFetch).toHaveBeenNthCalledWith(1, "https://localhost:5002/api/health", expect.any(Object));
+  });
+
+  it.each([
+    {case: "exp cannot supply it", arrange: () => configMocks.fetchApiUrl.mockRejectedValue(new Error("status=500"))},
+    {case: "exp supplies an empty value", arrange: () => configMocks.fetchApiUrl.mockResolvedValue("  ")},
+  ])("reports the API dependency Unhealthy without probing anything when $case", async ({arrange}) => {
+    arrange();
     mockFetch.mockResolvedValue({ok: true, status: 200});
 
     const {GET} = await import("./route");
     const response = await GET();
     const body = await response.json();
 
-    expect(response.status).toBe(200);
-    // With AZURE_CLIENT_ID set, URLs should use https://
-    expect(body.dependencies[0]?.url).toContain("https://exp.arolariu.ro");
-    expect(body.dependencies[1]?.url).toContain("https://api.arolariu.ro");
-  });
-
-  it.each([undefined, "test-azure-client-id"])("uses injected native endpoints with AZURE_CLIENT_ID=%s", async (clientId) => {
-    vi.stubEnv("AZURE_CLIENT_ID", clientId);
-    vi.stubEnv("EXP_PROXY_URL", "https://localhost:5002");
-    vi.stubEnv("API_URL", "http://localhost:5000");
-    mockFetch.mockResolvedValue({ok: true, status: 200});
-
-    const {GET} = await import("./route");
-    const response = await GET();
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      dependencies: [{url: "https://localhost:5002/api/health"}, {url: "http://localhost:5000/health"}],
+    expect(response.status).toBe(503);
+    expect(body.status).toBe("Unhealthy");
+    expect(body.dependencies[1]).toMatchObject({
+      name: "api (backend)",
+      status: "Unhealthy",
+      error: "API base URL is not available from exp",
     });
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(mockFetch).toHaveBeenNthCalledWith(1, "https://localhost:5002/api/health", expect.any(Object));
-    expect(mockFetch).toHaveBeenNthCalledWith(2, "http://localhost:5000/health", expect.any(Object));
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(instrumentationMocks.counterAdd).toHaveBeenCalledWith(1, {check: "api"});
   });
-
-  it("normalizes surrounding whitespace and trailing slashes in injected endpoints", async () => {
-    vi.stubEnv("EXP_PROXY_URL", " https://localhost:5002/// ");
-    vi.stubEnv("API_URL", " http://localhost:5000/ ");
-    mockFetch.mockResolvedValue({ok: true, status: 200});
-
-    const {GET} = await import("./route");
-    const response = await GET();
-
-    expect(await response.json()).toMatchObject({
-      dependencies: [{url: "https://localhost:5002/api/health"}, {url: "http://localhost:5000/health"}],
-    });
-  });
-
-  it.each([
-    {clientId: undefined, expUrl: "http://exp/api/health", apiUrl: "http://api:8080/health"},
-    {clientId: "test-azure-client-id", expUrl: "https://exp.arolariu.ro/api/health", apiUrl: "https://api.arolariu.ro/health"},
-  ])("retains deployment defaults for blank overrides with AZURE_CLIENT_ID=$clientId", async ({clientId, expUrl, apiUrl}) => {
-    vi.stubEnv("AZURE_CLIENT_ID", clientId);
-    vi.stubEnv("EXP_PROXY_URL", " ");
-    vi.stubEnv("API_URL", "");
-    mockFetch.mockResolvedValue({ok: true, status: 200});
-
-    const {GET} = await import("./route");
-    const response = await GET();
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      dependencies: [{url: expUrl}, {url: apiUrl}],
-    });
-  });
-
   it("returns unknown nextVersion when next/package.json version is undefined", async () => {
     // Override the next/package.json mock to export version as undefined
     vi.doMock("next/package.json", () => ({version: undefined}));

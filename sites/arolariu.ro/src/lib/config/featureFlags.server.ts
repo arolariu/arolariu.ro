@@ -44,6 +44,8 @@ async function readFlag(key: string): Promise<boolean> {
  *
  * Flags are read with the normal exp TTL cache, so a change in exp is picked up
  * once the cached value expires (300 seconds unless exp declares another interval).
+ * exp caches its own reads for the same interval, so a change can take up to twice
+ * that (up to 600 seconds by default) to reach a rendered page.
  * exp is the only source: when it cannot supply a flag, the last known value for
  * that flag is returned, and `false` when the flag was never fetched.
  *
