@@ -30,13 +30,11 @@ using Microsoft.Extensions.Options;
 /// <para>If the refresh fails the error is logged and the previous snapshot is preserved.</para>
 /// </remarks>
 /// <param name="proxyClient">The config proxy client used to fetch individual config values.</param>
-/// <param name="featureSnapshotCache">The in-memory feature flag snapshot cache (retained for future use).</param>
 /// <param name="optionsMonitor">The options monitor for reading the current <see cref="AzureOptions"/> snapshot.</param>
 /// <param name="optionsCache">The options cache used to atomically swap refreshed option snapshots.</param>
 /// <param name="logger">The logger for recording refresh events and errors.</param>
 public sealed class ConfigRefreshHostedService(
     IConfigProxyClient proxyClient,
-    FeatureSnapshotCache featureSnapshotCache,
     IOptionsMonitor<AzureOptions> optionsMonitor,
     IOptionsMonitorCache<AzureOptions> optionsCache,
     ILogger<ConfigRefreshHostedService> logger) : BackgroundService
@@ -57,11 +55,6 @@ public sealed class ConfigRefreshHostedService(
     "Endpoints:AI:OCR",
     "Endpoints:AI:OCR:Key",
   ];
-
-  // Suppress IDE warning – featureSnapshotCache is retained for future feature-flag refresh support.
-#pragma warning disable CA1823 // Avoid unused private fields
-  private readonly FeatureSnapshotCache _featureSnapshotCache = featureSnapshotCache;
-#pragma warning restore CA1823
 
   /// <inheritdoc />
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)

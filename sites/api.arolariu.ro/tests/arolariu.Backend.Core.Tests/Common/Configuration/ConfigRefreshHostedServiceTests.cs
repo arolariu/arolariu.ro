@@ -20,8 +20,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 [TestClass]
 public sealed class ConfigRefreshHostedServiceTests
 {
-  private static readonly DateTimeOffset BaseTime = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
   /// <summary>Verifies the hosted service starts and stops cleanly with config value fetching.</summary>
   [TestMethod]
   public async Task ExecuteAsync_SuccessfulCycle_UpdatesOptions()
@@ -29,9 +27,6 @@ public sealed class ConfigRefreshHostedServiceTests
     var initialAzureOptions = new AzureOptions { JwtSecret = "original" };
     var optionsMonitor = new FakeOptionsMonitor<AzureOptions>(initialAzureOptions);
     var optionsCache = new FakeOptionsMonitorCache<AzureOptions>(initialAzureOptions);
-
-    var featureCache = new FeatureSnapshotCache(
-      new Dictionary<string, bool>(), string.Empty, BaseTime);
 
     var configResponses = new Dictionary<string, ConfigValueResponse>
     {
@@ -42,7 +37,6 @@ public sealed class ConfigRefreshHostedServiceTests
 
     using var svc = new ConfigRefreshHostedService(
       proxyClient,
-      featureCache,
       optionsMonitor,
       optionsCache,
       NullLogger<ConfigRefreshHostedService>.Instance);
@@ -70,15 +64,11 @@ public sealed class ConfigRefreshHostedServiceTests
     var optionsMonitor = new FakeOptionsMonitor<AzureOptions>(initialAzureOptions);
     var optionsCache = new FakeOptionsMonitorCache<AzureOptions>(initialAzureOptions);
 
-    var featureCache = new FeatureSnapshotCache(
-      new Dictionary<string, bool> { ["feat"] = true }, "v1", BaseTime);
-
     // All config key fetches return null.
     var proxyClient = new FakeConfigProxyClient(new Dictionary<string, ConfigValueResponse>());
 
     using var svc = new ConfigRefreshHostedService(
       proxyClient,
-      featureCache,
       optionsMonitor,
       optionsCache,
       NullLogger<ConfigRefreshHostedService>.Instance);
@@ -89,7 +79,6 @@ public sealed class ConfigRefreshHostedServiceTests
     await svc.StopAsync(CancellationToken.None).ConfigureAwait(false);
 
     Assert.IsFalse(optionsCache.WasSwapped);
-    Assert.IsTrue(featureCache.IsEnabled("feat"));
   }
 
   private sealed class FakeConfigProxyClient(Dictionary<string, ConfigValueResponse> responses) : IConfigProxyClient

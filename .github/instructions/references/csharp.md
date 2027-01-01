@@ -65,13 +65,11 @@ public sealed class BearerTokenHandler(TokenCredential credential, string scope)
 ```csharp
 // sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs
 /// <param name="proxyClient">The config proxy client used to fetch individual config values.</param>
-/// <param name="featureSnapshotCache">The in-memory feature flag snapshot cache (retained for future use).</param>
 /// <param name="optionsMonitor">The options monitor for reading the current <see cref="AzureOptions"/> snapshot.</param>
 /// <param name="optionsCache">The options cache used to atomically swap refreshed option snapshots.</param>
 /// <param name="logger">The logger for recording refresh events and errors.</param>
 public sealed class ConfigRefreshHostedService(
     IConfigProxyClient proxyClient,
-    FeatureSnapshotCache featureSnapshotCache,
     IOptionsMonitor<AzureOptions> optionsMonitor,
     IOptionsMonitorCache<AzureOptions> optionsCache,
     ILogger<ConfigRefreshHostedService> logger) : BackgroundService
@@ -239,19 +237,22 @@ the C# mechanics of the `switch` classifier and the catch-order rule above.
 The only API-wide `NoWarn` codes are the three listed above, each with an inline justification comment. Test projects additionally suppress
 CA2007, CA1707, CA1515, CA1062, and CA1303 (`sites/api.arolariu.ro/tests/Directory.Build.props`), root `.editorconfig` lowers IDE0051 and
 IDE0064 to `suggestion`, and source carries existing `#pragma`/`[SuppressMessage]` debt (SYSLIB0051 on exception serialization constructors,
-CA2000/CA1812/CA1823 pragmas, and CA1031/CA1040/CA1711 attributes, among others). One live, narrowly scoped member-level example:
+CA2000/CA1812 pragmas, and CA1031/CA1040/CA1711 attributes, among others). One live, narrowly scoped example:
 
 ```csharp
-// sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs
-// Suppress IDE warning – featureSnapshotCache is retained for future feature-flag refresh support.
-#pragma warning disable CA1823 // Avoid unused private fields
-private readonly FeatureSnapshotCache _featureSnapshotCache = featureSnapshotCache;
-#pragma warning restore CA1823
+// sites/api.arolariu.ro/src/Core/Domain/General/Middlewares/SecurityHeadersMiddleware.cs
+#pragma warning disable CA1812
+internal sealed class SecurityHeadersMiddleware(
+  RequestDelegate next,
+  IWebHostEnvironment environment,
+  IConfiguration configuration)
+#pragma warning restore CA1812
 ```
 
-This is accepted pre-existing debt with a documented reason and an immediate `restore`, not a template. The C# instruction's rule against
-`NoWarn`, `#pragma`, or weakened analyzers means: do not add a new suppression to make a diagnostic disappear. If a new diagnostic looks
-unavoidable, escalate per the instruction's escalation rule instead of copying this pattern.
+This is accepted pre-existing debt with an immediate `restore` (CA1812 reports internal types that are never visibly instantiated, and
+`UseMiddleware<SecurityHeadersMiddleware>()` creates this one by reflection), not a template. The C# instruction's rule against `NoWarn`,
+`#pragma`, or weakened analyzers means: do not add a new suppression to make a diagnostic disappear. If a new diagnostic looks unavoidable,
+escalate per the instruction's escalation rule instead of copying this pattern.
 
 ## Anti-pattern corrections summary
 

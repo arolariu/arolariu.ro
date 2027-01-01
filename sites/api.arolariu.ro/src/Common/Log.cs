@@ -75,25 +75,14 @@ public static partial class Log
 
   /// <summary>
   /// Logs when config values are unavailable during a refresh cycle.
-  /// Config and feature snapshots are retained from the previous cycle.
+  /// The config snapshot is retained from the previous cycle.
   /// </summary>
   /// <param name="logger">The logger instance.</param>
   [LoggerMessage(
     EventId = 410_105,
     Level = LogLevel.Warning,
-    Message = "Config refresh returned no config values. Config and feature snapshots unchanged.")]
+    Message = "Config refresh returned no config values. Config snapshot unchanged.")]
   public static partial void LogBootstrapMissing(this ILogger logger);
-
-  /// <summary>
-  /// Logs the successful update of the feature snapshot cache during a refresh cycle.
-  /// </summary>
-  /// <param name="logger">The logger instance.</param>
-  /// <param name="featureCount">The number of feature flags in the updated snapshot.</param>
-  [LoggerMessage(
-    EventId = 410_107,
-    Level = LogLevel.Information,
-    Message = "Feature snapshot cache updated with {FeatureCount} feature flag(s).")]
-  public static partial void LogFeatureSnapshotUpdated(this ILogger logger, int featureCount);
 
   #endregion
 

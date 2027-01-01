@@ -399,7 +399,8 @@ existence alone is not sufficient.
 3. **Website** fetches config keys on demand from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
 4. **Ordinary website config values** use the server-declared refresh interval in the process-local cache, with stale fallback while its
    circuit breaker is open
-5. **Feature flags** invalidate their config cache before each read and fall back to their defined defaults when exp is unavailable
+5. **Feature flags** use the same per-key TTL cache (300 seconds unless exp declares another interval), keep the last known value when exp
+   is unavailable, and are off until their first successful fetch
 6. Changes via the **admin UI** become visible after the affected consumer refreshes or invalidates its cache
 
 ### Changing config at runtime
@@ -408,8 +409,8 @@ Open http://localhost:5002/admin to view and edit config values. Edits are writt
 container restarts and `dev:selfhost:stop`/`start`; editing `config.local.json` later does not overwrite a key the emulator already holds.
 The exception is the five infrastructure keys the Storage Compose file overrides (`Endpoints:Service:Api`, `Endpoints:Storage:Blob`,
 `Endpoints:Database:SQL`, `Endpoints:Database:NoSQL`, and `Site:Url`): exp upserts them on every start, so an admin edit to one of them
-reverts on the next restart. Consumers may retain a value until its current refresh interval expires; feature-flag reads refresh on each
-request.
+reverts on the next restart. Consumers may retain a value until its current refresh interval expires, feature flags included; exp caches its
+own reads for the same interval, so a change can take up to twice that long to reach a page.
 
 ## Container runtime engines
 

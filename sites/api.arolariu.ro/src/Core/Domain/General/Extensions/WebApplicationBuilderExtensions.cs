@@ -78,7 +78,7 @@ internal static class WebApplicationBuilderExtensions
   /// <strong>Startup sequence</strong> (sync-over-async is safe here — composition root, no SynchronizationContext):
   /// <list type="number">
   ///   <item><description>Fetch each of the <see cref="ConfigRefreshHostedService.ConfigKeys"/> individually via <c>GET /api/v1/config?name={key}</c>.</description></item>
-  ///   <item><description>Seed <see cref="FeatureSnapshotCache"/> (empty — no feature flags for API currently) and <see cref="AzureOptions"/>.</description></item>
+  ///   <item><description>Seed <see cref="AzureOptions"/> with the fetched values.</description></item>
   ///   <item><description>Register <see cref="ConfigRefreshHostedService"/> to keep config values current.</description></item>
   /// </list>
   /// </para>
@@ -159,10 +159,6 @@ internal static class WebApplicationBuilderExtensions
     Console.WriteLine($"[exp] Loaded {configValues.Count}/{configKeys.Count} config keys from {baseUrl}.");
 
     services.AddSingleton<IOptionsManager, CloudOptionsManager>();
-    services.AddSingleton(new FeatureSnapshotCache(
-      new Dictionary<string, bool>(),
-      string.Empty,
-      DateTimeOffset.UtcNow));
 
     // Inject exp-fetched config into the configuration system so the auth module
     // (which builds its own temporary ServiceProvider) can resolve the signing key
