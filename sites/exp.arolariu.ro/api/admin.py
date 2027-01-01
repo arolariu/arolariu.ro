@@ -9,9 +9,12 @@ import os
 
 from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
-from config.loader import get_config, update_config_value
-from config.settings import get_runtime_infra_mode
+from config.emulator import LOCAL_LABEL, persist_emulator_value, scalar_to_text
+from config.loader import get_config, refresh_config, update_config_value
+from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
+from security.authz import AZURE_INFRA_MODE, LOCAL_INFRA_MODES
 
 logger = logging.getLogger(__name__)
 
@@ -74,10 +77,18 @@ def _verify_admin_token(authorization: str | None) -> bool:
 
 
 def _require_auth(authorization: str | None) -> JSONResponse | None:
-    """Return a 401 JSONResponse if auth fails in Azure mode, else ``None``."""
+    """Return an error response when the request may not use the editor, else ``None``.
 
-    if not _is_azure_mode():
+    Azure mode requires a tenant token, local modes are open, and any other ``INFRA`` value is refused so that a typo
+    cannot expose the persistent emulator write path.
+    """
+
+    infra = _get_infra_mode()
+    if infra in LOCAL_INFRA_MODES:
         return None
+
+    if infra != AZURE_INFRA_MODE:
+        return JSONResponse({"error": "Service infrastructure mode is not configured correctly."}, status_code=500)
 
     if not _verify_admin_token(authorization):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
@@ -178,7 +189,8 @@ async def admin_put_config(
 
     When ``label`` is provided in the JSON body and the service runs in Azure
     mode, writes the value directly to Azure App Configuration for that label.
-    Otherwise updates only the in-memory snapshot.
+    With a local App Configuration emulator, writes to its single label and
+    refreshes the snapshot. Otherwise updates only the in-memory snapshot.
     """
 
     auth_error = _require_auth(authorization)
@@ -190,24 +202,73 @@ async def admin_put_config(
     except Exception:
         return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
 
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+
+    if not key.strip() or any(ord(character) < 32 or ord(character) == 127 for character in key):
+        return JSONResponse(
+            {"error": "Invalid key: it must not be blank or contain control characters"}, status_code=400
+        )
+
     value = body.get("value")
     if value is None:
         return JSONResponse({"error": "Missing 'value' field"}, status_code=400)
+
+    text = scalar_to_text(value)
+    if text is None:
+        return JSONResponse({"error": "'value' must be a string, number, or boolean"}, status_code=400)
 
     label = body.get("label")
 
     # Write to Azure App Configuration when a label is specified
     if label and _is_azure_mode():
         try:
-            _set_azure_config_value(key, str(value), label)
-            return JSONResponse({"key": key, "value": str(value), "label": label, "persisted": True})
+            _set_azure_config_value(key, text, label)
+            return JSONResponse({"key": key, "value": text, "label": label, "persisted": True})
         except Exception as exc:
             logger.warning("Failed to set config key '%s' (label=%s): %s", key, label, exc)
             return JSONResponse({"error": f"Failed to persist: {exc}"}, status_code=500)
 
-    existed = update_config_value(key, str(value))
+    if not _is_azure_mode() and get_appconfig_connection_string() is not None:
+        return await _put_emulator_value(key, text, label)
+
+    existed = update_config_value(key, text)
     status = 200 if existed else 201
-    return JSONResponse({"key": key, "value": str(value), "existed": existed}, status_code=status)
+    return JSONResponse({"key": key, "value": text, "existed": existed}, status_code=status)
+
+
+async def _put_emulator_value(key: str, value: str, requested_label: object) -> Response:
+    """Persist one edit to the local emulator without blocking the event loop.
+
+    The emulator holds a single label, so an explicit label is accepted only when it names that label; anything
+    else would be stored under a label no reader ever serves.
+    """
+
+    label = str(requested_label).strip().upper() if requested_label else LOCAL_LABEL
+    if label != LOCAL_LABEL:
+        return JSONResponse(
+            {"error": f"The local emulator holds only label {LOCAL_LABEL}; cannot write label '{requested_label}'"},
+            status_code=400,
+        )
+
+    try:
+        key, existed = await run_in_threadpool(persist_emulator_value, key, value, label)
+    except Exception:
+        logger.exception("Failed to set config key '%s' (label=%s)", key, label)
+        return JSONResponse({"error": "Failed to persist the value to the App Configuration emulator"}, status_code=500)
+
+    refreshed = True
+    try:
+        await run_in_threadpool(refresh_config)
+    except Exception:
+        # The write is committed; the next scheduled refresh publishes it.
+        logger.exception("Persisted config key '%s' (label=%s) but could not refresh the snapshot", key, label)
+        refreshed = False
+
+    return JSONResponse(
+        {"key": key, "value": value, "label": label, "existed": existed, "persisted": True, "refreshed": refreshed},
+        status_code=200 if existed else 201,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -528,6 +589,16 @@ input:checked+.slider::before{{transform:translateX(20px)}}
     renderTable(filtered);
   }};
 
+  // A committed edit whose snapshot refresh failed is reported by the server as refreshed=false.
+  async function savedAndVisible(resp) {{
+    if (!resp.ok) return false;
+    try {{
+      return (await resp.json()).refreshed !== false;
+    }} catch (_) {{
+      return true;
+    }}
+  }}
+
   window.saveRow = async function(tr) {{
     const input = tr.querySelector(".val-input");
     const key = input.dataset.key;
@@ -539,8 +610,9 @@ input:checked+.slider::before{{transform:translateX(20px)}}
         headers: authHeaders(),
         body: JSON.stringify(payload),
       }});
-      flash(tr, resp.ok);
-      if (resp.ok) {{
+      const saved = await savedAndVisible(resp);
+      flash(tr, saved);
+      if (saved) {{
         const idx = allEntries.findIndex(([k]) => k === key);
         if (idx >= 0) allEntries[idx][1] = value;
       }}
@@ -558,8 +630,9 @@ input:checked+.slider::before{{transform:translateX(20px)}}
         headers: authHeaders(),
         body: JSON.stringify(payload),
       }});
-      flash(tr, resp.ok);
-      if (resp.ok) {{
+      const saved = await savedAndVisible(resp);
+      flash(tr, saved);
+      if (saved) {{
         const idx = allEntries.findIndex(([k]) => k === key);
         if (idx >= 0) allEntries[idx][1] = value;
       }}

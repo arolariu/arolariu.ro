@@ -99,3 +99,4 @@ packages/components/.packed-contract-*/
 sites/exp.arolariu.ro/config.json
 sites/exp.arolariu.ro/config.docker.json
 sites/exp.arolariu.ro/config.aspire.json
+sites/exp.arolariu.ro/config.local.json

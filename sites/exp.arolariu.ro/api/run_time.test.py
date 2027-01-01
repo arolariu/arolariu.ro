@@ -61,6 +61,17 @@ class TestRunTimeValidation:
 
 
 class TestRunTimeAuthorization:
+    def test_selects_the_requested_label_when_the_store_is_label_aware(self, client: TestClient, appconfig):
+        with patch("api.run_time.get_config_for_label", return_value=_FULL_WEBSITE_CONFIG) as for_label:
+            response = client.get(
+                "/api/v1/run-time",
+                params={"for": "website", "label": "production"},
+                headers={"X-Exp-Target": "website"},
+            )
+
+        assert response.status_code == 200
+        for_label.assert_called_once_with("PRODUCTION")
+
     def test_returns_500_when_infra_mode_missing(self, client: TestClient, monkeypatch):
         monkeypatch.delenv("INFRA", raising=False)
         with patch("api.run_time.get_config", return_value=_FULL_WEBSITE_CONFIG):

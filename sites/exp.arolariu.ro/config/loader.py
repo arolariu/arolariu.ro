@@ -13,7 +13,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from config.settings import get_refresh_interval_seconds, get_runtime_infra_mode
+from config.emulator import LOCAL_LABEL, load_emulator_config
+from config.settings import (
+    get_appconfig_connection_string,
+    get_refresh_interval_seconds,
+    get_runtime_infra_mode,
+)
 from telemetry.bootstrap import (
     record_config_load_metric,
     record_current_span_exception,
@@ -43,12 +48,28 @@ _loaded = False
 _last_loaded_at: float | None = None
 _last_loaded_at_utc: datetime | None = None
 _load_count = 0
+# Set by a forced refresh and cleared by the next successful load, so a refresh that failed is retried by the next
+# read even when the periodic refresh is disabled.
+_refresh_pending = False
 _config_lock = threading.RLock()
+# Held by the one reader that is loading on behalf of everyone; the others serve the snapshot they already have.
+_load_lock = threading.Lock()
+# Forced refreshes (admin edits) load without waiting for a reader, so readers must know one is already on the wire.
+_forced_refreshes_in_flight = 0
+
+# Loads are numbered in the order they start. A load publishes only when no later-started load already has, so a slow
+# provider read can never replace a newer snapshot, and a forced refresh stays pending until a load that began after
+# the edit has been published.
+_load_tickets = 0
+_published_ticket = 0
+_refresh_requested_after_ticket = 0
 
 # Per-label cache: label -> (snapshot, monotonic timestamp).
 # Used by get_config_for_label() so that consumers can request a specific
 # Azure App Configuration label without disturbing the default snapshot.
 _config_by_label: dict[str, tuple[ConfigSnapshot, float]] = {}
+# Bumped by every forced refresh; a label load that began under an older epoch is returned but never cached.
+_label_epoch = 0
 
 
 def _service_root() -> Path:
@@ -62,6 +83,9 @@ def _is_refresh_due(current_time: float | None = None) -> bool:
 
     if not _loaded or _last_loaded_at is None:
         return False
+
+    if _refresh_pending:
+        return True
 
     refresh_interval_seconds = get_refresh_interval_seconds(allow_zero=True)
     if refresh_interval_seconds == 0:
@@ -86,8 +110,8 @@ def _normalize_config_snapshot(payload: Mapping[object, object]) -> ConfigSnapsh
     return {str(key): str(value) for key, value in payload.items()}
 
 
-def _resolve_environment_label() -> str:
-    """Resolve the Azure App Configuration label for the current environment."""
+def resolve_environment_label() -> str:
+    """Resolve the App Configuration label for the current environment."""
 
     environment = (
         os.getenv("EXP_ENVIRONMENT")
@@ -138,7 +162,7 @@ def _load_azure_config(label: str | None = None) -> ConfigSnapshot:
     Args:
         label: The Azure App Configuration label to load. When ``None``, the
             label is resolved automatically from the environment via
-            :func:`_resolve_environment_label`.
+            :func:`resolve_environment_label`.
     """
 
     from azure.appconfiguration.provider import AzureAppConfigurationKeyVaultOptions, SettingSelector, load
@@ -151,7 +175,7 @@ def _load_azure_config(label: str | None = None) -> ConfigSnapshot:
     if not endpoint:
         raise RuntimeError("AZURE_APPCONFIG_ENDPOINT env var is required in azure mode")
 
-    resolved_label = label if label is not None else _resolve_environment_label()
+    resolved_label = label if label is not None else resolve_environment_label()
     logger.info("Loading config from Azure App Configuration (endpoint=%s, label=%s)", endpoint, resolved_label)
 
     config = load(
@@ -167,14 +191,30 @@ def _load_azure_config(label: str | None = None) -> ConfigSnapshot:
 def _load_config_for_infrastructure(infra: str) -> ConfigSnapshot:
     """Load configuration for the resolved infrastructure mode."""
 
-    return _load_azure_config() if infra == "azure" else _load_local_config()
+    if infra == "azure":
+        return _load_azure_config()
+
+    if get_appconfig_connection_string() is not None:
+        return load_emulator_config(LOCAL_LABEL)
+
+    return _load_local_config()
+
+
+def _load_config_for_label(label: str) -> ConfigSnapshot:
+    """Load one Azure App Configuration label."""
+
+    return _load_azure_config(label=label)
 
 
 def load_config() -> ConfigSnapshot:
     """Load configuration based on the current ``INFRA`` environment variable."""
 
     global _config, _loaded, _last_loaded_at
-    global _last_loaded_at_utc, _load_count
+    global _last_loaded_at_utc, _load_count, _refresh_pending, _load_tickets, _published_ticket
+
+    with _config_lock:
+        _load_tickets += 1
+        ticket = _load_tickets
 
     infra = get_runtime_infra_mode()
     source = "azure" if infra == "azure" else "local"
@@ -222,65 +262,135 @@ def load_config() -> ConfigSnapshot:
         )
 
         with _config_lock:
+            if ticket < _published_ticket:
+                logger.info("Discarded a configuration load that finished after a newer one was published")
+                return dict(_config)
+
             _config = loaded_config
             _loaded = True
             _last_loaded_at = time.monotonic()
             _last_loaded_at_utc = datetime.now(UTC)
             _load_count += 1
+            _published_ticket = ticket
+            if ticket > _refresh_requested_after_ticket:
+                _refresh_pending = False
             logger.info("Loaded %d configuration keys", len(_config))
             return dict(_config)
 
 
+def _refresh_if_due() -> None:
+    with _config_lock:
+        due = _is_refresh_due()
+
+    if due:
+        logger.info("Refreshing configuration due to refresh interval.")
+        set_current_span_attributes({"exp.config.refresh_due": True})
+        load_config()
+
+
 def get_config() -> ConfigSnapshot:
-    """Return the current configuration snapshot, loading or refreshing when needed."""
+    """Return the current configuration snapshot, loading or refreshing when needed.
+
+    One reader at a time refreshes a stale snapshot; the others keep serving the current one rather than queueing
+    behind the provider round trip. The first load has no snapshot to serve, so concurrent first readers wait for it.
+    """
 
     with _config_lock:
-        if not _loaded or _is_refresh_due():
-            if _loaded:
-                logger.info("Refreshing configuration due to refresh interval.")
-                set_current_span_attributes({"exp.config.refresh_due": True})
-            load_config()
+        has_snapshot = _loaded
+        due = not _loaded or _is_refresh_due()
+        forced_refresh_running = _forced_refreshes_in_flight > 0
 
-        # Return a detached snapshot so callers cannot mutate shared state.
+    if due and has_snapshot:
+        # A forced refresh already has a provider call on the wire; a reader starting another would only wait twice.
+        if not forced_refresh_running and _load_lock.acquire(blocking=False):
+            try:
+                _refresh_if_due()
+            except Exception:
+                # The snapshot in hand is still the last good one; the next read retries because the refresh stays due.
+                logger.exception("Configuration refresh failed; serving the last good snapshot")
+            finally:
+                _load_lock.release()
+    elif due:
+        with _load_lock:
+            with _config_lock:
+                still_empty = not _loaded
+            if still_empty:
+                load_config()
+
+    # Return a detached snapshot so callers cannot mutate shared state.
+    with _config_lock:
         return dict(_config)
 
 
 _ALLOWED_LABELS: frozenset[str] = frozenset({"DEVELOPMENT", "PRODUCTION"})
+# One lock per label, so a cold load of one label never holds up readers of the other.
+_label_load_locks: dict[str, threading.Lock] = {label: threading.Lock() for label in _ALLOWED_LABELS}
 
 
 def get_config_for_label(label: str) -> ConfigSnapshot:
-    """Return a configuration snapshot for the given Azure App Configuration label.
+    """Return a configuration snapshot for the given App Configuration label.
 
-    Only ``DEVELOPMENT`` and ``PRODUCTION`` labels are accepted. Unknown labels
-    fall back to the default snapshot.  In local/non-azure mode the label is
-    ignored and the standard :func:`get_config` snapshot is returned, since
-    the local JSON file has no concept of labels.
+    Only ``DEVELOPMENT`` and ``PRODUCTION`` labels are accepted. Unknown labels fall back to the default
+    snapshot. The local emulator (and the legacy local JSON file) hold a single live label
+    (:data:`config.emulator.LOCAL_LABEL`), so a local exp serves its default snapshot for every requested label:
+    callers such as the API always ask for ``PRODUCTION``, whichever environment they run in. Only Azure App
+    Configuration is label-aware.
     """
 
     label = label.strip().upper()
-    if label not in _ALLOWED_LABELS:
-        return get_config()
-
-    infra = get_runtime_infra_mode()
-    if infra != "azure":
+    if label not in _ALLOWED_LABELS or get_runtime_infra_mode() != "azure":
         return get_config()
 
     refresh_interval = get_refresh_interval_seconds(allow_zero=True)
 
-    with _config_lock:
-        cached = _config_by_label.get(label)
-        now = time.monotonic()
+    def fresh_snapshot() -> ConfigSnapshot | None:
+        with _config_lock:
+            cached = _config_by_label.get(label)
+            if cached is None:
+                return None
 
-        if cached is not None:
             snapshot, loaded_at = cached
-            is_stale = refresh_interval > 0 and (now - loaded_at) >= refresh_interval
-            if not is_stale:
-                return dict(snapshot)
+            is_stale = refresh_interval > 0 and (time.monotonic() - loaded_at) >= refresh_interval
+            return None if is_stale else dict(snapshot)
 
+    if (snapshot := fresh_snapshot()) is not None:
+        return snapshot
+
+    with _config_lock:
+        stale = _config_by_label.get(label)
+
+    # One reader refreshes a stale label; the rest keep the snapshot they have instead of queueing behind Azure.
+    label_lock = _label_load_locks[label]
+    if stale is not None:
+        if not label_lock.acquire(blocking=False):
+            return dict(stale[0])
+    else:
+        label_lock.acquire()
+
+    try:
+        if (snapshot := fresh_snapshot()) is not None:
+            return snapshot
+
+        with _config_lock:
+            epoch = _label_epoch
+            # A reader that queued on the lock may find the snapshot another reader published meanwhile; it is the
+            # fallback if this load fails.
+            stale = _config_by_label.get(label)
+        started_at = time.monotonic()
         logger.info("Loading label-specific config (label=%s)", label)
-        snapshot = _load_azure_config(label=label)
-        _config_by_label[label] = (snapshot, now)
+        try:
+            snapshot = _load_config_for_label(label)
+        except Exception:
+            if stale is None:
+                raise
+            logger.exception("Configuration refresh failed for label %s; serving the last good snapshot", label)
+            return dict(stale[0])
+        with _config_lock:
+            if epoch == _label_epoch:
+                _config_by_label[label] = (snapshot, started_at)
         return dict(snapshot)
+    finally:
+        label_lock.release()
 
 
 def get_config_value(key: str) -> str | None:
@@ -298,9 +408,26 @@ def get_config_section(prefix: str) -> ConfigSnapshot:
 
 
 def refresh_config() -> ConfigSnapshot:
-    """Force-refresh configuration and return the latest snapshot."""
+    """Force-refresh configuration, including every label-scoped snapshot, and return the latest default snapshot.
 
-    return load_config()
+    The provider round trip runs outside the snapshot lock so health probes and readers never wait for it;
+    ``load_config`` publishes the new snapshot under the lock. A failed refresh leaves the edit pending, and the next
+    read retries it.
+    """
+
+    global _refresh_pending, _refresh_requested_after_ticket, _label_epoch, _forced_refreshes_in_flight
+
+    with _config_lock:
+        _config_by_label.clear()
+        _label_epoch += 1
+        _refresh_pending = True
+        _refresh_requested_after_ticket = _load_tickets
+        _forced_refreshes_in_flight += 1
+    try:
+        return load_config()
+    finally:
+        with _config_lock:
+            _forced_refreshes_in_flight -= 1
 
 
 def get_config_stats() -> ConfigLoaderStats:
@@ -318,7 +445,8 @@ def update_config_value(key: str, value: str) -> bool:
     """Update a single key in the in-memory config snapshot.
 
     Returns ``True`` if the key already existed, ``False`` if it was newly
-    created.  The change is ephemeral — it is lost on process restart.
+    created.  The change lives in memory only and is lost on process restart; edits that must persist go through
+    :func:`config.emulator.write_emulator_value` or Azure App Configuration.
     """
 
     with _config_lock:

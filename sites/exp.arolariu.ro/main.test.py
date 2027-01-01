@@ -133,6 +133,37 @@ class TestRequestCorrelation:
         assert response.headers.get("X-Request-Id") == upstream_request_id
 
 
+class TestStartup:
+    def test_seeds_the_emulator_before_priming_the_snapshot(self) -> None:
+        """Seeding must finish before the first snapshot is read from the emulator."""
+
+        calls: list[str] = []
+        with (
+            patch("main.seed_emulator_from_environment", side_effect=lambda: calls.append("seed")),
+            patch("main.load_config", side_effect=lambda: calls.append("load")),
+        ):
+            from main import app
+
+            with TestClient(app):
+                pass
+
+        assert calls == ["seed", "load"]
+
+    def test_startup_fails_when_seeding_fails(self) -> None:
+        """A seeding failure must stop startup instead of serving an empty snapshot."""
+
+        with (
+            patch("main.seed_emulator_from_environment", side_effect=RuntimeError("emulator unreachable")),
+            patch("main.load_config") as load,
+        ):
+            from main import app
+
+            with pytest.raises(RuntimeError, match="emulator unreachable"), TestClient(app):
+                pass
+
+        load.assert_not_called()
+
+
 class TestHealthFailureCounterMiddleware:
     """The failure counter must fire on a real readiness failure, and only then."""
 
