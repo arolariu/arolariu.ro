@@ -737,7 +737,8 @@ function runNewmanForTarget(
       collectionPath,
       "--environment",
       environmentPath,
-      ...(profile === "aspire" ? ["--ignore-redirects"] : []),
+      // The API under Aspire is asserted on its own redirects; the website answers trailing-slash routes with 308s the collection follows.
+      ...(profile === "aspire" && target === "backend" ? ["--ignore-redirects"] : []),
       ...(shouldPassAuthToken ? ["--env-var", `authToken=${Redacted.value(authToken)}`] : []),
       "--reporters",
       "cli,json,junit",

@@ -351,8 +351,12 @@ npm run test:website     # Website Vitest + Playwright E2E + Storybook tests
 npm run test:api         # MSTest suites in arolariu.slnx (API + tooling)
 npm run test:exp         # exp tests (pytest)
 npm run test:unit        # All unit tests
-npm run test:e2e         # Newman/Postman E2E collections (frontend, backend, cv; production unless E2E_TEST_ENVIRONMENT=local)
+npm run test:e2e         # Newman/Postman E2E collections (frontend, backend, cv; production unless E2E_TEST_ENVIRONMENT=local|aspire)
 ```
+
+Under Aspire, `E2E_TEST_ENVIRONMENT=aspire` targets the HTTPS backend (`https://localhost:5000`) and website (`https://localhost:3000`) and
+needs a local persona token in `E2E_TEST_AUTH_TOKEN` (`GET http://localhost:5011/personas/<key>/token`). The `cv` collection has no Aspire
+profile: run it with `local`.
 
 ### Code Quality
 
