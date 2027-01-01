@@ -10,6 +10,10 @@
 import type {NextConfig} from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import type {RemotePattern} from "next/dist/shared/lib/image-config";
+import {readPublicBuildEnvironment} from "./publicBuildEnvironment";
+
+// `next typegen` only emits route types and inlines nothing, so it needs no build values.
+const publicBuildEnvironment = process.argv.includes("typegen") ? {} : readPublicBuildEnvironment(process.env);
 
 const trustedDomains = "*.arolariu.ro arolariu.ro *.clerk.com clerk.com *.accounts.dev accounts.dev";
 const isProduction = process.env["SITE_ENV"] === "PRODUCTION";
@@ -37,10 +41,9 @@ const nextConfig: NextConfig = {
   // Inline environment variables at build time for client-side access.
   // These values are embedded into the JavaScript bundle during build,
   // making them available to client components without NEXT_PUBLIC_ prefix.
+  // SITE_* come from exp (see publicBuildEnvironment.ts) and are never defaulted.
   env: {
-    SITE_ENV: process.env["SITE_ENV"] ?? "",
-    SITE_URL: process.env["SITE_URL"] ?? "",
-    SITE_NAME: process.env["SITE_NAME"] ?? "",
+    ...publicBuildEnvironment,
     COMMIT_SHA: process.env["COMMIT_SHA"] ?? "",
     TIMESTAMP: process.env["TIMESTAMP"] ?? "",
   },

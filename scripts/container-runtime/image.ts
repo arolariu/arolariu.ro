@@ -14,6 +14,7 @@ import {parseEnv} from "node:util";
 
 import {Effect, FileSystem, type PlatformError} from "effect";
 
+import {defaultExpLabel, fetchWebsiteBuildEnvironment} from "../commands/exp/env.ts";
 import {generateArtifacts} from "../commands/generate/artifacts.ts";
 import type {ArtifactGenerationFailed} from "../commands/generate/errors.ts";
 import {silently} from "../commands/generate/index.ts";
@@ -109,9 +110,9 @@ export function buildImageRunCommand(adapter: ContainerRuntimeAdapter, options: 
  * Builds or runs a local image with the resolved local container engine.
  *
  * @remarks
- * Preflight runs first. Frontend builds then prepare licenses. A failed prerequisite stops before the engine CLI runs.
- * Frontend builds forward only allowlisted public values from
- * the invocation environment or generated `.env`; private values never become build arguments.
+ * Preflight runs first. Frontend builds then prepare licenses and read their public build values
+ * (`SITE_*`, the Clerk publishable key) from exp at `EXP_PROXY_URL`, which become build arguments; no
+ * dotenv file or build secret is read. A failed prerequisite stops before the engine CLI runs.
  * Frontend runs parse `.env` and deliver values through the child environment by variable name;
  * exp runs mount its `config.local.json` seed read-only and point at the local App Configuration
  * emulator on the host (start it with `npm run dev:config-store`). Missing runtime files fail before image startup. The command is echoed as `$ <command>`
@@ -152,18 +153,17 @@ export const runImage: (
       secrets.push({id, source});
     }
     if (input.target === "frontend") {
-      const hasConfiguration = yield* fs.exists(paths.websiteEnvironment);
-      if (hasConfiguration && (yield* fs.stat(paths.websiteEnvironment)).type !== "File") {
-        return yield* new ContainerRuntimeError({message: `Website build configuration must be a file: ${paths.websiteEnvironment}`});
+      // exp is the only source of the public build values; no dotenv file or secret mount is read.
+      const label = defaultExpLabel(environment.variables);
+      if (label === undefined) {
+        return yield* new ContainerRuntimeError({message: "SITE_ENV must be DEVELOPMENT or PRODUCTION, or unset."});
       }
-      const fileValues = hasConfiguration ? parseEnv(yield* fs.readFileString(paths.websiteEnvironment)) : {};
-      for (const key of ["SITE_ENV", "SITE_URL", "SITE_NAME"]) {
-        const value = environment.variables[key] ?? fileValues[key];
-        if (value !== undefined) buildArgs[key] = value;
-      }
-      if (hasConfiguration) {
-        secrets.push({id: "website_env", source: paths.websiteEnvironment});
-      }
+      const publicEnvironment = yield* fetchWebsiteBuildEnvironment(label).pipe(
+        Effect.mapError(
+          (error) => new ContainerRuntimeError({message: `Could not read the frontend build values from exp: ${error.message}`}),
+        ),
+      );
+      Object.assign(buildArgs, publicEnvironment);
     }
 
     yield* runEchoedRuntimeCommand(

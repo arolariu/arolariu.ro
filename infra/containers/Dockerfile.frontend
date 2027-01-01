@@ -94,7 +94,8 @@ ARG TIMESTAMP
 # Make environment variables available during build (Next.js embeds these at build time)
 # NOTE: SITE_ENV / SITE_URL / SITE_NAME are intentionally NOT propagated to the runner
 #       stage — they are baked into the .next/standalone bundle.
-# CI supplies public build inputs directly; local builds may use a public-only secret mount.
+# The public build inputs arrive as build arguments that CI, `containers build`, or `dev selfhost` read from exp.
+# This image has no scripts/ launcher, so it runs the launcher-free build.
 ENV AZURE_TENANT_ID=${AZURE_TENANT_ID} \
     AZURE_SUBSCRIPTION_ID=${AZURE_SUBSCRIPTION_ID} \
     AZURE_CLIENT_ID=${AZURE_CLIENT_ID} \
@@ -127,7 +128,7 @@ RUN test -s sites/arolariu.ro/src/data/categories/products.json \
 # Build the website with optimizations
 WORKDIR /app/sites/arolariu.ro
 ENV NODE_OPTIONS="--max-old-space-size=8192"
-RUN --mount=type=secret,id=website_env node scripts/containerBuild.ts && \
+RUN npm run build:next && \
     find .next -name "*.map" -type f -delete
 
 # ========================================

@@ -43,6 +43,21 @@ class TestCatalogContractVersion:
         assert index.contract_version == "1"
 
 
+class TestCatalogWebsiteBuildTimeIsPublic:
+    def test_website_build_time_excludes_clerk_secret(self):
+        index = catalog.get_target_index("website")
+        assert index is not None
+
+        assert "Auth:Clerk:SecretKey" not in index.build_time_keys
+        assert "Auth:Clerk:PublishableKey" in index.build_time_keys
+
+    def test_website_runtime_still_delivers_clerk_secret(self):
+        index = catalog.get_target_index("website")
+        assert index is not None
+
+        assert "Auth:Clerk:SecretKey" in index.runtime_keys
+
+
 class TestCatalogFeatureIds:
     def test_website_index_has_expected_feature_ids(self):
         index = catalog.get_target_index("website")

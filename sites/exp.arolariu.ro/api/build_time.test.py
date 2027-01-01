@@ -89,3 +89,30 @@ class TestBuildTimeContract:
         assert body["config"]["Endpoints:Service:Api"] == "https://localhost:5000"
         assert "Auth:JWT:Secret" not in body["config"]
         assert response.headers.get("Cache-Control") == "no-store"
+
+    def test_website_document_never_serves_the_clerk_secret_key(self, client: TestClient):
+        assert _FULL_WEBSITE_CONFIG["Auth:Clerk:SecretKey"]
+
+        with patch("api.build_time.get_config", return_value=_FULL_WEBSITE_CONFIG):
+            response = client.get(
+                "/api/v1/build-time",
+                params={"for": "website"},
+                headers={"X-Exp-Target": "website"},
+            )
+
+        assert response.status_code == 200
+        assert "Auth:Clerk:SecretKey" not in response.json()["config"]
+        assert "sk_test_placeholder" not in response.text
+
+    def test_website_document_does_not_require_the_clerk_secret_key(self, client: TestClient):
+        config_without_secret = {k: v for k, v in _FULL_WEBSITE_CONFIG.items() if k != "Auth:Clerk:SecretKey"}
+
+        with patch("api.build_time.get_config", return_value=config_without_secret):
+            response = client.get(
+                "/api/v1/build-time",
+                params={"for": "website"},
+                headers={"X-Exp-Target": "website"},
+            )
+
+        assert response.status_code == 200
+        assert response.json()["config"]["Auth:Clerk:PublishableKey"] == "pk_test_placeholder"

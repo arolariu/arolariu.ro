@@ -301,6 +301,24 @@ describe("Process", () => {
   );
 
   it(
+    "lets an env override replace a variable the environment snapshot already defines",
+    async () => {
+      // Arrange
+      const {layer} = harness({snapshot: liveSnapshot({...process.env, X: "parent"})});
+
+      // Act
+      const result = await runScoped(
+        Effect.flatMap(Process, (service) => service.run(node("process.stdout.write(process.env.X ?? 'none')"), {env: {X: "child"}})),
+        layer,
+      );
+
+      // Assert
+      expect(result.stdout).toBe("child");
+    },
+    LIVE_TIMEOUT_MS,
+  );
+
+  it(
     "unsets a variable whose env override is undefined",
     async () => {
       // Arrange

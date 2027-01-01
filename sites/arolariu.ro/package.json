@@ -25,24 +25,25 @@
     "url": "https://arolariu.ro"
   },
   "scripts": {
-    "analyze": "cross-env ANALYZE=true next build",
-    "build": "npm run build:before && next build && npm run build:after",
+    "analyze": "node ../../scripts/cli.ts exp run -- cross-env ANALYZE=true next build",
+    "build": "node ../../scripts/cli.ts exp run -- npm run build:next",
+    "build:next": "npm run build:before && next build && npm run build:after",
     "build:before": "node scripts/beforeBuild.ts",
     "build:after": "node scripts/afterBuild.ts",
-    "build:debug": "cross-env NODE_ENV=development NEXT_DEBUG=true next build --debug --debug-prerender --profile --no-mangling",
+    "build:debug": "node ../../scripts/cli.ts exp run -- cross-env NODE_ENV=development NEXT_DEBUG=true next build --debug --debug-prerender --profile --no-mangling",
     "clean": "node scripts/clean.ts",
     "typecheck": "node scripts/typecheck.ts",
-    "dev": "npm run clean && next dev --inspect --experimental-https",
+    "dev": "npm run clean && node ../../scripts/cli.ts exp run -- next dev --inspect --experimental-https",
     "email": "npm run clean && email dev",
-    "start": "next start",
+    "start": "node ../../scripts/cli.ts exp run -- next start",
     "start:debug": "cross-env NODE_OPTIONS='--inspect' NODE_ENV=development node --enable-source-maps .next/standalone/sites/arolariu.ro/server.js",
-    "storybook": "storybook dev -p 6006",
-    "build:storybook": "storybook build -o storybook-static",
+    "storybook": "node ../../scripts/cli.ts exp run -- storybook dev -p 6006",
+    "build:storybook": "node ../../scripts/cli.ts exp run -- storybook build -o storybook-static",
     "storybook:build": "npm run build:storybook",
     "test": "npm run test:unit && npm run test:e2e && npm run test:storybook",
     "test:unit": "vitest run",
     "test:e2e": "playwright test --config=playwright.config.ts",
-    "test:storybook": "storybook build -o storybook-static --test"
+    "test:storybook": "node ../../scripts/cli.ts exp run -- storybook build -o storybook-static --test"
   },
   "dependencies": {
     "@arolariu/components": "https://registry.npmjs.org/@arolariu/components/-/components-3.0.0.tgz",

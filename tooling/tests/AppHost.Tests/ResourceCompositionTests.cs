@@ -174,6 +174,32 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual("1", value);
   }
 
+  /// <summary>
+  /// Verifies Aspire injects no certificate bundle into the website. Node rejects the ASP.NET development certificate
+  /// when it arrives both through the system store (NODE_USE_SYSTEM_CA) and through Aspire's CA bundle.
+  /// </summary>
+  [TestMethod]
+  public void Compose_Website_InjectsNoCertificateBundle()
+  {
+    var graph = CreateGraph();
+    IResource website = graph.Builder.Resources.Single(resource => resource.Name == "website");
+    Assert.AreEqual(CertificateTrustScope.None, website.Annotations.OfType<CertificateAuthorityCollectionAnnotation>().Single().Scope);
+  }
+
+  /// <summary>
+  /// Verifies the website names its configuration label explicitly, so the exp launcher never guesses it: local
+  /// development reads the DEVELOPMENT label of the emulator.
+  /// </summary>
+  [TestMethod]
+  public async Task AddWebsite_Always_SetsSiteEnvironmentLabel()
+  {
+    var graph = CreateGraph();
+    IResource website = graph.Builder.Resources.Single(resource => resource.Name == "website");
+    Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, website);
+    Assert.IsTrue(environment.TryGetValue("SITE_ENV", out object? value));
+    Assert.AreEqual("DEVELOPMENT", value);
+  }
+
   /// <summary>Verifies each web app reports health from a real HTTP response, not just a started process.</summary>
   [TestMethod]
   [DataRow("website", "website_http_/api/health/_200_check")]

@@ -166,7 +166,6 @@ _TARGET_INDEXES: Final[dict[str, TargetConfigIndex]] = {
         target="website",
         build_time_required_keys=[
             "Auth:Clerk:PublishableKey",
-            "Auth:Clerk:SecretKey",
             "Auth:JWT:Audience",
             "Auth:JWT:Issuer",
             "Endpoints:Service:Api",

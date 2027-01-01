@@ -28,9 +28,33 @@ import {buildImageBuildCommand, buildImageRunCommand, runImage} from "./image.ts
 const WORKSPACE_FILES: Readonly<Record<string, string>> = {
   "package.json": JSON.stringify({name: "@arolariu/monorepo"}),
   "sites/arolariu.ro/package.json": JSON.stringify({}),
-  "sites/arolariu.ro/.env": "NEXT_PUBLIC_SERVICE_KEY=public-fixture\nRUNTIME_API_KEY=private-runtime-only\n",
+  // Only frontend runs read this file; a build must ignore every value in it.
+  "sites/arolariu.ro/.env":
+    "NEXT_PUBLIC_SERVICE_KEY=public-fixture\nRUNTIME_API_KEY=private-runtime-only\nSITE_URL=https://dotenv.invalid\n",
   "sites/exp.arolariu.ro/config.local.json": "{}",
 };
+
+/** The public build-time document a frontend build reads from the local exp. */
+const expBuildDocument = {
+  config: {
+    "Site:Environment": "DEVELOPMENT",
+    "Site:Name": "dev.arolariu.ro",
+    "Site:Url": "https://localhost:3000",
+    "Auth:Clerk:PublishableKey": "pk_test_exp",
+  },
+};
+
+/** The `--build-arg` pairs a frontend build derives from {@link expBuildDocument}. */
+const expBuildArguments: readonly string[] = [
+  "--build-arg",
+  "SITE_ENV=DEVELOPMENT",
+  "--build-arg",
+  "SITE_NAME=dev.arolariu.ro",
+  "--build-arg",
+  "SITE_URL=https://localhost:3000",
+  "--build-arg",
+  "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_exp",
+];
 
 function succeeded(stdout = ""): ProbeOutcome {
   return {kind: "succeeded", exitCode: 0, stdout, stderr: "", durationMs: 0};
@@ -50,8 +74,14 @@ function imageFixture(outcomes: readonly ProbeOutcome[] = [], withWebsiteManifes
   return {
     harness: makeTestLayer({
       context: "image",
-      environment: {platform: "linux"},
+      environment: {platform: "linux", variables: {EXP_PROXY_URL: "http://localhost:5002"}},
       files,
+      http: [
+        {
+          match: (request) => request.url.includes("/api/v1/build-time?for=website"),
+          respond: {status: 200, body: JSON.stringify(expBuildDocument)},
+        },
+      ],
       processes: [scriptedOutcomes(() => queue.shift() ?? succeeded())],
     }),
   };
@@ -224,16 +254,99 @@ describe("runImage", () => {
   {
     const {harness} = imageFixture();
     effectTest(
-      "delivers provider-independent website build configuration only through a secret file",
+      "delivers website build configuration from exp as build arguments, never from a dotenv file or a secret",
       () =>
         Effect.gen(function* () {
           yield* runImage({action: "build", target: "frontend", engine: "podman"});
 
           const command = harness.processCalls().at(-1)?.request;
-          expect(command?.args).toContain(`id=website_env,src=${join(repositoryFixtureRoot, "sites", "arolariu.ro", ".env")}`);
-          expect(JSON.stringify(command)).not.toContain("public-fixture");
+          expect(command?.args).toEqual([
+            "build",
+            "-f",
+            "infra/containers/Dockerfile.frontend",
+            "-t",
+            "arolariu-frontend",
+            "--build-arg",
+            "VERSION=local",
+            ...expBuildArguments,
+            "--format",
+            "docker",
+            ".",
+          ]);
+          expect(JSON.stringify(command)).not.toContain("website_env");
+          expect(JSON.stringify(command)).not.toContain("dotenv.invalid");
           expect(JSON.stringify(harness.processCalls())).not.toContain("private-runtime-only");
           expect(JSON.stringify(harness.output())).not.toContain("private-runtime-only");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = makeTestLayer({
+      context: "image",
+      environment: {platform: "linux"},
+      files: WORKSPACE_FILES,
+      processes: [scriptedOutcomes(() => succeeded())],
+    });
+    effectTest(
+      "fails a frontend build naming EXP_PROXY_URL before the engine runs when exp is not configured",
+      () =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(runImage({action: "build", target: "frontend", engine: "podman"}));
+
+          expect(error._tag).toBe("ContainerRuntimeError");
+          expect(error.message).toContain("EXP_PROXY_URL");
+          expect(harness.processCalls().some(({request}) => request.args[0] === "build")).toBe(false);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = makeTestLayer({
+      context: "image",
+      environment: {platform: "linux", variables: {EXP_PROXY_URL: "http://localhost:5002", SITE_ENV: "staging"}},
+      files: WORKSPACE_FILES,
+      processes: [scriptedOutcomes(() => succeeded())],
+    });
+    effectTest(
+      "fails a frontend build for a SITE_ENV that names no exp label before contacting exp or the engine",
+      () =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(runImage({action: "build", target: "frontend", engine: "podman"}));
+
+          expect(error._tag).toBe("ContainerRuntimeError");
+          expect(error.message).toContain("SITE_ENV");
+          expect(harness.httpCalls()).toEqual([]);
+          expect(harness.processCalls().some(({request}) => request.args[0] === "build")).toBe(false);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = makeTestLayer({
+      context: "image",
+      environment: {platform: "linux", variables: {EXP_PROXY_URL: "http://localhost:5002"}},
+      files: WORKSPACE_FILES,
+      http: [
+        {
+          match: () => true,
+          respond: {status: 200, body: JSON.stringify({config: {...expBuildDocument.config, "Auth:Clerk:PublishableKey": ""}})},
+        },
+      ],
+      processes: [scriptedOutcomes(() => succeeded())],
+    });
+    effectTest(
+      "fails a frontend build naming the keys exp could not supply before the engine runs",
+      () =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(runImage({action: "build", target: "frontend", engine: "podman"}));
+
+          expect(error._tag).toBe("ContainerRuntimeError");
+          expect(error.message).toContain("Auth:Clerk:PublishableKey");
+          expect(harness.processCalls().some(({request}) => request.args[0] === "build")).toBe(false);
         }),
       harness.layer,
     );
@@ -274,7 +387,7 @@ describe("runImage", () => {
           // Assert
           expect(result).toEqual({engine: "podman", action: "build", target});
           expect(harness.processCalls().some((call) => call.request.command === "unzip")).toBe(false);
-          expect(harness.httpCalls()).toEqual([]);
+          expect(harness.httpCalls().filter((request) => !request.url.includes("/api/v1/build-time"))).toEqual([]);
           const fs = yield* FileSystem.FileSystem;
           expect(yield* fs.exists(join(repositoryFixtureRoot, "sites", "arolariu.ro", "licenses.json"))).toBe(hasLicenses);
           expect(harness.processCalls().at(-1)?.request.args.slice(0, 3)).toEqual(["build", "-f", `infra/containers/Dockerfile.${target}`]);
@@ -473,7 +586,7 @@ async function characterizeImageBuild(
 
   return {
     exitCode: exitCodeFor(exit, undefined),
-    taxonomyRequests: harness.httpCalls().length,
+    taxonomyRequests: harness.httpCalls().filter((request) => !request.url.includes("/api/v1/build-time")).length,
     calls: projectCalls(harness),
     output: projectOutput(harness),
   };
@@ -541,8 +654,7 @@ describe("containers build characterization", () => {
             "arolariu-frontend",
             "--build-arg",
             "VERSION=local",
-            "--secret",
-            `id=website_env,src=${join(repositoryFixtureRoot, "sites", "arolariu.ro", ".env")}`,
+            ...expBuildArguments,
             "--format",
             "docker",
             ".",
@@ -553,7 +665,7 @@ describe("containers build characterization", () => {
       output: [
         {
           stream: "stdout",
-          text: `$ podman build -f infra/containers/Dockerfile.frontend -t arolariu-frontend --build-arg VERSION=local --secret id=website_env,src=${join(repositoryFixtureRoot, "sites", "arolariu.ro", ".env")} --format docker .`,
+          text: `$ podman build -f infra/containers/Dockerfile.frontend -t arolariu-frontend --build-arg VERSION=local ${expBuildArguments.join(" ")} --format docker .`,
         },
         {stream: "stdout", text: "[arolariu::image] ✅ Image build completed for target 'frontend' with engine 'podman'."},
       ],
@@ -582,8 +694,7 @@ describe("containers build characterization", () => {
             "arolariu-frontend",
             "--build-arg",
             "VERSION=local",
-            "--secret",
-            `id=website_env,src=${join(repositoryFixtureRoot, "sites", "arolariu.ro", ".env")}`,
+            ...expBuildArguments,
             ".",
           ],
           options: TEE,

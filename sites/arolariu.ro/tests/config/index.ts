@@ -54,12 +54,13 @@ export {
  *   invoke the bundled runner directly. Plain HTTP because the standalone
  *   server doesn't auto-generate certs.
  * - Local default stays on `next dev --experimental-https` so developers keep
- *   HMR + auto-generated HTTPS while iterating.
+ *   HMR + auto-generated HTTPS while iterating. Both commands run through the exp
+ *   launcher (`npm run build` does so itself), which supplies the public build values.
  */
 export const WEB_SERVER_CONFIG = {
   command: isProdBuild()
     ? "npm run build && node scripts/prepareStandalone.ts && cross-env PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/sites/arolariu.ro/server.js"
-    : "npx next dev --experimental-https",
+    : "node ../../scripts/cli.ts exp run -- npx next dev --experimental-https",
   url: isProdBuild() ? "http://localhost:3000" : "https://localhost:3000",
   timeout: 600_000, // 10 min — accommodates `next build` (~30-90s), TypeScript checks, plus standalone startup
   ignoreHTTPSErrors: true,

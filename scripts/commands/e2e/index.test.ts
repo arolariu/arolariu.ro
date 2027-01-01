@@ -690,6 +690,26 @@ describe("runE2e: env-derived Newman arguments", () => {
       harness.layer,
     );
   }
+
+  {
+    const aspireEnvironment = join(repositoryFixtureRoot, TARGET_DIRS.frontend, "postman-environment.aspire.json");
+    const harness = e2eHarness({
+      variables: {E2E_TEST_AUTH_TOKEN: FAKE_TOKEN, E2E_TEST_ENVIRONMENT: "aspire"},
+      files: fixtureFiles({[aspireEnvironment]: "{}"}),
+    });
+    effectTest(
+      "follows redirects for the website, which serves trailing-slash routes through 308 responses",
+      () =>
+        Effect.gen(function* () {
+          yield* runE2e({target: "frontend"});
+
+          expect(newmanArgs(harness)[0]?.[4]).toBe(aspireEnvironment);
+          expect(newmanArgs(harness)[0]).not.toContain("--ignore-redirects");
+          expect(harness.processCalls()[0]?.options.env).toEqual({NODE_USE_SYSTEM_CA: "1"});
+        }),
+      harness.layer,
+    );
+  }
 });
 
 // ============================================================================

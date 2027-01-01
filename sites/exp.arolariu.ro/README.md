@@ -212,7 +212,6 @@ Returns the build-time configuration document for the requested target.
   "version": "<12-char hash>",
   "config": {
     "Auth:Clerk:PublishableKey": "pk_...",
-    "Auth:Clerk:SecretKey": "sk_...",
     "Auth:JWT:Audience": "https://...",
     "Auth:JWT:Issuer": "https://...",
     "Endpoints:Service:Api": "https://...",
@@ -226,8 +225,9 @@ Returns the build-time configuration document for the requested target.
 }
 ```
 
-The build-time document contains only the keys indexed for startup/build-sensitive behavior. For the website target it omits
-`Auth:JWT:Secret` and `Communication:Email:ApiKey`, but it does include the server-only `Auth:Clerk:SecretKey`.
+The build-time document contains only the keys indexed for startup/build-sensitive behavior. For the website target it carries no secret: it
+omits `Auth:JWT:Secret`, `Communication:Email:ApiKey`, and the server-only `Auth:Clerk:SecretKey`, which only the run-time document
+delivers. The `arolariu exp env` / `arolariu exp run` launcher reads this document to supply the website's public build inputs.
 
 ### `GET /api/v1/run-time?for=api|website`
 
@@ -383,10 +383,11 @@ The API and the website server use different call patterns at runtime:
 ### Infrastructure identity
 
 The Infrastructure UAMI (the CI/CD identity) is allow-listed in exp's Easy Auth `allowedPrincipals` and granted access to both `api` and
-`website` targets via `EXP_CALLER_INFRA_IDS`. No workflow calls exp today.
+`website` targets via `EXP_CALLER_INFRA_IDS`. `arolariu exp env` / `exp run` use it (as `AzureCliCredential` in CI) to read
+`/api/v1/build-time?for=website` for the website's public build inputs.
 
-`npm run generate:env` is a local/offline utility. With `INFRA=azure` it fetches `/api/v1/build-time?for=website` to write a local `.env`;
-cloud website builds do not run it.
+`npm run generate:env` is a local/offline utility that is being retired in favor of that launcher. With `INFRA=azure` it fetches
+`/api/v1/build-time?for=website` to write a local `.env`; cloud website builds do not run it.
 
 ### Local Docker consumers
 
@@ -422,7 +423,6 @@ shared-token auth via `EXP_LOCAL_SHARED_TOKEN` / `X-Exp-Local-Token`.
 
 - Build-time keys
   - `Auth:Clerk:PublishableKey`
-  - `Auth:Clerk:SecretKey`
   - `Auth:JWT:Audience`
   - `Auth:JWT:Issuer`
   - `Endpoints:Service:Api`
@@ -431,7 +431,7 @@ shared-token auth via `EXP_LOCAL_SHARED_TOKEN` / `X-Exp-Local-Token`.
   - `Site:Name`
   - `Site:Url`
 - Runtime keys
-  - same as build-time, plus `Auth:JWT:Secret`
+  - same as build-time, plus `Auth:Clerk:SecretKey` and `Auth:JWT:Secret`
 - Runtime optional keys
   - `Communication:Email:ApiKey`
 - Feature IDs

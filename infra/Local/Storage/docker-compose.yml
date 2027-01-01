@@ -186,7 +186,8 @@ services:
       # emulator's published well-known key, and the SQL password is the SQL container's own MSSQL_SA_PASSWORD. The ":-" default
       # keeps "down" and "config" valid when the variable is unset; "up" is always run by the wrapper that provides it.
       - EXP_SEED_OVERRIDE__Endpoints__Service__Api=http://api:8080
-      # The website is the published container, served over plain HTTP at the browser-facing origin (not a service name).
+      # The selfhost website serves plain HTTP on host port 3000 (Traefik adds https://website.localhost), unlike the seed's
+      # native-Aspire https://localhost:3000; the Frontend build bakes this value in.
       - EXP_SEED_OVERRIDE__Site__Url=http://localhost:3000
       - EXP_SEED_OVERRIDE__Endpoints__Storage__Blob=http://azurite:10000/devstoreaccount1
       # Kept on one line: Prettier would fold this value at the space in "User Id".

@@ -322,11 +322,13 @@ echo 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_YOUR_KEY' > .env
 echo 'CLERK_SECRET_KEY=sk_test_YOUR_KEY' >> .env
 ```
 
-The frontend image build also reads `sites/arolariu.ro/.env` as the `website_env` build secret. Create it with `npm run setup`.
+The frontend image build needs no file of its own. Once exp is ready, `npm run dev:selfhost` reads the public build values (`SITE_ENV`,
+`SITE_NAME`, `SITE_URL`, and the Clerk publishable key) from `http://localhost:5002/api/v1/build-time?for=website&label=DEVELOPMENT` — the
+`Site:*` and `Auth:Clerk:PublishableKey` entries of `config.local.json` — and hands them to the Frontend Compose build. The start retries
+while exp is still seeding and fails before the Frontend stack builds when a value is missing, blank, or multi-line.
 
-These files are gitignored — they will never be committed. `npm run dev:selfhost` checks that `config.local.json` and
-`sites/arolariu.ro/.env` exist as files before starting any stack. Otherwise Docker Compose and podman-compose would create the missing exp
-bind source as a directory, and the frontend build would fail only after the other stacks had started.
+This file is gitignored — it will never be committed. `npm run dev:selfhost` checks that `config.local.json` exists as a file before
+starting any stack. Otherwise Docker Compose and podman-compose would create the missing exp bind source as a directory.
 
 The seed file is mounted into exp read-only, never baked into its image. On start, exp adds every key the emulator does not already hold
 (label `DEVELOPMENT`), so values you change through the admin UI survive restarts. It holds host-perspective values (`localhost:<port>`):
@@ -465,7 +467,10 @@ API and website images take the arguments in their Compose `build.args`.
 
 An image that already exists is reused as is, so selfhost does not pick up source changes to exp or the API by itself: after changing
 either, rebuild it (`npm run containers:build -- --engine <engine> --target exp` or `--target backend`, then re-tag as above) or remove the
-old image, and start again.
+old image, and start again. The Frontend is the exception: exp's public build values are baked into its image, so `dev selfhost start` reads
+them from exp and runs `up -d --build` for it every time. With unchanged values and sources the engine's layer cache makes that a no-op; on
+a network that only allows your organization's package feeds, run `npm run containers:build -- --target frontend` first so its layers are
+cached.
 
 ### Podman Desktop engine
 

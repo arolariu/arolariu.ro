@@ -25,6 +25,7 @@ import {getContainerAdapter} from "./adapters.ts";
 import {cosmosBootstrapMaximumResponseBytes, type LocalBlobStorage} from "./selfhost.bootstrap.ts";
 import {
   advancingClock,
+  SELFHOST_EXP_BUILD_DOCUMENT,
   SELFHOST_PRIVATE_CONFIGURATION,
   SELFHOST_SQL_PASSWORD,
   selfhostFixture,
@@ -146,7 +147,7 @@ describe("buildSelfhostPlan", () => {
       "compose -f Management/docker-compose.yml up -d",
       "compose -f Storage/docker-compose.yml --profile selfhost up -d",
       "compose -f Backend/docker-compose.yml up -d",
-      "compose -f Frontend/docker-compose.yml up -d",
+      "compose -f Frontend/docker-compose.yml up -d --build",
     ]);
   });
 
@@ -324,10 +325,84 @@ describe("runSelfhost start", () => {
         "podman exec -e SQLCMDPASSWORD mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -d master -i /usr/sql/sqlSchema.sql -b",
         "dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only",
         "podman compose --podman-build-args=--format=docker -f Backend/docker-compose.yml up -d",
-        "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d",
+        "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d --build",
       ]);
-      expect(fixture.harness.processCalls().at(-1)?.options).toEqual({cwd: "infra/Local", output: "tee", echo: false});
+      expect(fixture.harness.processCalls().at(-1)?.options).toEqual({
+        cwd: "infra/Local",
+        env: {
+          SITE_ENV: "DEVELOPMENT",
+          SITE_NAME: "dev.arolariu.ro",
+          SITE_URL: "http://localhost:3000",
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_exp",
+        },
+        output: "tee",
+        echo: false,
+      });
     }),
+  );
+
+  selfhostTest("start_fetchesBuildEnvAfterExpIsReadyAndPassesBuildArgs", {}, (fixture) =>
+    Effect.gen(function* () {
+      // Act
+      yield* runSelfhost({action: "start", engine: "podman"});
+
+      // Assert
+      const events = fixture.timeline();
+      const composeIndex = (file: string): number =>
+        events.findIndex((event) => Array.isArray(event["args"]) && event["args"].includes(file));
+      const fetchIndex = events.findIndex((event) => event["http"] === "GET");
+      expect(events[fetchIndex]).toMatchObject({
+        url: "http://localhost:5002/api/v1/build-time?for=website&label=DEVELOPMENT",
+        headers: {"X-Exp-Target": "website"},
+      });
+      expect(fetchIndex).toBeGreaterThan(composeIndex("Backend/docker-compose.yml"));
+      expect(fetchIndex).toBeLessThan(composeIndex("Frontend/docker-compose.yml"));
+      expect(events.filter((event) => event["http"] === "GET")).toHaveLength(1);
+    }),
+  );
+
+  selfhostTest(
+    "start_retriesTheExpFetchWhileExpIsStillStarting",
+    {exp: (attempt) => (attempt < 3 ? "refused" : {status: 200, body: JSON.stringify({config: SELFHOST_EXP_BUILD_DOCUMENT})})},
+    (fixture) =>
+      Effect.gen(function* () {
+        // Act
+        yield* runSelfhost({action: "start", engine: "podman"});
+
+        // Assert
+        expect(fixture.timeline().filter((event) => event["http"] === "GET")).toHaveLength(3);
+        expect(delays(fixture)).toEqual([3_000, 10_000, 3_000, 3_000, 5_000, 5_000, 3_000]);
+        expect(businessCalls(fixture).at(-1)).toContain("Frontend/docker-compose.yml");
+      }),
+  );
+
+  selfhostTest("start_withExpNeverReady_failsWithoutStartingTheFrontend", {exp: () => "refused"}, (fixture) =>
+    Effect.gen(function* () {
+      // Act
+      const error = yield* Effect.flip(runSelfhost({action: "start", engine: "podman"}));
+
+      // Assert
+      expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
+      expect(error.message).toContain("exp");
+      expect(fixture.timeline().filter((event) => event["http"] === "GET")).toHaveLength(storageStartupAttempts);
+      expect(businessCalls(fixture).some((call) => call.includes("Frontend/docker-compose.yml"))).toBe(false);
+    }),
+  );
+
+  selfhostTest(
+    "start_withIncompleteExpDocument_failsNamingTheKeysWithoutRetrying",
+    {exp: () => ({status: 200, body: JSON.stringify({config: {...SELFHOST_EXP_BUILD_DOCUMENT, "Site:Url": ""}})})},
+    (fixture) =>
+      Effect.gen(function* () {
+        // Act
+        const error = yield* Effect.flip(runSelfhost({action: "start", engine: "podman"}));
+
+        // Assert
+        expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
+        expect(error.message).toContain("Site:Url");
+        expect(fixture.timeline().filter((event) => event["http"] === "GET")).toHaveLength(1);
+        expect(businessCalls(fixture).some((call) => call.includes("Frontend/docker-compose.yml"))).toBe(false);
+      }),
   );
 
   selfhostTest("waits 10 seconds for storage readiness and 3 seconds after each stack operation", {}, (fixture) =>
@@ -418,7 +493,6 @@ describe("runSelfhost start", () => {
       missing: "sites/exp.arolariu.ro/config.local.json",
       expected: "Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.",
     },
-    {name: "website build secret", missing: "sites/arolariu.ro/.env", expected: "Run `npm run setup` to create it."},
   ]) {
     selfhostTest(
       `requires the ${name} before generating artifacts or starting any stack`,
@@ -445,7 +519,6 @@ describe("runSelfhost start", () => {
     {
       privateConfiguration: {
         "sites/exp.arolariu.ro/config.local.json/created-by-engine": "",
-        "sites/arolariu.ro/.env": "SITE_ENV=DEVELOPMENT",
       },
     },
     (fixture) =>
@@ -739,7 +812,7 @@ describe("runSelfhost HTTPS certificates", () => {
           "podman exec -e SQLCMDPASSWORD mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -d master -i /usr/sql/sqlSchema.sql -b",
           "dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only",
           "podman compose --podman-build-args=--format=docker -f Backend/docker-compose.yml up -d",
-          "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d",
+          "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d --build",
         ]);
         expect(fixture.harness.output().some((record) => record.text.includes("mkcert is not available"))).toBe(true);
       }),
@@ -982,7 +1055,24 @@ const START_TIMELINE = [
   {delay: 3000},
   {process: "docker", args: ["compose", "-f", "Backend/docker-compose.yml", "up", "-d"], options: TEE},
   {delay: 3000},
-  {process: "docker", args: ["compose", "-f", "Frontend/docker-compose.yml", "up", "-d"], options: TEE},
+  {
+    http: "GET",
+    url: "http://localhost:5002/api/v1/build-time?for=website&label=DEVELOPMENT",
+    headers: {"X-Exp-Target": "website"},
+  },
+  {
+    process: "docker",
+    args: ["compose", "-f", "Frontend/docker-compose.yml", "up", "-d", "--build"],
+    options: {
+      ...TEE,
+      env: {
+        SITE_ENV: "DEVELOPMENT",
+        SITE_NAME: "dev.arolariu.ro",
+        SITE_URL: "http://localhost:3000",
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_exp",
+      },
+    },
+  },
   {delay: 3000},
 ];
 
@@ -1007,7 +1097,7 @@ describe("dev selfhost characterization", () => {
         {stream: "stdout", text: SQLCMD_ECHO},
         {stream: "stdout", text: "$ dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only"},
         {stream: "stdout", text: "$ docker compose -f Backend/docker-compose.yml up -d"},
-        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d"},
+        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d --build"},
         {stream: "stdout", text: "[arolariu::selfhost] ✅ Selfhost start completed for engine 'rancher'."},
       ],
       timeline: START_TIMELINE,
@@ -1074,7 +1164,7 @@ describe("dev selfhost characterization", () => {
         {stream: "stdout", text: SQLCMD_ECHO},
         {stream: "stdout", text: "$ dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only"},
         {stream: "stdout", text: "$ docker compose -f Backend/docker-compose.yml up -d"},
-        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d"},
+        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d --build"},
         {stream: "stdout", text: "[arolariu::selfhost] ✅ Selfhost start completed for engine 'rancher'."},
       ],
       timeline: START_TIMELINE.flatMap((event) => (event === SQLCMD ? [SQLCMD, {delay: 5000}, SQLCMD] : [event])),

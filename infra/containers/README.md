@@ -59,9 +59,12 @@ must also use `--format docker`.
 Build contexts exclude environment files, private exp configuration, package-feed configuration, key material and nested build/dependency
 artifacts. The website recipe installs the published `@arolariu/components` tarball pinned in `sites/arolariu.ro/package.json` (it copies
 only the `packages/components` workspace manifest), so local component-library changes are not included; it preserves the complete Next.js
-standalone hierarchy. Only public website metadata values are build arguments. Provider-independent `NEXT_PUBLIC_*` values are selected from
-the build-only `website_env` secret; private values are not passed to the compiler. The image helper and Compose select the generated
-website `.env` as this secret, without embedding the file in an image or introducing provider-specific defaults.
+standalone hierarchy. Only public website values are build arguments: `SITE_ENV`, `SITE_NAME`, `SITE_URL`, and
+`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. `containers:build --target frontend` reads them from exp (`EXP_PROXY_URL` is required, the label comes
+from `SITE_ENV` and defaults to `DEVELOPMENT`), `dev:selfhost` reads them from the selfhost exp, and CI reads them with
+`node scripts/cli.ts exp env`. No dotenv file or build secret is read, and private values are never passed to the compiler. The image has no
+`scripts/` directory, so its recipe runs the launcher-free `npm run build:next` instead of `npm run build`, which wraps it in the exp
+launcher.
 
 Frontend `containers:run` requires the generated website `.env`, parses its quoted values and supplies them through the child process
 environment with engine variable-name flags, never secret values in arguments. Exp `containers:run` requires
@@ -321,8 +324,9 @@ service), `Backend`, and `Frontend`. Start them with `npm run dev:selfhost -- --
 
 A hand-written Compose file must supply what those files do:
 
-- Frontend build arguments `SITE_ENV` (`PRODUCTION` or `DEVELOPMENT`), `SITE_URL`, and `SITE_NAME`, plus the `website_env` build secret.
-  These values are baked into the bundle, so a runtime-only `SITE_ENV` cannot replace them.
+- Frontend build arguments `SITE_ENV` (`PRODUCTION` or `DEVELOPMENT`), `SITE_URL`, `SITE_NAME`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`,
+  read from exp's build-time document (`node scripts/cli.ts exp env --format build-args`); there is no build secret for them. These values
+  are baked into the bundle, so a runtime-only `SITE_ENV` cannot replace them.
 - `INFRA=local` and `EXP_PROXY_URL=http://exp:8080` on both applications. The backend image default `INFRA=unknown` stops API startup, and
   without the override both applications target `http://exp` on port 80 while exp listens on 8080.
 - An exp service built from `Dockerfile.exp` with `sites/exp.arolariu.ro/config.local.json` mounted read-only as `EXP_SEED_FILE`, and an App

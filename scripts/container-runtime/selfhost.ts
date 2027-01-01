@@ -22,7 +22,9 @@
 import {join} from "node:path";
 
 import {Duration, Effect, FileSystem, Redacted, Result, type PlatformError} from "effect";
+import type {HttpClient} from "effect/http";
 
+import {fetchWebsiteBuildEnvironment} from "../commands/exp/env.ts";
 import {generateArtifacts} from "../commands/generate/artifacts.ts";
 import type {ArtifactGenerationFailed} from "../commands/generate/errors.ts";
 import {silently} from "../commands/generate/index.ts";
@@ -52,6 +54,12 @@ const stackOperationDelayMs = 3_000;
 
 /** Working directory every selfhost compose, exec, mkcert, and bootstrap command runs from. */
 const selfhostWorkingDirectory = "infra/Local";
+
+/** exp's published host port in the selfhost stack, which the Frontend build reads its public values from. */
+const selfhostExpUrl = "http://localhost:5002";
+
+/** The compose file whose build receives the exp-supplied public values. */
+const frontendComposeFile = "Frontend/docker-compose.yml";
 
 const certFilePath = "Management/certs/local-cert.pem";
 const keyFilePath = "Management/certs/local-key.pem";
@@ -110,14 +118,14 @@ function assertPersistentSelfhostStorage(
 }
 
 /**
- * Requires the private, gitignored files the start stacks read: the exp `config.local.json` seed
- * bind mount and the website `.env` Frontend build secret.
+ * Requires the private, gitignored file the start stacks read: the exp `config.local.json` seed
+ * bind mount.
  *
  * @remarks
  * Docker Compose and podman-compose both create a missing bind source as a directory instead of
- * failing, so start checks these files before generating artifacts or touching any stack.
+ * failing, so start checks the file before generating artifacts or touching any stack.
  *
- * @returns An effect failing with {@link ContainerRuntimeError} when a file is missing or not a file.
+ * @returns An effect failing with {@link ContainerRuntimeError} when the file is missing or not a file.
  */
 function assertSelfhostPrivateConfiguration(): Effect.Effect<
   void,
@@ -132,7 +140,6 @@ function assertSelfhostPrivateConfiguration(): Effect.Effect<
         path: join(paths.expRoot, "config.local.json"),
         remedy: "Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.",
       },
-      {path: paths.websiteEnvironment, remedy: "Run `npm run setup` to create it."},
     ];
     for (const {path, remedy} of requiredFiles) {
       if (!(yield* fs.exists(path))) {
@@ -176,7 +183,8 @@ export function buildSelfhostPlan(inputs: SelfhostPlanInputs): readonly RuntimeC
       composeFile(inputs.adapter, "Management/docker-compose.yml", ["up", "-d"]),
       composeFile(inputs.adapter, "Storage/docker-compose.yml", ["--profile", "selfhost", "up", "-d"]),
       composeFile(inputs.adapter, "Backend/docker-compose.yml", ["up", "-d"]),
-      composeFile(inputs.adapter, "Frontend/docker-compose.yml", ["up", "-d"]),
+      // The public build values are baked into the image, so it is rebuilt on every start (a cached build is a no-op).
+      composeFile(inputs.adapter, "Frontend/docker-compose.yml", ["up", "-d", "--build"]),
     ];
   }
 
@@ -448,13 +456,54 @@ function bootstrapSelfhost(
 }
 
 /**
+ * Reads the public Frontend build values from the selfhost exp.
+ *
+ * @remarks
+ * exp starts with the storage stack and may still be seeding the local configuration store, so a
+ * transport failure or a 5xx answer is retried like the other storage bootstrap steps. Any other
+ * failure, an incomplete document included, fails at once. Only public values are returned; they
+ * reach the Frontend build through the compose process environment.
+ *
+ * @returns The build variables, failing with {@link ContainerRuntimeError} when exp cannot supply them.
+ */
+function fetchFrontendBuildEnvironment(): Effect.Effect<
+  Readonly<Record<string, string>>,
+  ContainerRuntimeError,
+  Environment | HttpClient.HttpClient
+> {
+  return Effect.gen(function* () {
+    const environment = yield* Environment;
+    const fetchOnce = fetchWebsiteBuildEnvironment("DEVELOPMENT").pipe(
+      Effect.provideService(Environment, {...environment, variables: {...environment.variables, EXP_PROXY_URL: selfhostExpUrl}}),
+    );
+    const values = yield* retryWhileStarting(
+      "exp",
+      fetchOnce,
+      (error) => error._tag === "ExpUnavailable" && (error.status === undefined || error.status >= 500),
+    ).pipe(
+      Effect.mapError(
+        (error) =>
+          new ContainerRuntimeError({
+            message:
+              error._tag === "ExpUnavailable"
+                ? `exp is not ready at ${selfhostExpUrl}, so the Frontend build has no public configuration: ${error.message}`
+                : error.message,
+          }),
+      ),
+    );
+    return {...values};
+  });
+}
+
+/**
  * Runs selfhost orchestration with the resolved local container engine.
  *
  * @remarks
  * - **start**: preflight, the private configuration check, silent artifact generation, the SQL
  *   password, localhost certificates, the Traefik config, then each stack with a 3 s pause after it;
  *   after the storage stack, a 10 s settle and the SQL/Cosmos/Azurite/storage bootstrap, whose SQL
- *   and Cosmos steps retry every 5 s, up to 12 times, while their services still start.
+ *   and Cosmos steps retry every 5 s, up to 12 times, while their services still start. Before the
+ *   Frontend stack, its public build values are read from exp ({@link fetchFrontendBuildEnvironment}).
  * - **stop**: preflight, each stack `down` in reverse order with a 3 s pause after it, then the
  *   Traefik config removal. Storage keeps `--profile selfhost` so its profile-gated `exp` container
  *   is removed and Management can drop the shared network.
@@ -500,7 +549,9 @@ export const runSelfhost: (
   // Intentionally sequential: each stack depends on the previous one already being up (or, for
   // stop, already down), and the storage stack must settle before bootstrap runs against it.
   for (const command of buildSelfhostPlan({action: input.action, adapter})) {
-    yield* runSelfhostCommand(command);
+    const buildEnvironment =
+      input.action === "start" && command.args.includes(frontendComposeFile) ? yield* fetchFrontendBuildEnvironment() : undefined;
+    yield* runSelfhostCommand(command, buildEnvironment);
 
     if (sqlPassword !== undefined && command.args.includes("Storage/docker-compose.yml")) {
       yield* Effect.sleep(Duration.millis(storageReadyDelayMs));

@@ -81,7 +81,7 @@ RUN test -s sites/arolariu.ro/src/data/categories/products.json \
 
 # Build the website
 WORKDIR /app/sites/arolariu.ro
-RUN --mount=type=secret,id=website_env node scripts/containerBuild.ts
+RUN npm run build:next
 
 # ========================================
 # Stage 3: Prepare the production image
