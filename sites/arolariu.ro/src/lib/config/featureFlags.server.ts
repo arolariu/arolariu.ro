@@ -11,7 +11,7 @@
 // eslint-disable-next-line n/no-extraneous-import -- server-only is a Next.js build-time marker
 import "server-only";
 
-import {setSpanAttributes} from "@/instrumentation.server";
+import {logWithTrace, setSpanAttributes} from "@/instrumentation.server";
 import {fetchConfigValue} from "@/lib/config/configProxy";
 import type {WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
 
@@ -23,6 +23,9 @@ const WEB_VITALS_FLAG_KEY = "website.web-vitals.enabled";
 /** Last value exp returned for each flag, kept in this process to ride out a brief exp outage. */
 const lastKnownFlagValues = new Map<string, boolean>();
 
+/** Flags whose fallback is already reported, so an exp outage logs once per flag rather than once per render. */
+const flagsServedFromFallback = new Set<string>();
+
 /**
  * Reads one flag through the exp config proxy and its TTL cache.
  *
@@ -33,9 +36,20 @@ async function readFlag(key: string): Promise<boolean> {
   try {
     const enabled = (await fetchConfigValue(key)) === "true";
     lastKnownFlagValues.set(key, enabled);
+    flagsServedFromFallback.delete(key);
     return enabled;
-  } catch {
-    return lastKnownFlagValues.get(key) ?? false;
+  } catch (error) {
+    const lastKnown = lastKnownFlagValues.get(key);
+    if (!flagsServedFromFallback.has(key)) {
+      flagsServedFromFallback.add(key);
+      logWithTrace(
+        "warn",
+        "Feature flag read from exp failed; serving the fallback value",
+        {key, fallback: lastKnown === undefined ? "default-false" : "last-known", reason: error instanceof Error ? error.name : "unknown"},
+        "server",
+      );
+    }
+    return lastKnown ?? false;
   }
 }
 

@@ -6,10 +6,12 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 const mockFetchConfigValue = vi.fn<(key: string) => Promise<string>>();
 const mockInvalidateConfigCache = vi.fn();
 const mockSetSpanAttributes = vi.fn();
+const mockLogWithTrace = vi.fn();
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/instrumentation.server", () => ({
   setSpanAttributes: (...args: Parameters<typeof mockSetSpanAttributes>) => mockSetSpanAttributes(...args),
+  logWithTrace: (...args: unknown[]) => mockLogWithTrace(...args),
   getTraceparentHeader: vi.fn(() => ""),
   injectTraceContextHeaders: vi.fn(() => ({})),
 }));
@@ -26,6 +28,7 @@ describe("featureFlags.server", () => {
     mockFetchConfigValue.mockReset();
     mockInvalidateConfigCache.mockReset();
     mockSetSpanAttributes.mockReset();
+    mockLogWithTrace.mockReset();
   });
 
   afterEach(() => {
@@ -53,6 +56,37 @@ describe("featureFlags.server", () => {
     const flags = await getWebsiteFeatureFlags();
 
     expect(flags).toEqual({commanderEnabled: false, webVitalsEnabled: false});
+  });
+
+  it("warnsOnceWhenAFlagFallsBackAndAgainAfterItRecovers", async () => {
+    mockFetchConfigValue.mockRejectedValue(new Error("exp unavailable"));
+    const {getWebsiteFeatureFlags} = await import("./featureFlags.server");
+
+    await getWebsiteFeatureFlags();
+    await getWebsiteFeatureFlags();
+
+    const warnings = mockLogWithTrace.mock.calls.filter(([level]) => level === "warn");
+    expect(warnings).toHaveLength(2);
+    expect(warnings.map(([, , context]) => context)).toEqual(
+      expect.arrayContaining([
+        {key: "website.commander.enabled", fallback: "default-false", reason: "Error"},
+        {key: "website.web-vitals.enabled", fallback: "default-false", reason: "Error"},
+      ]),
+    );
+
+    mockFetchConfigValue.mockResolvedValue("true");
+    await getWebsiteFeatureFlags();
+    mockLogWithTrace.mockReset();
+    mockFetchConfigValue.mockRejectedValue(new Error("exp unavailable"));
+    await getWebsiteFeatureFlags();
+
+    expect(mockLogWithTrace.mock.calls.filter(([level]) => level === "warn")).toHaveLength(2);
+    expect(mockLogWithTrace).toHaveBeenCalledWith(
+      "warn",
+      expect.any(String),
+      {key: "website.commander.enabled", fallback: "last-known", reason: "Error"},
+      "server",
+    );
   });
 
   it("treats non-true strings as false", async () => {

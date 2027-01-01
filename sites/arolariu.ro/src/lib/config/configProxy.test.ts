@@ -1029,6 +1029,44 @@ describe("configProxy circuit breaker", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("does not trip the circuit when exp rejects only one key with a client error", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createJsonResponse({error: "Unknown"}, 400))
+      .mockResolvedValueOnce(createJsonResponse(createConfigValuePayload("Good:Key", "good")));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    await expect(fetchConfigValue("Unknown:Key")).rejects.toThrow("status=400");
+    await expect(fetchConfigValue("Good:Key")).resolves.toBe("good");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([401, 403, 408, 425, 429, 500, 503])("trips the circuit when exp answers %i, because every key is affected", async (status) => {
+    const fetchMock = vi.fn().mockResolvedValue(createJsonResponse({error: "unavailable"}, status));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    await expect(fetchConfigValue("Some:Key")).rejects.toThrow(`status=${status}`);
+    await expect(fetchConfigValue("Other:Key")).rejects.toThrow("exp circuit breaker open");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("trips the circuit when exp answers OK with an invalid payload", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(createJsonResponse({unexpected: true}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    await expect(fetchConfigValue("Some:Key")).rejects.toThrow("Invalid config response payload");
+    await expect(fetchConfigValue("Other:Key")).rejects.toThrow("exp circuit breaker open");
+  });
+
   it("sends one request for concurrent reads of the same key", async () => {
     const fetchMock = vi.fn().mockResolvedValue(createJsonResponse(createConfigValuePayload("Shared:Key", "one")));
     vi.stubGlobal("fetch", fetchMock);

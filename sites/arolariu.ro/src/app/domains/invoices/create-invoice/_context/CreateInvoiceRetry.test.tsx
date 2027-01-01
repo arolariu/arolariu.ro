@@ -34,6 +34,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   useScansStore.getState().clearScans();
   MotionGlobalConfig.skipAnimations = skipAnimations;

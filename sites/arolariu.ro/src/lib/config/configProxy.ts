@@ -293,11 +293,17 @@ let expCircuitOpen = false;
 let expCircuitOpenedAt = 0;
 const CIRCUIT_RESET_MS = 30_000;
 
-/** A read refused without a request because the circuit is open; it says nothing new about exp's health. */
-class ExpCircuitOpenError extends Error {
-  public constructor(key: string) {
-    super(`exp circuit breaker open — skipping fetch for '${key}'`);
-    this.name = "ExpCircuitOpenError";
+/** Client errors that describe the whole exchange (credentials, timeout, throttling) rather than one key. */
+const EXCHANGE_WIDE_CLIENT_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 425, 429]);
+
+/**
+ * A read that says nothing new about exp's health, so it must not (re)arm the circuit: one refused without a request
+ * because the circuit is already open, or one exp answered about only the requested key (for example an unknown name).
+ */
+class ExpReadRefusedError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = "ExpReadRefusedError";
   }
 }
 
@@ -334,7 +340,7 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
       logWithTrace("debug", "Circuit open — returning stale cached value", {key}, "server");
       return staleEntry;
     }
-    throw new ExpCircuitOpenError(key);
+    throw new ExpReadRefusedError(`exp circuit breaker open — skipping fetch for '${key}'`);
   }
 
   const pending = inflightConfigPayloads.get(key);
@@ -364,6 +370,9 @@ function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
     if (!response.ok) {
       addSpanEvent("exp.config.fetch.error", {key, status: response.status});
       logWithTrace("error", "exp returned non-OK status for config key", {key, status: response.status}, "server");
+      if (response.status >= 400 && response.status < 500 && !EXCHANGE_WIDE_CLIENT_STATUSES.has(response.status)) {
+        throw new ExpReadRefusedError(`Failed to fetch config '${key}' (status=${response.status}).`);
+      }
       throw new Error(`Failed to fetch config '${key}' (status=${response.status}).`);
     }
 
@@ -395,8 +404,8 @@ export async function fetchConfigValue(key: string): Promise<string> {
     return payload.value;
   } catch (error) {
     // A refused call is not a fresh failure: re-arming the cooldown here would keep the circuit open for as long as
-    // callers keep asking.
-    if (!(error instanceof ExpCircuitOpenError)) {
+    // callers keep asking. A per-key rejection is not an exp outage either.
+    if (!(error instanceof ExpReadRefusedError)) {
       expCircuitOpen = true;
       expCircuitOpenedAt = Date.now();
       logWithTrace("warn", `Failed to fetch config key "${key}" from exp — circuit breaker tripped`, {key, error: String(error)}, "server");
