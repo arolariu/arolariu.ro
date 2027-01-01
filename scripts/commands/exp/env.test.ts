@@ -8,11 +8,20 @@
  * `@azure/identity` (the Azure SDK boundary) is mocked.
  */
 
-import {Effect} from "effect";
+import {Duration, Effect, Fiber} from "effect";
+import {HttpClient, HttpClientError, HttpClientResponse} from "effect/http";
+import {TestClock} from "effect/testing";
 import {afterEach, describe, expect, it, vi} from "vitest";
 
 import {effectTest, makeTestLayer, type TestHarness} from "../../platform/testing.ts";
-import {defaultExpLabel, fetchWebsiteBuildEnvironment, formatBuildEnvironment, parseExpLabel, type WebsiteBuildEnvironment} from "./env.ts";
+import {
+  defaultExpLabel,
+  fetchWebsiteBuildEnvironment,
+  fetchWebsiteBuildEnvironmentWithRetry,
+  formatBuildEnvironment,
+  parseExpLabel,
+  type WebsiteBuildEnvironment,
+} from "./env.ts";
 import {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
 
 afterEach(() => {
@@ -222,7 +231,9 @@ describe("fetchWebsiteBuildEnvironment", () => {
           const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
 
           // Assert
-          expect(error).toEqual(new ExpUnavailable({message: "exp returned 503 for /api/v1/build-time?for=website", status: 503}));
+          expect(error).toEqual(
+            new ExpUnavailable({message: "exp returned 503 for /api/v1/build-time?for=website", status: 503, retryable: true}),
+          );
         }),
       harness.layer,
     );
@@ -253,7 +264,9 @@ describe("fetchWebsiteBuildEnvironment", () => {
 
           // Assert
           expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
-          expect(error.message).toBe("exp cannot supply the website build values: missing Auth:Clerk:PublishableKey, Site:Url.");
+          expect(error.message).toBe(
+            "exp cannot supply the website build values: missing Auth:Clerk:PublishableKey, Site:Url, 4 other required keys.",
+          );
           expect(error).toMatchObject({keys: ["Auth:Clerk:PublishableKey", "Site:Url"]});
           expect(JSON.stringify(error)).not.toContain("rm -rf");
           expect(JSON.stringify(error)).not.toContain("bareSecretLookingToken");
@@ -454,4 +467,344 @@ describe("exp label resolution", () => {
     // A mistyped environment must not silently build the DEVELOPMENT site.
     expect(defaultExpLabel(variables)).toBeUndefined();
   });
+});
+
+describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
+  /**
+   * Builds a harness whose exp answers with each scripted status in turn, then keeps repeating the last one.
+   *
+   * @param statuses - The statuses, in request order.
+   * @returns The harness.
+   */
+  function sequencedHarness(statuses: readonly number[]): TestHarness {
+    let requests = 0;
+    return makeTestLayer({
+      environment: {variables: {EXP_PROXY_URL: LOCAL_EXP}, isCI: false},
+      http: [
+        {
+          match: () => true,
+          get respond() {
+            const status = statuses[Math.min(requests++, statuses.length - 1)] ?? 500;
+            return {status, body: status === 200 ? JSON.stringify({config: publicConfig}) : "down"};
+          },
+        },
+      ],
+    });
+  }
+
+  {
+    const harness = sequencedHarness([503, 200]);
+    effectTest(
+      "recovers_when_exp_answers_a_transient_failure_once",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+          yield* TestClock.adjust(Duration.seconds(10));
+          const environment = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(environment).toEqual(expectedEnvironment);
+          expect(harness.httpCalls()).toHaveLength(2);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([503, 200]);
+    effectTest(
+      "announces_each_retry_on_stderr_and_keeps_stdout_clean_for_github_env",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* Fiber.join(fiber);
+
+          // Assert: a recovered run still leaves a trace, so a flapping exp is noticed; nothing reaches stdout.
+          expect(harness.output().filter((record) => record.stream === "stdout")).toEqual([]);
+          const notices = harness.output().filter((record) => record.stream === "stderr");
+          expect(notices).toHaveLength(1);
+          expect(notices[0]?.text).toContain("exp attempt 1 of 3 failed");
+          expect(notices[0]?.text).toContain("exp returned 503");
+          expect(notices[0]?.text).toContain("retrying in 2 seconds");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([503]);
+    effectTest(
+      "gives_up_after_two_retries_and_reports_the_last_failure",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT")));
+          yield* TestClock.adjust(Duration.seconds(30));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpUnavailable);
+          expect(error).toMatchObject({status: 503, retryable: true});
+          expect(error.message).toContain("after 3 attempts");
+          expect(harness.httpCalls()).toHaveLength(3);
+          expect(harness.output().filter((record) => record.stream === "stderr")).toHaveLength(2);
+        }),
+      harness.layer,
+    );
+  }
+
+  for (const status of [400, 401, 403, 404]) {
+    const harness = sequencedHarness([status]);
+    effectTest(
+      `does_not_retry_a_${String(status)}_response`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT")));
+          yield* TestClock.adjust(Duration.seconds(30));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(error).toMatchObject({status});
+          expect(error.message).not.toContain("attempts");
+          expect(harness.httpCalls()).toHaveLength(1);
+          expect(harness.output()).toEqual([]);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([429, 200]);
+    effectTest(
+      "retries_a_rate_limited_response",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* Fiber.join(fiber);
+
+          // Assert
+          expect(harness.httpCalls()).toHaveLength(2);
+        }),
+      harness.layer,
+    );
+  }
+
+  /**
+   * Builds an HTTP client that answers each scripted step in turn, then keeps repeating the last one.
+   *
+   * @param steps - `transport` fails the request, `hang` never answers, `stalled-<status>` sends that status and then never
+   * finishes its body, a number answers that status with a valid document or "down".
+   * @returns The client and its request counter.
+   */
+  function scriptedClient(steps: readonly ("transport" | "hang" | `stalled-${string}` | number)[]): {
+    readonly client: HttpClient.HttpClient;
+    calls: () => number;
+  } {
+    let requests = 0;
+    const client = HttpClient.make((request) => {
+      const step = steps[Math.min(requests++, steps.length - 1)] ?? "transport";
+      if (step === "transport") {
+        return Effect.fail(new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}));
+      }
+      if (step === "hang") {
+        return Effect.never;
+      }
+      if (typeof step === "string") {
+        const status = Number(step.slice("stalled-".length));
+        return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(new ReadableStream<Uint8Array>({}), {status})));
+      }
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(request, new Response(step === 200 ? JSON.stringify({config: publicConfig}) : "down", {status: step})),
+      );
+    });
+    return {client, calls: () => requests};
+  }
+
+  {
+    const harness = sequencedHarness([200]);
+    const {client, calls} = scriptedClient(["transport", "transport", 200]);
+    effectTest(
+      "retries_a_transport_failure_and_then_succeeds",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(
+            fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT").pipe(Effect.provideService(HttpClient.HttpClient, client)),
+          );
+          yield* TestClock.adjust(Duration.seconds(10));
+          const environment = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(environment).toEqual(expectedEnvironment);
+          expect(calls()).toBe(3);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([200]);
+    const {client, calls} = scriptedClient(["hang"]);
+    effectTest(
+      "retries_a_request_that_times_out_and_reports_a_retryable_failure_at_the_end",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(
+            Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT").pipe(Effect.provideService(HttpClient.HttpClient, client))),
+          );
+          yield* TestClock.adjust(Duration.seconds(120));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpUnavailable);
+          expect(error).toMatchObject({retryable: true});
+          expect(calls()).toBe(3);
+        }),
+      harness.layer,
+    );
+  }
+
+  for (const status of [401, 403, 404]) {
+    const harness = sequencedHarness([200]);
+    const {client, calls} = scriptedClient([`stalled-${String(status)}`, 200]);
+    effectTest(
+      `reports_a_${String(status)}_once_when_its_body_stalls_instead_of_retrying_it`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(
+            Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT").pipe(Effect.provideService(HttpClient.HttpClient, client))),
+          );
+          yield* TestClock.adjust(Duration.seconds(120));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert: the received status keeps its verdict; a later 200 must not hide it.
+          expect(error).toMatchObject({status});
+          expect(error).not.toMatchObject({retryable: true});
+          expect(calls()).toBe(1);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([200]);
+    const {client, calls} = scriptedClient(["stalled-503", 200]);
+    effectTest(
+      "still_retries_a_503_whose_body_stalls",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(
+            fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT").pipe(Effect.provideService(HttpClient.HttpClient, client)),
+          );
+          yield* TestClock.adjust(Duration.seconds(120));
+          const environment = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(environment).toEqual(expectedEnvironment);
+          expect(calls()).toBe(2);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const oversized = "x".repeat(10 * 1024 * 1024 + 1);
+    const harness = makeTestLayer({
+      environment: {variables: {EXP_PROXY_URL: LOCAL_EXP}, isCI: false},
+      http: [{match: () => true, respond: {status: 200, body: oversized}}],
+    });
+    effectTest(
+      "does_not_retry_a_success_body_that_exceeds_the_size_limit",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT")));
+          yield* TestClock.adjust(Duration.seconds(30));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpUnavailable);
+          expect(error).toMatchObject({status: 200});
+          expect(error).not.toMatchObject({retryable: true});
+          expect(harness.httpCalls()).toHaveLength(1);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const oversized = "x".repeat(10 * 1024 * 1024 + 1);
+    const harness = makeTestLayer({
+      environment: {variables: {EXP_PROXY_URL: LOCAL_EXP}, isCI: false},
+      http: [{match: () => true, respond: {status: 503, body: oversized}}],
+    });
+    effectTest(
+      "classifies_a_failure_status_before_reading_its_body",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toMatchObject({status: 503, retryable: true});
+          expect(error.message).toBe("exp returned 503 for /api/v1/build-time?for=website");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    // exp lists required keys the launcher does not map (here the Clerk secret and a key of the API document): the failure is just as
+    // deterministic, so it must not be retried, and only a count of the unnamed keys may reach the output.
+    const harness = expHarness(
+      JSON.stringify({
+        error: "Missing required keys.",
+        missingRequiredKeys: ["Auth:Clerk:SecretKey", "Auth:JWT:Issuer", "Auth:Clerk:SecretKey"],
+      }),
+      {expUrl: LOCAL_EXP, status: 500},
+    );
+    effectTest(
+      "does_not_retry_an_exp_failure_that_lists_only_keys_the_launcher_does_not_map",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
+          expect(error.message).toBe("exp cannot supply the website build values: missing 2 other required keys.");
+          expect(error).toMatchObject({keys: []});
+          expect(JSON.stringify(error)).not.toContain("Auth:JWT:Issuer");
+          expect(harness.httpCalls()).toHaveLength(1);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    // A document with missing values is deterministic: asking again cannot fix it.
+    const harness = expHarness(JSON.stringify({config: {...publicConfig, "Site:Name": ""}}), {expUrl: LOCAL_EXP});
+    effectTest(
+      "does_not_retry_a_document_with_missing_values",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
+          expect(harness.httpCalls()).toHaveLength(1);
+        }),
+      harness.layer,
+    );
+  }
 });

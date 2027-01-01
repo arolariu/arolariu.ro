@@ -26,6 +26,74 @@ describe("Copilot setup workflow", () => {
   });
 });
 
+describe("website build workflow", () => {
+  const read = (): string => readFileSync(join(workflows, "official-website-build.yml"), "utf8").replaceAll("\r\n", "\n");
+  const exportStep = 'node scripts/cli.ts exp env --label "$SITE_ENV" --format github-env >> "$GITHUB_ENV"';
+  const jobs = (workflow: string): {header: string; test: string; build: string} => {
+    const [header = "", jobsSection = ""] = workflow.split(/^jobs:$/mu);
+    const [, test = "", build = ""] = jobsSection.split(/^  (?:test|build):$/mu);
+    return {header, test, build};
+  };
+
+  it("defines exactly the test and build jobs this suite slices", () => {
+    // The slicing regex ignores any other job, so a new job would silently escape every assertion below.
+    const [, jobsSection = ""] = read().split(/^jobs:$/mu);
+    expect([...jobsSection.matchAll(/^ {2}([\w-]+):$/gmu)].map((match) => match[1])).toEqual(["test", "build"]);
+  });
+
+  it("keeps only the exp origin and the label input at workflow level", () => {
+    const {header} = jobs(read());
+    expect(header).toContain("EXP_PROXY_URL: https://exp.arolariu.ro");
+    expect(header).toMatch(/^ {2}SITE_ENV: .*PRODUCTION.*DEVELOPMENT/mu);
+    expect(header).not.toMatch(/^\s+(SITE_NAME|SITE_URL|NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY):/mu);
+  });
+
+  it.each(["test", "build"] as const)(
+    "reads the public build values from exp in the %s job after Azure login and workspace setup",
+    (job) => {
+      const body = jobs(read())[job];
+      const login = body.indexOf("uses: Azure/login@");
+      const setup = body.indexOf("uses: ./.github/actions/setup-workspace");
+      const exported = body.indexOf(exportStep);
+      const consumer = body.indexOf(job === "test" ? "npx next typegen" : "docker build -f infra/containers/Dockerfile.frontend");
+      expect(login).toBeGreaterThan(-1);
+      expect(setup).toBeGreaterThan(login);
+      expect(exported).toBeGreaterThan(setup);
+      expect(consumer).toBeGreaterThan(exported);
+      expect(body.slice(exported - 120, exported)).toContain('working-directory: "."');
+    },
+  );
+
+  it.each(["test", "build"] as const)("fails the %s job when exp cannot supply the public build values", (job) => {
+    // A swallowed failure would build the site with empty or stale values, so the step must be fail-closed.
+    const body = jobs(read())[job];
+    const start = body.indexOf("- name: 🧭 Reading public build values from exp");
+    const step = body.slice(start, body.indexOf("\n      - name:", start + 1));
+
+    expect(start).toBeGreaterThan(-1);
+    expect(step).toContain(exportStep);
+    // A pipe would hide the launcher's exit status because the default shell has no `pipefail`.
+    expect(step).not.toMatch(/continue-on-error|^\s+if:|\|\|\s*(true|:|exit 0)|\||\btee\b/mu);
+    expect(body.match(/exp env --label/gu)).toHaveLength(1);
+  });
+
+  it("passes the exp-derived values to docker build instead of workflow constants or a GitHub secret", () => {
+    const {build} = jobs(read());
+    const dockerBuild = build.slice(build.indexOf("docker build -f"), build.indexOf("-t ${{ secrets.AZURE_CONTAINER_REGISTRY_ADDRESS }}"));
+    for (const name of ["SITE_ENV", "SITE_URL", "SITE_NAME", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"]) {
+      expect(dockerBuild).toContain(`--build-arg "${name}=\${${name}}"`);
+    }
+    expect(build).not.toMatch(/secrets\.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY|\$\{\{ env\.SITE_(URL|NAME) \}\}/u);
+  });
+
+  it("smoke-tests the built image against the same exp label", () => {
+    const {build} = jobs(read());
+    expect(build).toContain(
+      'node tests/container/runtime-configuration.smoke.mjs "${ACR_LOGIN_SERVER}/${CONTAINER_NAME}:${CONTAINER_TAG}" "$SITE_ENV"',
+    );
+  });
+});
+
 describe("docs deployment workflow", () => {
   it("uses the Static Web Apps deployment token without granting OIDC", () => {
     const workflow = readFileSync(join(workflows, "official-docs-trigger.yml"), "utf8");

@@ -4,13 +4,12 @@
  * @module scripts/commands/exp/run.test
  */
 
-import {Effect} from "effect";
+import {Duration, Effect, Fiber} from "effect";
 import {TestClock} from "effect/testing";
 import {describe, expect} from "vitest";
 
 import {ProcessExited} from "../../platform/Process.ts";
 import {effectTest, makeTestLayer, type ScriptedProcess} from "../../platform/testing.ts";
-import {ExpUnavailable} from "./errors.ts";
 import {runWithBuildEnvironment} from "./run.ts";
 
 const FIXED_NOW = Date.parse("2025-01-01T00:00:00.000Z");
@@ -145,11 +144,14 @@ describe("runWithBuildEnvironment", () => {
       "never_starts_the_child_when_exp_cannot_supply_the_build_environment",
       () =>
         Effect.gen(function* () {
-          // Act
-          const error = yield* Effect.flip(runWithBuildEnvironment("DEVELOPMENT", ["next", "dev"]));
+          // Act: a 503 is transient, so the launcher asks twice more before it gives up.
+          const fiber = yield* Effect.forkChild(Effect.flip(runWithBuildEnvironment("DEVELOPMENT", ["next", "dev"])));
+          yield* TestClock.adjust(Duration.seconds(30));
+          const error = yield* Fiber.join(fiber);
 
           // Assert
-          expect(error).toEqual(new ExpUnavailable({message: "exp returned 503 for /api/v1/build-time?for=website", status: 503}));
+          expect(error).toMatchObject({_tag: "ExpUnavailable", status: 503});
+          expect(harness.httpCalls()).toHaveLength(3);
           expect(harness.processCalls()).toEqual([]);
         }),
       harness.layer,

@@ -384,7 +384,9 @@ The API and the website server use different call patterns at runtime:
 
 The Infrastructure UAMI (the CI/CD identity) is allow-listed in exp's Easy Auth `allowedPrincipals` and granted access to both `api` and
 `website` targets via `EXP_CALLER_INFRA_IDS`. `arolariu exp env` / `exp run` use it (as `AzureCliCredential` in CI) to read
-`/api/v1/build-time?for=website` for the website's public build inputs.
+`/api/v1/build-time?for=website` for the website's public build inputs. The `official-website-build` workflow runs `exp env` in its test and
+build jobs, so its CI identity must be listed there, and both labels must hold `Site:Environment`, `Site:Name`, `Site:Url`, and
+`Auth:Clerk:PublishableKey`.
 
 `npm run generate:env` is a local/offline utility that is being retired in favor of that launcher. With `INFRA=azure` it fetches
 `/api/v1/build-time?for=website` to write a local `.env`; cloud website builds do not run it.

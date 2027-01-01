@@ -468,7 +468,10 @@ The exp service is the only source of configuration, so builds receive their pub
   `Site:Environment` that names another label fails with `ExpBuildConfigurationInvalid` instead of baking the wrong site.
 - **Strict values.** A value that is missing, not a string, blank, or contains a control character or line break fails with
   `ExpBuildConfigurationInvalid`, naming the keys and never echoing a value, so output appended to `$GITHUB_ENV` cannot inject lines. An
-  unreachable exp, a missing `EXP_PROXY_URL`, or a non-success status fails with `ExpUnavailable`.
+  unreachable exp, a missing `EXP_PROXY_URL`, or a non-success status fails with `ExpUnavailable`. A transport failure, a timeout, a `429`,
+  or a `5xx` is retried twice, 2 s apart; each retry is announced on stderr (never stdout, which feeds `$GITHUB_ENV`) and the final failure
+  names the attempt count. Other statuses and invalid documents are final, and so is a `5xx` whose body lists `missingRequiredKeys`: the
+  failure names the listed keys the launcher maps and only counts the others (`2 other required keys`), because exp would list them again.
 - **`exp env`.** Writes only the selected format to stdout (`json`; `github-env` as `NAME=value` lines; `build-args` as
   `--build-arg NAME=value` lines; both are unquoted and line-oriented, so a value may hold spaces and a consumer must read one line at a
   time) and no log lines.

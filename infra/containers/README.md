@@ -162,33 +162,24 @@ The frontend, backend, and CV Dockerfiles declare these arguments; `Dockerfile.e
 
 ### Frontend
 
-Public configuration is supplied by CI as Docker build arguments. Configure `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` as a GitHub environment
-secret in each deployment environment. `SITE_*`, `COMMIT_SHA`, and `TIMESTAMP` remain build-time inputs. Cloud builds do not generate or
-mount a website `.env`.
+Public configuration is supplied by CI as Docker build arguments that the workflow reads from exp: each job runs
+`node scripts/cli.ts exp env --label "$SITE_ENV" --format github-env >> "$GITHUB_ENV"` after the Azure login, and `docker build` passes
+`SITE_ENV`, `SITE_URL`, `SITE_NAME`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` from there. `COMMIT_SHA` and `TIMESTAMP` describe the build and
+stay workflow inputs. Cloud builds do not generate or mount a website `.env`, and no GitHub secret or variable carries a website
+configuration value; the Azure sign-in identifiers (`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID`) and the registry address
+remain secrets. A transient exp failure (a timeout, `429`, or `5xx`) is retried twice, two seconds apart; any other failure fails the job
+immediately.
 
-#### Configuring the public Clerk key in GitHub
+#### Configuring the public build values in exp
 
-In **Settings > Environments**, open `development` and add an environment secret named `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` containing that
-Clerk instance's `pk_test_...` value. In `production`, add the same secret name with the `pk_live_...` value.
+The workflow keeps only `EXP_PROXY_URL=https://exp.arolariu.ro` and `SITE_ENV` (the label: `PRODUCTION` for production dispatches, otherwise
+`DEVELOPMENT`) in its global `env` block. Both labels of the cloud store must hold `Site:Environment`, `Site:Name`, `Site:Url`, and
+`Auth:Clerk:PublishableKey`; `Site:Environment` must equal its label (case-insensitively), and the publishable key must pair with the Clerk
+secret stored under the same label. A missing, blank, or multi-line value fails the job before the image is built.
 
-The workflow declares the input once in its global `env` block. Both jobs select their deployment environment with
-`inputs.environment || 'development'`, so the same-named input resolves to the matching environment's value. Preview pushes and development
-dispatches use `DEVELOPMENT`; production dispatches use `PRODUCTION`. Separate conditional key names are not necessary. Keep each public key
-paired with the Clerk secret stored under the corresponding exp label.
-
-If you prefer plain configuration variables for these public values, create **repository-level** variables named
-`CLERK_PUBLISHABLE_KEY_DEVELOPMENT` and `CLERK_PUBLISHABLE_KEY_PRODUCTION` under **Settings > Secrets and variables > Actions > Variables**,
-and replace the global expression with:
-
-```yaml
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
-  ${{ vars[inputs.environment == 'production' && 'CLERK_PUBLISHABLE_KEY_PRODUCTION' || 'CLERK_PUBLISHABLE_KEY_DEVELOPMENT'] }}
-```
-
-Do not substitute an environment-level `vars` value into the global expression:
-[environment variables become available only after the job starts](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence).
-The configured environment secrets remain the workflow's supported default. The variable expression selects a name before reading its value,
-so a missing production key does not silently select the development key.
+The CI identity that `Azure/login` signs in with must be in exp's `EXP_CALLER_INFRA_IDS`, because `exp env` authenticates with that Azure
+CLI session. After the first successful `development` and `production` dispatches, delete the `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
+environment secrets in GitHub (**Settings > Environments**); the workflow no longer reads them.
 
 The existing Next.js `instrumentation.register()` hook awaits `initializeRuntimeEnvironmentConfiguration()` before requests are served. That
 method fetches the complete exp runtime document using the PRODUCTION or DEVELOPMENT label selected by `SITE_ENV`; missing or unsupported
@@ -231,8 +222,8 @@ temporary; no real Azure credentials are used.
 | Variable                              | Description                                               | Required |
 | ------------------------------------- | --------------------------------------------------------- | -------- |
 | `SITE_ENV`                            | Public build input: PRODUCTION or DEVELOPMENT             | Yes      |
-| `SITE_URL` / `SITE_NAME`              | Public site metadata from CI                              | Build    |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`   | Public Clerk key from GitHub configuration                | Build    |
+| `SITE_URL` / `SITE_NAME`              | Public site metadata from exp's build-time document       | Build    |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`   | Public Clerk key from exp's build-time document           | Build    |
 | `CLERK_SECRET_KEY`                    | Runtime Clerk secret from exp, or local dotenv            | Runtime  |
 | `API_JWT`                             | Runtime JWT signing secret from exp, or local dotenv      | Runtime  |
 | `API_JWT_ISSUER` / `API_JWT_AUDIENCE` | Runtime JWT metadata from exp, or local dotenv            | Runtime  |

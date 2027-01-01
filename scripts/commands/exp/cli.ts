@@ -20,7 +20,7 @@ import {reportUsageFailure, type ReportedFailure} from "../../platform/exit.ts";
 import {Sink, type Presenter} from "../../platform/Output.ts";
 import {reportChildExit} from "../containers/output.ts";
 import {withCommandOutput} from "../flags.ts";
-import {defaultExpLabel, fetchWebsiteBuildEnvironment, formatBuildEnvironment, parseExpLabel, type ExpLabel} from "./env.ts";
+import {defaultExpLabel, fetchWebsiteBuildEnvironmentWithRetry, formatBuildEnvironment, parseExpLabel, type ExpLabel} from "./env.ts";
 import {runWithBuildEnvironment} from "./run.ts";
 
 /** Every output format accepted by `exp env --format`. */
@@ -71,7 +71,7 @@ export function makeExpCommand(): CliSubcommand {
     },
     ({label, format}) =>
       Effect.gen(function* () {
-        const environment = yield* fetchWebsiteBuildEnvironment(yield* resolveLabel(label));
+        const environment = yield* fetchWebsiteBuildEnvironmentWithRetry(yield* resolveLabel(label));
         const sink = yield* Sink;
         yield* sink.write({stream: "stdout", text: formatBuildEnvironment(environment, format)});
       }).pipe(withCommandOutput("exp")),

@@ -246,13 +246,14 @@ A manual build can set `skip_tests` to skip the test phase; the build still runs
 
 Workflow-level environment variables; each workflow's `env:` block is authoritative:
 
-| Variable       | Set by                                                                | Description                                                                                                    |
-| -------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `COMMIT_SHA`   | Website build and release; API, CV, docs, exp, and status deployments | Workflow event's commit SHA; its meaning depends on the trigger                                                |
-| `INFRA`        | Website build, API, exp                                               | Infrastructure target (`local`/`azure`, default `azure`)                                                       |
-| `SITE_ENV`     | Website build                                                         | `PRODUCTION` or `DEVELOPMENT` image build argument, passed with `SITE_NAME` and `SITE_URL`                     |
-| `NODE_VERSION` | Hygiene check, components publish                                     | Node.js version for jobs opting in via `node-install`; other Node jobs use the setup-workspace version default |
-| `PRODUCTION`   | Website build and release                                             | `true` for production dispatches; only the `env` generator, which these workflows do not run, reads it         |
+| Variable        | Set by                                                                | Description                                                                                                                       |
+| --------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `COMMIT_SHA`    | Website build and release; API, CV, docs, exp, and status deployments | Workflow event's commit SHA; its meaning depends on the trigger                                                                   |
+| `INFRA`         | Website build, API, exp                                               | Infrastructure target (`local`/`azure`, default `azure`)                                                                          |
+| `EXP_PROXY_URL` | Website build                                                         | exp origin (`https://exp.arolariu.ro`) the build jobs read the public build values from, authenticated with the Azure CLI session |
+| `SITE_ENV`      | Website build                                                         | `PRODUCTION` or `DEVELOPMENT`: the exp label the build jobs read `SITE_NAME`, `SITE_URL`, and the Clerk key from                  |
+| `NODE_VERSION`  | Hygiene check, components publish                                     | Node.js version for jobs opting in via `node-install`; other Node jobs use the setup-workspace version default                    |
+| `PRODUCTION`    | Website build and release                                             | `true` for production dispatches; only the `env` generator, which these workflows do not run, reads it                            |
 
 ## Scheduled Workflows
 

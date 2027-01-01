@@ -13,6 +13,8 @@ import {Schema} from "effect";
 export class ExpUnavailable extends Schema.TaggedError<ExpUnavailable>()("ExpUnavailable", {
   message: Schema.String,
   status: Schema.optional(Schema.Number),
+  /** `true` when asking again can succeed: a transport failure, a timeout, a `429`, or a `5xx`. */
+  retryable: Schema.optional(Schema.Boolean),
 }) {}
 
 /** The exp build-time document lacks, or carries unusable values for, required public keys. */

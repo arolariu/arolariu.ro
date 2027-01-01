@@ -61,13 +61,10 @@ env:
   AZURE_TENANT_ID: ${{secrets.AZURE_TENANT_ID}}
   AZURE_SUBSCRIPTION_ID: ${{secrets.AZURE_SUBSCRIPTION_ID}}
   AZURE_CLIENT_ID: ${{secrets.AZURE_FRONTEND_MANAGED_IDENTITY_CLIENT_ID}}
-  # Build-time injections: inlined by next.config.ts env block (SITE_*)
-  # These must be present when `npm run build` executes inside the Docker builder stage.
+  # exp is the only configuration store. `SITE_ENV` selects its label; the other public build values
+  # (SITE_NAME, SITE_URL, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) are read from it by the exp step of each job.
+  EXP_PROXY_URL: https://exp.arolariu.ro
   SITE_ENV: ${{ inputs.environment == 'production' && 'PRODUCTION' || 'DEVELOPMENT' }}
-  SITE_NAME: ${{ inputs.environment == 'production' && 'arolariu.ro' || 'dev.arolariu.ro' }}
-  SITE_URL: ${{ inputs.environment == 'production' && 'https://arolariu.ro' || 'https://dev.arolariu.ro' }}
-  # Each job's deployment environment selects the same-named environment secret.
-  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
 
 jobs:
   test:
@@ -114,6 +111,11 @@ jobs:
           playwright-install: "true"
           workspace-generate: "true"
           workspace-generate-args: "artifacts gql i18n"
+
+      # The launcher authenticates with the Azure CLI session above; a missing or blank key fails the job.
+      - name: 🧭 Reading public build values from exp...
+        working-directory: "."
+        run: node scripts/cli.ts exp env --label "$SITE_ENV" --format github-env >> "$GITHUB_ENV"
 
       - name: 📝 Set public build timestamp
         run: echo "TIMESTAMP=$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
@@ -274,6 +276,11 @@ jobs:
           workspace-generate: "true"
           workspace-generate-args: "artifacts gql i18n"
 
+      # The launcher authenticates with the Azure CLI session above; a missing or blank key fails the job.
+      - name: 🧭 Reading public build values from exp...
+        working-directory: "."
+        run: node scripts/cli.ts exp env --label "$SITE_ENV" --format github-env >> "$GITHUB_ENV"
+
       - name: 📝 Set public build timestamp
         run: echo "TIMESTAMP=$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
 
@@ -298,9 +305,9 @@ jobs:
           echo "│ 🔧 Build args:"
           echo "│    - COMMIT_SHA=${{ env.COMMIT_SHA }}"
           echo "│    - INFRA=${{ env.INFRA }}"
-          echo "│    - SITE_ENV=${{ env.SITE_ENV }}"
-          echo "│    - SITE_NAME=${{ env.SITE_NAME }}"
-          echo "│    - SITE_URL=${{ env.SITE_URL }}"
+          echo "│    - SITE_ENV=${SITE_ENV}"
+          echo "│    - SITE_NAME=${SITE_NAME}"
+          echo "│    - SITE_URL=${SITE_URL}"
           echo "└────────────────────────────────────────────────────────────┘"
           echo ""
 
@@ -311,9 +318,9 @@ jobs:
             --build-arg AZURE_CLIENT_ID=${{ env.AZURE_CLIENT_ID }} \
             --build-arg COMMIT_SHA=${{ env.COMMIT_SHA }} \
             --build-arg INFRA=${{ env.INFRA }} \
-            --build-arg SITE_ENV=${{ env.SITE_ENV }} \
-            --build-arg SITE_URL=${{ env.SITE_URL }} \
-            --build-arg SITE_NAME=${{ env.SITE_NAME }} \
+            --build-arg "SITE_ENV=${SITE_ENV}" \
+            --build-arg "SITE_URL=${SITE_URL}" \
+            --build-arg "SITE_NAME=${SITE_NAME}" \
             --build-arg "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}" \
             --build-arg "TIMESTAMP=${TIMESTAMP}" \
             -t ${{ secrets.AZURE_CONTAINER_REGISTRY_ADDRESS }}/${{env.CONTAINER_NAME}}:${{env.CONTAINER_TAG}} .

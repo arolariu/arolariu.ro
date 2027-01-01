@@ -16,6 +16,7 @@ import {HttpClient, HttpClientRequest} from "effect/http";
 
 import {Environment} from "../../platform/Environment.ts";
 import {readBoundedText} from "../../platform/Http.ts";
+import {Sink} from "../../platform/Output.ts";
 import {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
 
 /** App Configuration label an exp document is read from. */
@@ -107,22 +108,30 @@ function readPublicValue(config: Readonly<Record<string, unknown>>, key: string)
 /** The exp keys the website build-time document supplies; a failure body may name only these, so nothing else can reach the output. */
 const BUILD_TIME_KEYS: ReadonlySet<string> = new Set(["Site:Environment", "Site:Name", "Site:Url", "Auth:Clerk:PublishableKey"]);
 
+/** The required keys exp reports it could not resolve. */
+type MissingRequiredKeys = Readonly<{
+  /** The listed names that are build-time keys, once each in exp's order. */
+  named: readonly string[];
+  /** How many other distinct strings exp listed; their text is never kept. */
+  unnamed: number;
+}>;
+
 /**
  * Reads the key names exp lists in its `missingRequiredKeys` failure body.
  *
  * @param body - The non-2xx response body.
- * @returns The listed names that are build-time keys, once each in exp's order; nothing else from the body is kept.
+ * @returns The listed build-time keys and a count of the other listed strings; nothing else from the body is kept.
  */
-function missingRequiredKeys(body: string): readonly string[] {
+function missingRequiredKeys(body: string): MissingRequiredKeys {
   try {
     const payload: unknown = JSON.parse(body);
     const listed =
       typeof payload === "object" && payload !== null && "missingRequiredKeys" in payload ? payload.missingRequiredKeys : undefined;
-    return Array.isArray(listed)
-      ? [...new Set(listed.filter((key): key is string => typeof key === "string" && BUILD_TIME_KEYS.has(key)))]
-      : [];
+    const distinct = Array.isArray(listed) ? new Set(listed.filter((key): key is string => typeof key === "string")) : new Set<string>();
+    const named = [...distinct].filter((key) => BUILD_TIME_KEYS.has(key));
+    return {named, unnamed: distinct.size - named.length};
   } catch {
-    return [];
+    return {named: [], unnamed: 0};
   }
 }
 
@@ -195,26 +204,61 @@ export function fetchWebsiteBuildEnvironment(
 
     const url = `${baseUrl}${BUILD_TIME_PATH}&label=${label}`;
     const request = HttpClientRequest.get(url, {headers: {"X-Exp-Target": "website"}});
+    // A transport failure or a timeout may pass on the next attempt.
     const unavailable = (error: {readonly message: string}): ExpUnavailable =>
-      new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`});
+      new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`, retryable: true});
+    // A failure status keeps its own verdict (and retry policy) even when the deadline expires while its body is read.
+    const statusFailure = (status: number): ExpUnavailable =>
+      new ExpUnavailable({
+        message: `exp returned ${status} for ${BUILD_TIME_PATH}`,
+        status,
+        retryable: status === 429 || status >= 500,
+      });
+    let receivedFailureStatus: number | undefined;
     const {response, body} = yield* Effect.gen(function* () {
-      const sent = yield* client.execute(token === undefined ? request : HttpClientRequest.bearerToken(request, token));
-      return {response: sent, body: yield* readBoundedText(sent)};
+      const sent = yield* client
+        .execute(token === undefined ? request : HttpClientRequest.bearerToken(request, token))
+        .pipe(Effect.mapError(unavailable));
+      const succeeded = sent.status >= 200 && sent.status < 300;
+      if (!succeeded) {
+        receivedFailureStatus = sent.status;
+      }
+      // The status is classified before the body: a failure status keeps its own verdict (and retry policy) even when its
+      // body cannot be read, and only a body that is too large is final, because exp would send the same document again.
+      const text = yield* readBoundedText(sent).pipe(
+        Effect.catch((error) =>
+          !succeeded
+            ? Effect.succeed("")
+            : error._tag === "ResponseTooLarge"
+              ? Effect.fail(new ExpUnavailable({message: "exp returned a response body above the size limit", status: sent.status}))
+              : Effect.fail(unavailable(error)),
+        ),
+      );
+      return {response: sent, body: text};
     }).pipe(
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.timeout(EXP_REQUEST_TIMEOUT),
-      Effect.mapError(unavailable),
+      Effect.mapError((error) =>
+        error instanceof ExpUnavailable
+          ? error
+          : receivedFailureStatus === undefined
+            ? unavailable(error)
+            : statusFailure(receivedFailureStatus),
+      ),
     );
 
     if (response.status < 200 || response.status >= 300) {
+      // Any listed key is a deterministic configuration failure that asking again cannot fix, even one the launcher does not map.
       const missing = missingRequiredKeys(body);
-      if (missing.length > 0) {
+      if (missing.named.length > 0 || missing.unnamed > 0) {
+        const unnamed =
+          missing.unnamed === 0 ? [] : [`${String(missing.unnamed)} other required ${missing.unnamed === 1 ? "key" : "keys"}`];
         return yield* new ExpBuildConfigurationInvalid({
-          message: `exp cannot supply the website build values: missing ${missing.join(", ")}.`,
-          keys: missing,
+          message: `exp cannot supply the website build values: missing ${[...missing.named, ...unnamed].join(", ")}.`,
+          keys: missing.named,
         });
       }
-      return yield* new ExpUnavailable({message: `exp returned ${response.status} for ${BUILD_TIME_PATH}`, status: response.status});
+      return yield* statusFailure(response.status);
     }
 
     // The parser's own message can quote a fragment of the body, which holds configuration values.
@@ -261,4 +305,54 @@ export function fetchWebsiteBuildEnvironment(
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: publishableKey,
     };
   });
+}
+
+/** How many times a transient exp failure is retried after the first attempt. */
+const TRANSIENT_RETRIES = 2;
+
+/** Pause before each retry. */
+const TRANSIENT_RETRY_DELAY = "2 seconds";
+
+const TRANSIENT_ATTEMPTS = TRANSIENT_RETRIES + 1;
+
+/**
+ * Fetches the public website build environment, retrying a transient exp failure.
+ *
+ * @remarks
+ * A CI job or a build must not fail because exp answered one request with a gateway error or timed out, but a
+ * deterministic failure (an unset `EXP_PROXY_URL`, a `4xx`, or a document with missing values) is never retried.
+ * At most {@link TRANSIENT_RETRIES} retries are made, {@link TRANSIENT_RETRY_DELAY} apart; the last failure is reported and
+ * names the attempt count. Each retry is announced on stderr, never stdout, because `exp env` output is appended to
+ * `$GITHUB_ENV`.
+ *
+ * @param label - The App Configuration label to read.
+ * @returns The four public build variables, failing as {@link fetchWebsiteBuildEnvironment} does.
+ */
+export function fetchWebsiteBuildEnvironmentWithRetry(
+  label: ExpLabel,
+): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient | Sink> {
+  const attempt = (
+    remaining: number,
+  ): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient | Sink> =>
+    fetchWebsiteBuildEnvironment(label).pipe(
+      Effect.catchTag("ExpUnavailable", (error) => {
+        const made = TRANSIENT_ATTEMPTS - remaining;
+        if (error.retryable !== true) {
+          return Effect.fail(error);
+        }
+        if (remaining <= 0) {
+          return Effect.fail(new ExpUnavailable({...error, message: `${error.message} (after ${String(made)} attempts)`}));
+        }
+        return Effect.gen(function* () {
+          const sink = yield* Sink;
+          yield* sink.write({
+            stream: "stderr",
+            text: `exp attempt ${String(made)} of ${String(TRANSIENT_ATTEMPTS)} failed: ${error.message}; retrying in ${TRANSIENT_RETRY_DELAY}\n`,
+          });
+          yield* Effect.sleep(TRANSIENT_RETRY_DELAY);
+          return yield* attempt(remaining - 1);
+        });
+      }),
+    );
+  return attempt(TRANSIENT_RETRIES);
 }
