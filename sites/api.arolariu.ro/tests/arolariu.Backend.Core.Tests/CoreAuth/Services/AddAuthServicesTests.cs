@@ -1,4 +1,4 @@
-﻿namespace arolariu.Backend.Core.Tests.CoreAuth.Services;
+namespace arolariu.Backend.Core.Tests.CoreAuth.Services;
 
 using System;
 using System.Threading.Tasks;

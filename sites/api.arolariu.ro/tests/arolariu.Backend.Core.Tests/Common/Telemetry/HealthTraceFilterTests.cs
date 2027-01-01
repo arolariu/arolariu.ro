@@ -1,4 +1,4 @@
-﻿namespace arolariu.Backend.Core.Tests.Common.Telemetry;
+namespace arolariu.Backend.Core.Tests.Common.Telemetry;
 
 using System;
 using System.Collections.Generic;

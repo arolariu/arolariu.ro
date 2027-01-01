@@ -43,8 +43,8 @@ using Microsoft.Extensions.Options;
 /// - Third-party integrations (Swagger documentation, Azure services)
 /// </para>
 /// <para>
-/// The configuration is environment-aware, automatically adjusting between development and production settings
-/// based on the ASPNETCORE_ENVIRONMENT variable.
+/// The exp endpoint and its authentication are chosen from <c>EXP_PROXY_URL</c> and <c>AZURE_CLIENT_ID</c>; the
+/// ASPNETCORE_ENVIRONMENT variable only names the host environment and selects no configuration file.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage] // Infrastructure code is not tested as it primarily consists of configuration logic.
@@ -256,10 +256,9 @@ internal static class WebApplicationBuilderExtensions
   /// </para>
   /// <para>
   /// <strong>Configuration Sources:</strong>
-  /// - Environment variables for runtime configuration overrides
-  /// - appsettings.json for base application settings
-  /// - Environment-specific appsettings files (Development/Production)
-  /// - Centralized config proxy (exp service) for secure configuration and feature flags
+  /// - The host defaults of <see cref="WebApplication.CreateBuilder(string[])"/> (logging levels and the static terms text in
+  ///   <c>appsettings.json</c>; these carry no configuration values)
+  /// - Centralized config proxy (exp service), the only source of configuration values and feature flags
   /// </para>
   /// <para>
   /// <strong>INFRA environment variable:</strong>
@@ -273,15 +272,12 @@ internal static class WebApplicationBuilderExtensions
   public static void AddGeneralDomainConfiguration(this WebApplicationBuilder builder)
   {
     var services = builder.Services;
-    var configuration = builder.Configuration;
     var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Development";
     Console.WriteLine($">>> [arolariu.ro::build] Environment variable: {environment}");
 
     #region Setting up the service configuration.
-    configuration.AddEnvironmentVariables();
-    configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
-    configuration.AddJsonFile($"appsettings.{environment}.json", optional: false, reloadOnChange: true);
-
+    // WebApplication.CreateBuilder already adds the optional appsettings files and the environment variables; the
+    // API ships no environment-specific file because every configuration value comes from exp.
     var infrastructure = Environment.GetEnvironmentVariable("INFRA");
     Console.WriteLine($">>> [arolariu.ro::build] Infrastructure variable: {infrastructure}");
 

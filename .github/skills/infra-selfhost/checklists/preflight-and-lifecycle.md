@@ -19,7 +19,7 @@
 - Confirm the repository dependencies already exist. Aspire may create installer resources for native apps; do not authorize a missing
   package or Python environment install by calling it startup.
 - Aspire startup seeds the local App Configuration emulator from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json`.
-  It must not mutate or expose that file's secret values. Inspect `ExpResources.cs` and `config/loader.py` before diagnosing seeding.
+  It must not mutate or expose that file's secret values. Inspect `ExpResources.cs` and `config/emulator.py` before diagnosing seeding.
 - Treat ordinary Aspire startup and the explicit dashboard reset as different operations. Read the
   [local-environment runbook](../../../../infra/Local/readme.md#persistent-data-and-explicit-reset) and live guards for their current data
   effects; obtain acknowledgement before any operation that clears existing data.

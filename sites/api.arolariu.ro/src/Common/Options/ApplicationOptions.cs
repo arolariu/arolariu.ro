@@ -10,7 +10,6 @@ namespace arolariu.Backend.Common.Options;
 /// - Azure infrastructure configuration (tenants, authentication)
 /// - External service endpoints (storage, databases, AI services)
 /// - Security and authentication settings (JWT configuration)
-/// - Application metadata and branding information
 /// </para>
 /// <para>
 /// <see cref="AzureOptions"/> is the concrete implementation and the only one the application registers.
@@ -45,81 +44,7 @@ public abstract class ApplicationOptions
   public string TenantId { get; set; } = string.Empty;
   #endregion
 
-  #region Secrets & Configuration stores
-  /// <summary>
-  /// Gets or sets the endpoint URI for the secrets storage service.
-  /// This endpoint provides secure access to application secrets and sensitive configuration data.
-  /// </summary>
-  /// <value>
-  /// A URI string pointing to the secrets storage service.
-  /// For cloud deployments: Azure Key Vault URI (e.g., "https://myvault.vault.azure.net/")
-  /// For local development: Local secrets store endpoint or file path.
-  /// </value>
-  /// <remarks>
-  /// <para>
-  /// The secrets endpoint is used to retrieve:
-  /// - Database connection strings with embedded credentials
-  /// - API keys for third-party services
-  /// - JWT signing secrets and encryption keys
-  /// - OAuth client secrets and certificates
-  /// </para>
-  /// <para>
-  /// Security considerations:
-  /// - Access should be restricted using managed identities or service principals
-  /// - Secrets should be rotated regularly according to security policies
-  /// - Access patterns should be monitored and audited
-  /// - Secrets should never be logged or exposed in error messages
-  /// </para>
-  /// </remarks>
-  public string SecretsEndpoint { get; set; } = string.Empty;
-
-  /// <summary>
-  /// Gets or sets the endpoint URI for the centralized configuration service.
-  /// This endpoint provides dynamic configuration management and feature flag capabilities.
-  /// </summary>
-  /// <value>
-  /// A URI string pointing to the configuration service.
-  /// For cloud deployments: Azure App Configuration endpoint (e.g., "https://myconfig.azconfig.io")
-  /// For local development: Local configuration service or file-based configuration.
-  /// </value>
-  /// <remarks>
-  /// <para>
-  /// The configuration endpoint enables:
-  /// - Dynamic configuration updates without application restart
-  /// - Environment-specific configuration management
-  /// - Feature flag implementation and A/B testing
-  /// - Configuration validation and rollback capabilities
-  /// </para>
-  /// <para>
-  /// Configuration management benefits:
-  /// - Centralized configuration across multiple application instances
-  /// - Real-time configuration updates for operational flexibility
-  /// - Configuration versioning and change tracking
-  /// - Role-based access control for configuration changes
-  /// </para>
-  /// </remarks>
-  public string ConfigurationEndpoint { get; set; } = string.Empty;
-  #endregion
-
   #region Storage endpoints
-  /// <summary>
-  /// Gets or sets the name of the primary storage account for blob and file storage.
-  /// This account hosts static assets, user uploads, and application data files.
-  /// </summary>
-  /// <value>
-  /// A string representing the storage account name.
-  /// For cloud deployments: Azure Storage account name (e.g., "mystorageaccount")
-  /// For local development: Azurite emulator account name or alternative storage identifier.
-  /// </value>
-  /// <remarks>
-  /// The storage account is used for:
-  /// - Static web assets (images, documents, media files)
-  /// - User-generated content and file uploads
-  /// - Application logs and diagnostic data
-  /// - Backup and archival storage for business data
-  /// </remarks>
-  public string StorageAccountName { get; set; } = string.Empty;
-
   /// <summary>
   /// Gets or sets the complete endpoint URI for the storage account.
   /// This endpoint provides programmatic access to blob, queue, and table storage services.
@@ -358,103 +283,6 @@ public abstract class ApplicationOptions
   public string JwtSecret { get; set; } = string.Empty;
   #endregion
 
-  #region General configuration
-  /// <summary>
-  /// Gets or sets the display name of the application.
-  /// This name appears in user interfaces, documentation, and system logs.
-  /// </summary>
-  /// <value>
-  /// A string representing the application's display name.
-  /// Default: "AROLARIU.RO Backend API" or similar branding-appropriate name.
-  /// </value>
-  /// <remarks>
-  /// Used in various contexts:
-  /// - API documentation and Swagger UI titles
-  /// - Error messages and user notifications
-  /// - Logging and monitoring dashboards
-  /// - Email templates and communications
-  /// </remarks>
-  public string ApplicationName { get; set; } = string.Empty;
-
-  /// <summary>
-  /// Gets or sets the current version of the application.
-  /// This version is used for deployment tracking, debugging, and compatibility management.
-  /// </summary>
-  /// <value>
-  /// A string representing the application version (e.g., "1.0.0", "2.1.3-beta").
-  /// Should follow semantic versioning (SemVer) conventions when possible.
-  /// </value>
-  /// <remarks>
-  /// Version information enables:
-  /// - Deployment and rollback tracking
-  /// - API compatibility management
-  /// - Client-server version validation
-  /// - Support and debugging assistance
-  /// - Change impact analysis
-  /// </remarks>
-  public string ApplicationVersion { get; set; } = string.Empty;
-
-  /// <summary>
-  /// Gets or sets a brief description of the application's purpose and capabilities.
-  /// This description appears in API documentation and helps users understand the application's function.
-  /// </summary>
-  /// <value>
-  /// A string containing a concise description of the application.
-  /// Should explain the primary business purpose and key features.
-  /// </value>
-  /// <remarks>
-  /// The description is displayed in:
-  /// - OpenAPI/Swagger documentation
-  /// - Developer portals and API catalogs
-  /// - Monitoring and management dashboards
-  /// - System documentation and guides
-  /// </remarks>
-  public string ApplicationDescription { get; set; } = string.Empty;
-
-  /// <summary>
-  /// Gets or sets the name of the application author or organization.
-  /// This information provides attribution and contact context for the application.
-  /// </summary>
-  /// <value>
-  /// A string representing the author's name or organization.
-  /// Example: "Alexandru-Razvan Olariu" or "AROLARIU.RO"
-  /// </value>
-  /// <remarks>
-  /// Author information is used for:
-  /// - Copyright notices and legal attribution
-  /// - Contact information in API documentation
-  /// - Support and maintenance identification
-  /// - Intellectual property tracking
-  /// </remarks>
-  public string ApplicationAuthor { get; set; } = string.Empty;
-
-  /// <summary>
-  /// Gets or sets the terms and conditions text or URL for the application.
-  /// This content defines the legal terms governing the use of the application and its services.
-  /// </summary>
-  /// <value>
-  /// A string containing terms and conditions text or a URL to the full terms document.
-  /// Should be accessible to all users and comply with applicable legal requirements.
-  /// </value>
-  /// <remarks>
-  /// <para>
-  /// Terms and conditions typically cover:
-  /// - Acceptable use policies and restrictions
-  /// - Data privacy and protection commitments
-  /// - Service availability and performance expectations
-  /// - Limitation of liability and legal disclaimers
-  /// - User rights and responsibilities
-  /// </para>
-  /// <para>
-  /// Legal considerations:
-  /// - Must comply with applicable jurisdictional requirements
-  /// - Should be reviewed by legal counsel
-  /// - Must be accessible and clearly presented to users
-  /// - Should be versioned and change tracking implemented
-  /// </para>
-  /// </remarks>
-  public string TermsAndConditions { get; set; } = string.Empty;
-  #endregion
 }
 
 /// <summary>

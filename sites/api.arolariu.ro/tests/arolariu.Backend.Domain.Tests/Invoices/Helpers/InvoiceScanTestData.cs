@@ -1,4 +1,4 @@
-﻿namespace arolariu.Backend.Domain.Tests.Invoices.Helpers;
+namespace arolariu.Backend.Domain.Tests.Invoices.Helpers;
 
 using System;
 
@@ -44,7 +44,6 @@ internal static class InvoiceScanTestData
     new InvoiceScanTestOptionsManager(
       new AzureOptions
       {
-        StorageAccountName = "unit-tests",
         StorageAccountEndpoint = "https://unit-tests.arolariu.ro",
       });
 

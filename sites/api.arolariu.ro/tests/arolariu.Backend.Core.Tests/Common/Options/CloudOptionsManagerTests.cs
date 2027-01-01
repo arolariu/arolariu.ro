@@ -40,12 +40,12 @@ public sealed class CloudOptionsManagerTests
   [TestMethod]
   public void GetApplicationOptions_ReflectsUpdatedMonitorValue()
   {
-    var original = new AzureOptions { ApplicationName = "Original" };
-    var updated = new AzureOptions { ApplicationName = "Updated" };
+    var original = new AzureOptions { TenantId = "Original" };
+    var updated = new AzureOptions { TenantId = "Updated" };
     var monitor = new FakeOptionsMonitor<AzureOptions>(original);
     var manager = new CloudOptionsManager(monitor);
-    Assert.AreEqual("Original", manager.GetApplicationOptions().ApplicationName);
+    Assert.AreEqual("Original", manager.GetApplicationOptions().TenantId);
     monitor.Set(updated);
-    Assert.AreEqual("Updated", manager.GetApplicationOptions().ApplicationName);
+    Assert.AreEqual("Updated", manager.GetApplicationOptions().TenantId);
   }
 }

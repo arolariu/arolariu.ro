@@ -1,4 +1,4 @@
-﻿namespace AppHost.Tests.LocalDevelopment.Reset;
+namespace AppHost.Tests.LocalDevelopment.Reset;
 
 using System.Data.Common;
 using System.Diagnostics;

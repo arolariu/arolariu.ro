@@ -17,9 +17,6 @@ public sealed class AzureOptionsTests
   {
     var o = new AzureOptions();
     Assert.AreEqual(string.Empty, o.TenantId);
-    Assert.AreEqual(string.Empty, o.SecretsEndpoint);
-    Assert.AreEqual(string.Empty, o.ConfigurationEndpoint);
-    Assert.AreEqual(string.Empty, o.StorageAccountName);
     Assert.AreEqual(string.Empty, o.StorageAccountEndpoint);
     Assert.AreEqual(string.Empty, o.SqlConnectionString);
     Assert.AreEqual(string.Empty, o.NoSqlConnectionString);
@@ -29,11 +26,6 @@ public sealed class AzureOptionsTests
     Assert.AreEqual(string.Empty, o.JwtIssuer);
     Assert.AreEqual(string.Empty, o.JwtAudience);
     Assert.AreEqual(string.Empty, o.JwtSecret);
-    Assert.AreEqual(string.Empty, o.ApplicationName);
-    Assert.AreEqual(string.Empty, o.ApplicationVersion);
-    Assert.AreEqual(string.Empty, o.ApplicationDescription);
-    Assert.AreEqual(string.Empty, o.ApplicationAuthor);
-    Assert.AreEqual(string.Empty, o.TermsAndConditions);
   }
 
   /// <summary>Validates property assignments on AzureOptions persist values.</summary>
@@ -43,9 +35,6 @@ public sealed class AzureOptionsTests
     var o = new AzureOptions
     {
       TenantId = "tenant",
-      SecretsEndpoint = "https://kv/",
-      ConfigurationEndpoint = "https://cfg/",
-      StorageAccountName = "stor",
       StorageAccountEndpoint = "https://stor.blob.core.windows.net/",
       SqlConnectionString = "Server=(localdb)\\MSSQLLocalDB;Database=Test;",
       NoSqlConnectionString = "AccountEndpoint=https://cosmos/;AccountKey=key;",
@@ -54,18 +43,13 @@ public sealed class AzureOptionsTests
       CognitiveServicesKey = "ckey",
       JwtIssuer = "issuer",
       JwtAudience = "aud",
-      JwtSecret = "super-secret-value-0123456789",
-      ApplicationName = "App",
-      ApplicationVersion = "1.2.3",
-      ApplicationDescription = "Desc",
-      ApplicationAuthor = "Author",
-      TermsAndConditions = "Terms"
+      JwtSecret = "super-secret-value-0123456789"
     };
 
     Assert.AreEqual("tenant", o.TenantId);
     Assert.AreEqual("issuer", o.JwtIssuer);
     Assert.AreEqual("aud", o.JwtAudience);
     Assert.AreEqual("super-secret-value-0123456789", o.JwtSecret);
-    Assert.AreEqual("App", o.ApplicationName);
+    Assert.AreEqual("https://stor.blob.core.windows.net/", o.StorageAccountEndpoint);
   }
 }

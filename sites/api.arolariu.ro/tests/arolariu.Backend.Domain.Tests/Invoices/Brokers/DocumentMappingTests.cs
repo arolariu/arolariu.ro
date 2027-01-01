@@ -1,4 +1,4 @@
-﻿namespace arolariu.Backend.Domain.Tests.Invoices.Brokers;
+namespace arolariu.Backend.Domain.Tests.Invoices.Brokers;
 
 using System;
 using System.Collections.Generic;

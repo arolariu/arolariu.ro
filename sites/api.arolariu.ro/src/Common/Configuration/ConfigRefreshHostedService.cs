@@ -169,9 +169,6 @@ public sealed class ConfigRefreshHostedService(
     return new AzureOptions
     {
       TenantId = source.TenantId,
-      SecretsEndpoint = source.SecretsEndpoint,
-      ConfigurationEndpoint = source.ConfigurationEndpoint,
-      StorageAccountName = source.StorageAccountName,
       StorageAccountEndpoint = source.StorageAccountEndpoint,
       SqlConnectionString = source.SqlConnectionString,
       NoSqlConnectionString = source.NoSqlConnectionString,
@@ -181,11 +178,6 @@ public sealed class ConfigRefreshHostedService(
       JwtIssuer = source.JwtIssuer,
       JwtAudience = source.JwtAudience,
       JwtSecret = source.JwtSecret,
-      ApplicationName = source.ApplicationName,
-      ApplicationVersion = source.ApplicationVersion,
-      ApplicationDescription = source.ApplicationDescription,
-      ApplicationAuthor = source.ApplicationAuthor,
-      TermsAndConditions = source.TermsAndConditions,
     };
   }
 }

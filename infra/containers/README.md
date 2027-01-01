@@ -193,8 +193,9 @@ the website fails startup rather than silently substituting defaults. Set `INFRA
 resources; both startup and subsequent config reads then retain local exp routing.
 
 Feature flags (`website.commander.enabled`, `website.web-vitals.enabled`) are read through exp's per-key TTL cache, so a change made in exp
-appears once the cached value expires (300 seconds by default) instead of on every request. If exp cannot supply a flag, the last known
-value for that flag is used, and a flag that was never fetched is off; the website has no built-in flag defaults.
+appears once the cached value expires instead of on every request; exp caches its own reads for the same interval, so a change reaches a
+page within up to twice it (600 seconds by default). If exp cannot supply a flag, the last known value for that flag is used, and a flag
+that was never fetched is off; the website has no built-in flag defaults.
 
 The container keeps the standard `node server.js` entrypoint. Private values are not baked into image layers. Restarting the Node server
 reloads changed private configuration from exp.
@@ -245,15 +246,16 @@ there is no variable to set for it:
 
 ### Backend
 
-Backend configuration is resolved at runtime from `appsettings.json`, `appsettings.{ASPNETCORE_ENVIRONMENT}.json`, environment variables,
-and the exp service. The backend build arguments only set overridable `ENV` defaults.
+The exp service is the only source of backend configuration values: the API fetches every key from it at startup and refreshes them every
+five minutes. The image's `appsettings.json` holds only logging levels, `AllowedHosts`, and the static `/terms` text. The backend build
+arguments only set overridable `ENV` defaults.
 
 | Variable                 | Description                                                                                                         | Required |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------- |
 | `INFRA`                  | `azure`, `proxy`, or `local`; the image default `unknown` stops startup                                             | Yes      |
 | `EXP_PROXY_URL`          | exp URL override                                                                                                    | No       |
 | `AZURE_CLIENT_ID`        | Unless `EXP_PROXY_URL` is set: present selects `https://exp.arolariu.ro` with Entra ID, absent selects `http://exp` | No       |
-| `ASPNETCORE_ENVIRONMENT` | Selects `appsettings.{env}.json`; defaults to `Development`                                                         | No       |
+| `ASPNETCORE_ENVIRONMENT` | Names the host environment (logging, developer pages); selects no configuration file; defaults to `Development`     | No       |
 
 ### CV Site
 
