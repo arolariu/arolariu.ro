@@ -51,4 +51,46 @@ describe("selfhost exp seed overrides", () => {
     // Assert
     expect(compose).toContain("Password=${MSSQL_SA_PASSWORD:-};");
   });
+
+  it("publish_exp_on_loopback_only_because_its_admin_api_is_unauthenticated", async () => {
+    // Act
+    const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
+
+    // Assert
+    expect(compose).toContain('- "127.0.0.1:5002:8080"');
+    expect(compose).not.toMatch(/- "5002:8080"/u);
+  });
+});
+
+describe("local App Configuration emulator definitions", () => {
+  const composeFiles = ["infra/Local/Storage/docker-compose.yml", "infra/Local/ConfigStore/docker-compose.yml"] as const;
+  const constant = (source: string, name: string): string => {
+    const match = new RegExp(`${name}\\s*=\\s*"([^"]+)"`, "u").exec(source);
+    if (match?.[1] === undefined) {
+      throw new Error(`Constants.cs does not define ${name}.`);
+    }
+    return match[1];
+  };
+
+  it.each(composeFiles)("%s_pins_the_image_digest_and_credential_the_apphost_uses", async (file) => {
+    // Arrange
+    const compose = await repositoryFile(file);
+    const constants = await repositoryFile("tooling/src/AppHost/Constants.cs");
+
+    // Assert
+    expect(compose).toContain(`@sha256:${constant(constants, "AppConfigurationEmulatorImageSha256")}`);
+    expect(compose).toContain(`Tenant__AccessKeys__0__Id: "${constant(constants, "AppConfigurationHmacId")}"`);
+    expect(compose).toContain(`Tenant__AccessKeys__0__Secret: "${constant(constants, "AppConfigurationHmacSecret")}"`);
+  });
+
+  it("uses_the_credential_of_the_emulator_in_the_exp_connection_string", async () => {
+    // Arrange
+    const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
+    const constants = await repositoryFile("tooling/src/AppHost/Constants.cs");
+
+    // Assert
+    expect(compose).toContain(
+      `EXP_APPCONFIG_CONNECTION_STRING=Endpoint=http://appconfig:8483;Id=${constant(constants, "AppConfigurationHmacId")};Secret=${constant(constants, "AppConfigurationHmacSecret")}`,
+    );
+  });
 });

@@ -147,7 +147,7 @@ services:
   appconfig:
     # Local Azure App Configuration emulator: the store exp reads and seeds. The image is distroless
     # (no shell), so it has no healthcheck. The credential is a committed, non-secret loopback value.
-    image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51"
+    image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000"
     container_name: "appconfig"
     environment:
       Tenant__HmacSha256Enabled: "true"
@@ -171,7 +171,8 @@ services:
       dockerfile: infra/containers/Dockerfile.exp
     container_name: exp-arolariu-ro
     ports:
-      - "5002:8080"
+      # Loopback only: the admin UI and its API are unauthenticated outside Azure mode and now write a persistent store.
+      - "127.0.0.1:5002:8080"
     environment:
       - INFRA=local
       - EXP_CONFIG_REFRESH_INTERVAL_SECONDS=300
@@ -183,6 +184,8 @@ services:
       # emulator's published well-known key, and the SQL password is the SQL container's own MSSQL_SA_PASSWORD.
       - EXP_SEED_OVERRIDE__Endpoints__Service__Api=http://api:8080
       - EXP_SEED_OVERRIDE__Endpoints__Storage__Blob=http://azurite:10000/devstoreaccount1
+      # Kept on one line: Prettier would fold this value at the space in "User Id".
+      # prettier-ignore
       - EXP_SEED_OVERRIDE__Endpoints__Database__SQL=Server=mssql,1433;Database=arolariu-sql;User Id=sa;Password=${MSSQL_SA_PASSWORD:-};Encrypt=False;TrustServerCertificate=true;
       - EXP_SEED_OVERRIDE__Endpoints__Database__NoSQL=AccountEndpoint=http://cosmosdb:8081/;AccountKey=C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==;
     volumes:

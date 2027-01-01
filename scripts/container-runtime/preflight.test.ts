@@ -504,6 +504,6 @@ describe("runContainerPreflight", () => {
 
 describe("requiredLocalPorts", () => {
   it("includes all selfhost and Aspire fixed ports", () => {
-    expect(requiredLocalPorts).toEqual([3000, 3002, 4173, 5000, 5002, 6379, 8081, 8082, 10000]);
+    expect(requiredLocalPorts).toEqual([3000, 3002, 4173, 5000, 5002, 6379, 8081, 8082, 8483, 10000]);
   });
 });

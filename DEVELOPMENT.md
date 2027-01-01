@@ -330,6 +330,7 @@ npm run dev:selfhost     # Selfhost mode — fully containerized via the selecte
 npm run dev:website      # Next.js website standalone (no AppHost)
 npm run dev:api          # .NET API standalone (no AppHost; needs infra separately)
 npm run dev:config-store # Standalone App Configuration emulator that exp reads (start before dev:exp)
+npm run dev:config-store:stop # Stop it (the named volume, and so your values, is kept)
 npm run dev:exp          # Python exp service standalone (needs dev:config-store)
 npm run dev:components   # Component library watch mode
 npm run dev:cv           # SvelteKit CV site standalone

@@ -215,6 +215,24 @@ describe("getRequiredSqlPassword", () => {
       makeTestLayer({environment: {variables: value === undefined ? {} : {MSSQL_SA_PASSWORD: value}}}).layer,
     );
   }
+
+  // The password is interpolated into exp's SQL connection string, so these characters would split or quote it.
+  for (const unsafe of ["pa;ss", 'pa"ss', "pa'ss"]) {
+    effectTest(
+      `rejects a SQL password that cannot be embedded in a connection string (${JSON.stringify(unsafe)})`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(getRequiredSqlPassword);
+
+          // Assert
+          expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
+          expect(error.message).toContain("must not contain");
+          expect(error.message).not.toContain(unsafe);
+        }),
+      makeTestLayer({environment: {variables: {MSSQL_SA_PASSWORD: unsafe}}}).layer,
+    );
+  }
 });
 
 describe("runSelfhost start", () => {

@@ -2024,7 +2024,7 @@ describe("setup dry-run safety", () => {
 
   /** The Windows listening-port probe of the infrastructure inspection. */
   const PORT_PROBE =
-    "powershell -NoProfile -NonInteractive -Command & { $ports = @($args[0] -split ','); $(foreach ($port in $ports) { Get-NetTCPConnection -State Listen -LocalPort ([int]$port) -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, OwningProcess }) | ConvertTo-Json -Compress } 3000,3002,4173,5000,5002,6379,8081,8082,10000";
+    "powershell -NoProfile -NonInteractive -Command & { $ports = @($args[0] -split ','); $(foreach ($port in $ports) { Get-NetTCPConnection -State Listen -LocalPort ([int]$port) -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, OwningProcess }) | ConvertTo-Json -Compress } 3000,3002,4173,5000,5002,6379,8081,8082,8483,10000";
 
   /** Every probe the scenario answers successfully; every other command fails to start. */
   type ScenarioProbes = Readonly<Record<string, string>>;

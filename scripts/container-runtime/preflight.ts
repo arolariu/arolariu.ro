@@ -22,7 +22,7 @@ import {resolveRuntimeContainerEngine} from "./selection.ts";
 import {ContainerRuntimeError, type ContainerEngine, type ContainerEngineInput} from "./types.ts";
 
 /** Fixed ports used by local Aspire and selfhost resources. */
-export const requiredLocalPorts = [3000, 3002, 4173, 5000, 5002, 6379, 8081, 8082, 10000] as const;
+export const requiredLocalPorts = [3000, 3002, 4173, 5000, 5002, 6379, 8081, 8082, 8483, 10000] as const;
 
 /** Longest failure detail embedded in a preflight message, as the legacy process diagnostics bounded it. */
 const MAX_FAILURE_DETAIL_LENGTH = 2_000;

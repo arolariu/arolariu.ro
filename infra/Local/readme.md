@@ -451,6 +451,10 @@ it with the name Docker Compose expects (`arolariu-storage-exp`, `arolariu-backe
 example: `npm run containers:build -- --engine rancher --target exp`, then `docker tag arolariu-exp:latest arolariu-storage-exp:latest`. The
 API and website images take the arguments in their Compose `build.args`.
 
+An image that already exists is reused as is, so selfhost does not pick up source changes to exp or the API by itself: after changing
+either, rebuild it (`npm run containers:build -- --engine <engine> --target exp` or `--target backend`, then re-tag as above) or remove the
+old image, and start again.
+
 ### Podman Desktop engine
 
 Podman Desktop is a supported Docker Desktop replacement for local development.
@@ -501,7 +505,7 @@ Two Podman-on-Windows limits surface in selfhost; neither is caused by the repos
   the name Compose expects, and `up` reuses it instead of building: `npm run containers:build -- --engine podman --target exp`, then
   `podman tag localhost/arolariu-exp:latest localhost/arolariu-storage_exp:latest`. The API and website images are named
   `arolariu-backend_api` and `frontend_website`; build them with the arguments in their Compose `build.args`, and take the website's public
-  values from `node scripts/cli.ts exp env --label DEVELOPMENT` (with `EXP_PROXY_URL=http://localhost:5002`) against the running exp.
+  values from the running exp (`GET http://localhost:5002/api/v1/build-time?for=website` with the header `X-Exp-Target: website`).
 
 ### Ad hoc Compose spin-ups
 
@@ -525,7 +529,9 @@ npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/doc
 
 Then run `npm run dev:exp`. exp seeds the emulator from `sites/exp.arolariu.ro/config.local.json` on every start and keeps your admin edits.
 The standalone store uses its own volume, `arolariu-standalone-appconfig-1.2.0`, and port 8483, so stop it before starting Aspire or
-selfhost (`npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/docker-compose.yml -- down`).
+selfhost with `npm run dev:config-store:stop` (the same as
+`npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/docker-compose.yml -- down`). Stopping keeps the named volume,
+and so your values.
 
 ## Stopping the Environment
 

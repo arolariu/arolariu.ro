@@ -13,7 +13,7 @@ volumes:
 
 services:
   appconfig:
-    image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51"
+    image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000"
     container_name: "config-store"
     environment:
       Tenant__HmacSha256Enabled: "true"
