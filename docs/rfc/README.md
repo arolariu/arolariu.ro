@@ -52,16 +52,17 @@ reader will question. Everything else belongs in the README or the comments next
 
 ## Statuses
 
-| Status      | Meaning                                                 |
-| ----------- | ------------------------------------------------------- |
-| Draft       | Being written                                           |
-| Proposed    | Ready for review                                        |
-| Accepted    | Agreed, but not completely built                        |
-| Implemented | In the code                                             |
-| Deprecated  | Still in use somewhere, but not to be used for new work |
+| Status      | Meaning                                          |
+| ----------- | ------------------------------------------------ |
+| Draft       | Being written                                    |
+| Proposed    | Ready for review                                 |
+| Accepted    | Agreed, but not completely built                 |
+| Implemented | In the code                                      |
+| Deprecated  | Superseded or no longer recommended for new work |
 
 ## Keep an RFC current
 
 The code describes the current behavior and an accepted RFC describes the intent. When the code changes but the decision stands, update the
-RFC in the same pull request. When the decision changes, write a new RFC that names the old one under `Supersedes`, and delete the old file.
-Git keeps the history.
+RFC in the same pull request. When the decision changes, write a new RFC that names the old one under `Supersedes`. Keep the old filename
+and published page instead of deleting it: mark its status `Deprecated` and add a supersession notice linking to the replacement RFC.
+Existing links and published URLs must continue to resolve; Git history alone does not preserve them.
