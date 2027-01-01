@@ -186,6 +186,28 @@ def _canonical_key(key: str, known_keys: Iterable[str]) -> str:
     return lookup.get(key.lower(), key)
 
 
+def _canonicalize_seed_entries(entries: Mapping[str, str], seed_path: Path) -> dict[str, str]:
+    """Spell registered seed keys the way the registry does and refuse two spellings of one key.
+
+    App Configuration keys are case-sensitive, so a mis-cased registered key would be stored as a key nothing reads
+    and would slip past the placeholder guard.
+    """
+
+    registry = {key.lower(): key for key in get_config_registry()}
+    canonical: dict[str, str] = {}
+    spellings: dict[str, str] = {}
+    for key, value in entries.items():
+        stored = registry.get(key.lower(), key)
+        folded = stored.lower()
+        if folded in spellings:
+            raise ValueError(f"Seed file {seed_path}: keys '{spellings[folded]}' and '{key}' differ only in case")
+
+        spellings[folded] = key
+        canonical[stored] = value
+
+    return canonical
+
+
 # Connection-string parts that hold a credential; an override whose credential is empty must never reach the store.
 _CREDENTIAL_PARTS = frozenset({"password", "pwd", "accountkey", "sharedaccesskey", "secret"})
 
@@ -227,7 +249,7 @@ def seed_emulator(seed_path: Path | None, overrides: SeedOverrides, label: str) 
     so filling it in later still seeds it.
     """
 
-    entries = _read_seed_file(seed_path) if seed_path is not None else {}
+    entries = _canonicalize_seed_entries(_read_seed_file(seed_path), seed_path) if seed_path is not None else {}
     known_keys = [*get_config_registry(), *entries]
     resolved_overrides = {_canonical_key(key, known_keys): value for key, value in overrides.items()}
     declared = set(known_keys)

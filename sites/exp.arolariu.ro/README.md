@@ -339,7 +339,8 @@ exp both receive the same `DEVELOPMENT` values.
 
 These routes read and write configuration, including secret values. Outside Azure mode (`INFRA=local` or `proxy`) they apply no
 authentication, so never expose the exp port beyond your machine. In Azure mode they apply a lightweight tenant check implemented in
-`api/admin.py`. The caller authorization described under "Security model" applies to `/api/v1/*` only.
+`api/admin.py`. Any other `INFRA` value (for example a typo such as `locl`) is refused with `500`, so a misspelled mode can never open the
+persistent write path. The caller authorization described under "Security model" applies to `/api/v1/*` only.
 
 With a local App Configuration emulator (`EXP_APPCONFIG_CONNECTION_STRING` set), `PUT /admin/api/config/{key}` writes the value to the
 emulator's single label, `DEVELOPMENT`, and refreshes the snapshot, so the edit survives an exp restart (`persisted: true` in the response;
@@ -748,8 +749,9 @@ With `EXP_APPCONFIG_CONNECTION_STRING` set, exp reads the local Azure App Config
 - The emulator is the only place local values live. It is created by the Aspire stack (`appconfig`, port `8483`).
 - At startup (`INFRA=local` and a connection string, plus `EXP_SEED_FILE` or `EXP_SEED_OVERRIDE__*` variables) exp seeds the emulator from
   the developer-owned, git-ignored `config.local.json` (copy `config.local.example.json` to start). Developer keys are added only when
-  missing, so values edited later through `/admin` are never overwritten; JSON strings, numbers, and booleans are stored as text (`true` ->
-  `"true"`), while `null`, objects, and arrays fail startup naming the key. A required key that still holds the example file's
+  missing, so values edited later through `/admin` are never overwritten; a registered key is stored with the registry's spelling even if
+  the file spells it in another case, and two spellings of one key fail startup; JSON strings, numbers, and booleans are stored as text
+  (`true` -> `"true"`), while `null`, objects, and arrays fail startup naming the key. A required key that still holds the example file's
   `<replace-...>` placeholder also fails startup, naming the key; an optional key with a placeholder is not stored, so filling it in later
   still seeds it.
 - AppHost-owned infrastructure keys are passed as `EXP_SEED_OVERRIDE__<Key with ":" written "__">` (for example

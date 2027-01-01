@@ -77,6 +77,36 @@ class TestSeed:
             ("Endpoints:Service:Api", "DEVELOPMENT"): "https://localhost:5000",
         }
 
+    def test_seed_spells_a_registered_seed_key_the_way_the_registry_does(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"endpoints:database:sql": "from-seed", "Site:Name": "dev"})
+        overrides = {"ENDPOINTS:DATABASE:SQL": "from-apphost"}
+
+        emulator.seed_emulator(seed_path, overrides, "DEVELOPMENT")
+
+        assert appconfig.settings == {
+            ("Endpoints:Database:SQL", "DEVELOPMENT"): "from-apphost",
+            ("Site:Name", "DEVELOPMENT"): "dev",
+        }
+
+    def test_seed_rejects_a_placeholder_behind_a_mis_cased_required_key(self, appconfig, tmp_path):
+        seed_path = _write_seed(
+            tmp_path,
+            {"auth:clerk:publishablekey": "<replace-with-clerk-publishable-key>", "Site:Name": "dev"},
+        )
+
+        with pytest.raises(ValueError, match="Auth:Clerk:PublishableKey"):
+            emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert appconfig.settings == {}
+
+    def test_seed_rejects_two_spellings_of_one_key(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Custom:Key": "a", "custom:key": "b"})
+
+        with pytest.raises(ValueError, match="differ only in case"):
+            emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert appconfig.settings == {}
+
     def test_seed_rejects_an_override_that_no_key_declares(self, appconfig, tmp_path):
         seed_path = _write_seed(tmp_path, {"Site:Name": "dev"})
 

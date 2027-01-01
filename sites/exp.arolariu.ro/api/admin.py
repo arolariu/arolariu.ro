@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from config.emulator import LOCAL_LABEL, persist_emulator_value, scalar_to_text
 from config.loader import get_config, refresh_config, update_config_value
 from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
+from security.authz import AZURE_INFRA_MODE, LOCAL_INFRA_MODES
 
 logger = logging.getLogger(__name__)
 
@@ -76,10 +77,18 @@ def _verify_admin_token(authorization: str | None) -> bool:
 
 
 def _require_auth(authorization: str | None) -> JSONResponse | None:
-    """Return a 401 JSONResponse if auth fails in Azure mode, else ``None``."""
+    """Return an error response when the request may not use the editor, else ``None``.
 
-    if not _is_azure_mode():
+    Azure mode requires a tenant token, local modes are open, and any other ``INFRA`` value is refused so that a typo
+    cannot expose the persistent emulator write path.
+    """
+
+    infra = _get_infra_mode()
+    if infra in LOCAL_INFRA_MODES:
         return None
+
+    if infra != AZURE_INFRA_MODE:
+        return JSONResponse({"error": "Service infrastructure mode is not configured correctly."}, status_code=500)
 
     if not _verify_admin_token(authorization):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)

@@ -26,6 +26,30 @@ def clean_loader(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(config_loader, name, value)
 
 
+class TestAdminUnsupportedInfraMode:
+    @pytest.mark.parametrize("infra", ["locl", "production"])
+    def test_admin_refuses_every_request_when_the_infra_mode_is_unsupported(
+        self, client: TestClient, appconfig, monkeypatch, infra
+    ):
+        monkeypatch.setenv("INFRA", infra)
+
+        get_response = client.get("/admin/api/config")
+        put_response = client.put("/admin/api/config/Site:Name", json={"value": "x"})
+
+        assert get_response.status_code == 500
+        assert put_response.status_code == 500
+        assert "infrastructure mode" in put_response.json()["error"]
+        assert appconfig.settings == {}
+
+    def test_admin_stays_open_in_the_proxy_mode(self, client: TestClient, appconfig, monkeypatch):
+        monkeypatch.setenv("INFRA", "proxy")
+
+        with patch("api.admin.refresh_config"):
+            response = client.put("/admin/api/config/Site:Name", json={"value": "x"})
+
+        assert response.status_code == 201
+
+
 class TestAdminPutConfig:
     def test_put_persists_to_emulator_when_connection_string_set(self, client: TestClient, appconfig):
         appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
