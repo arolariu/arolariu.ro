@@ -11,6 +11,7 @@ using Microsoft.Data.SqlClient;
 internal sealed record LocalDataResetOperations(
   Func<CancellationToken, Task> ValidateTargets,
   Func<CancellationToken, Task> StopWriters,
+  Func<CancellationToken, Task> VerifyWritersStopped,
   Func<CancellationToken, Task> ClearCosmos,
   Func<CancellationToken, Task> ClearStorage,
   Func<CancellationToken, Task> ClearSql,
@@ -52,16 +53,23 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
       phase = "writer shutdown";
       writersAffected = true;
       await operations.StopWriters(operation.Token).ConfigureAwait(false);
-      phase = "Cosmos clearing";
-      await operations.ClearCosmos(operation.Token).ConfigureAwait(false);
-      phase = "storage clearing";
-      await operations.ClearStorage(operation.Token).ConfigureAwait(false);
-      phase = "SQL clearing";
-      await operations.ClearSql(operation.Token).ConfigureAwait(false);
-      phase = "configuration clearing";
-      await operations.ClearConfiguration(operation.Token).ConfigureAwait(false);
-      phase = "prerequisite provisioning";
-      await operations.Provision(operation.Token).ConfigureAwait(false);
+      // A Waiting writer can launch by itself mid-reset, so every destructive phase re-proves that all writers are still stopped.
+      foreach ((string name, Func<CancellationToken, Task> action) in new (string, Func<CancellationToken, Task>)[]
+      {
+        ("Cosmos clearing", operations.ClearCosmos),
+        ("storage clearing", operations.ClearStorage),
+        ("SQL clearing", operations.ClearSql),
+        ("configuration clearing", operations.ClearConfiguration),
+        ("prerequisite provisioning", operations.Provision),
+      })
+      {
+        phase = "writer verification";
+        await operations.VerifyWritersStopped(operation.Token).ConfigureAwait(false);
+        phase = name;
+        await action(operation.Token).ConfigureAwait(false);
+      }
+      phase = "writer verification";
+      await operations.VerifyWritersStopped(operation.Token).ConfigureAwait(false);
       phase = "scenario initialization";
       await operations.Initialize(operation.Token).ConfigureAwait(false);
       phase = "application resumption";
@@ -102,7 +110,7 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
     "configuration clearing" => AppConfigurationResources.ResourceName,
     "scenario initialization" => "local-bootstrap",
     "application resumption" => "exp/local-identities/api/website",
-    "writer shutdown" => "exp/local-identities/local-bootstrap/api/website",
+    "writer shutdown" or "writer verification" => "exp/local-identities/local-bootstrap/api/website",
     _ => "local reset targets",
   };
 

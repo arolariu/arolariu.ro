@@ -40,7 +40,8 @@ public sealed class LocalDataResetCoordinatorTests
 
     Assert.IsTrue(result.Success);
     CollectionAssert.AreEqual(
-      new[] { "confirm", "validate", "stop", "cosmos", "storage", "sql", "config", "provision", "new-seed", "resume" }, operations);
+      new[] { "confirm", "validate", "stop", "verify", "cosmos", "verify", "storage", "verify", "sql", "verify", "config",
+        "verify", "provision", "verify", "new-seed", "resume" }, operations);
     Assert.IsFalse(coordinator.IsBusy);
   }
 
@@ -79,8 +80,34 @@ public sealed class LocalDataResetCoordinatorTests
     StringAssert.Contains(result.Message, "partially");
   }
 
-  /// <summary>The operation gate is acquired before a slow confirmation prompt.</summary>
+  /// <summary>A writer that launches itself mid-reset stops the reset before the next destructive phase.</summary>
   [TestMethod]
+  public async Task ExecuteAsync_WriterLaunchesMidReset_StopsBeforeTheNextPhase()
+  {
+    var operations = new List<string>();
+    LocalDataResetOperations actions = CreateOperations(operations) with
+    {
+      VerifyWritersStopped = _ =>
+      {
+        operations.Add("verify");
+        return operations.Count(operation => operation == "verify") == 3
+          ? Task.FromException(new InvalidOperationException("A native writer launched during the reset."))
+          : Task.CompletedTask;
+      },
+    };
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator()
+      .ExecuteAsync(_ => Task.FromResult(true), actions, CancellationToken.None);
+
+    Assert.IsFalse(result.Success);
+    CollectionAssert.Contains(operations, "storage");
+    CollectionAssert.DoesNotContain(operations, "sql");
+    Assert.AreEqual("stop", operations[^1]);
+    StringAssert.Contains(result.Message, "writer verification");
+    StringAssert.Contains(result.Message, "partially");
+  }
+
+  /// <summary>The operation gate is acquired before a slow confirmation prompt.</summary>  [TestMethod]
   public async Task ExecuteAsync_ConcurrentRequest_IsRejectedBeforePrompt()
   {
     var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -254,7 +281,7 @@ public sealed class LocalDataResetCoordinatorTests
       if (name == failure) { throw new InvalidOperationException("Synthetic external failure."); }
       return Task.CompletedTask;
     }
-    return new(token => Step("validate", token), token => Step("stop", token),
+    return new(token => Step("validate", token), token => Step("stop", token), token => Step("verify", token),
       token => Step("cosmos", token), token => Step("storage", token), token => Step("sql", token),
       token => Step("config", token), token => Step("provision", token), token => Step("new-seed", token), token => Step("resume", token));
   }

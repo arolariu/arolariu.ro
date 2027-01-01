@@ -110,6 +110,7 @@ internal static class LocalDataResetResourceExtensions
       var operations = new LocalDataResetOperations(
         token => Phase("validate targets", ValidateAsync, token),
         token => Phase("stop writers", lifecycle.StopWritersAsync, token),
+        token => Phase("verify writers stopped", lifecycle.VerifyWritersStoppedAsync, token, true),
         token => Phase("clear Cosmos", ct => NoSqlDataProvider.ClearAsync(
           cosmos ?? throw new InvalidOperationException(), ct), token, true),
         token => Phase("clear storage", ct => StorageDataProvider.ClearAsync(

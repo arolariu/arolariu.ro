@@ -21,8 +21,8 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   development credential (`Constants.AppConfigurationHmacId`/`AppConfigurationHmacSecret`) plus anonymous Owner access, which lets the reset
   command and other local tooling call its REST API unsigned. That is a deliberate development-only trade-off: any process on this machine
   can read and write the store, so keep only local development values in it. It is the only local home of configuration: exp reads and
-  writes it, and the API, website, and local Identity read it through exp. Its data survives restarts in the
-  `arolariu-appconfig-data-1.2.0` volume.
+  writes it, and the API, website, and local Identity read it through exp. Its data survives restarts in the `arolariu-appconfig-data-1.2.0`
+  volume.
 - **Configuration seeding**: on start, exp adds every key from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json`
   that the emulator does not already hold (label `DEVELOPMENT`), and upserts only the Aspire-owned endpoint keys (databases, blob storage,
   API address). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from the committed
@@ -144,9 +144,12 @@ not cleared. Named volumes and database-engine files are not reformatted or dele
 only; ordinary startup and authentication policies are unchanged, and existing stores are not automatically migrated.
 
 The five-minute operation budget starts only after confirmation succeeds; reading the dialog does not consume destructive-work time. exp and
-local Identity are restarted after the configuration is cleared so both reload the re-seeded values. Failures report the phase, affected
-resource, and safe provider type/status/error codes without exposing raw provider messages or credentials; a cleanup failure retains the
-original failure details separately.
+local Identity are restarted after the configuration is cleared so both reload the re-seeded values. Immediately before each clearing phase,
+and again before the initializer runs, the reset re-proves that no writer is Starting or Running: a resource still `Waiting` on
+infrastructure can launch by itself mid-reset, and the reset fails rather than clear under a live writer. Local Identity reads its JWT
+settings from exp once at startup without retrying (it only starts after exp is healthy), so restart it after editing them. Failures report
+the phase, affected resource, and safe provider type/status/error codes without exposing raw provider messages or credentials; a cleanup
+failure retains the original failure details separately.
 
 Reset is serialized, bounded, and not transactional across stores. Cancellation or failure can leave data partially cleared; writers are not
 automatically resumed against that state. Inspect the failed phase and explicitly retry after fixing the cause. If writer shutdown could not

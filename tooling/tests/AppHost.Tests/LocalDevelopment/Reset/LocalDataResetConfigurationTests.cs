@@ -48,6 +48,44 @@ public sealed class LocalDataResetConfigurationTests
     CollectionAssert.AreEquivalent(new[] { "A", "B" }, handler.DeletedKeys.ToArray());
   }
 
+  /// <summary>An absolute continuation naming another host is followed by path only, so the reset can never leave the emulator.</summary>
+  [TestMethod]
+  public async Task ClearAsync_ForeignHostNextLink_IsFollowedOnTheEmulatorHostOnly()
+  {
+    var handler = new RecordingHandler(request =>
+    {
+      if (request.Method != HttpMethod.Get) { return Respond(HttpStatusCode.OK, "{}"); }
+      return request.RequestUri!.Query.Contains("after=page2", StringComparison.Ordinal)
+        ? Respond(HttpStatusCode.OK, """{"items":[{"key":"B"}]}""")
+        : Respond(HttpStatusCode.OK,
+          """{"items":[{"key":"A"}],"@nextLink":"https://evil.example/kv?label=DEVELOPMENT&after=page2&api-version=2023-11-01"}""");
+    });
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None);
+
+    CollectionAssert.AreEquivalent(new[] { "A", "B" }, handler.DeletedKeys.ToArray());
+    Assert.IsTrue(handler.Hosts.All(host => host == "127.0.0.1:8483"));
+  }
+
+  /// <summary>A relative continuation without a leading slash still resolves against the emulator's own path.</summary>
+  [TestMethod]
+  public async Task ClearAsync_RelativeNextLink_DeletesEveryPage()
+  {
+    var handler = new RecordingHandler(request =>
+    {
+      if (request.Method != HttpMethod.Get) { return Respond(HttpStatusCode.OK, "{}"); }
+      return request.RequestUri!.Query.Contains("after=page2", StringComparison.Ordinal)
+        ? Respond(HttpStatusCode.OK, """{"items":[{"key":"B"}]}""")
+        : Respond(HttpStatusCode.OK, """{"items":[{"key":"A"}],"@nextLink":"/kv?label=DEVELOPMENT&after=page2&api-version=2023-11-01"}""");
+    });
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None);
+
+    CollectionAssert.AreEquivalent(new[] { "A", "B" }, handler.DeletedKeys.ToArray());
+  }
+
   /// <summary>An empty store is already clear and must not issue deletions.</summary>
   [TestMethod]
   public async Task ClearAsync_EmptyStore_DeletesNothing()
@@ -100,9 +138,12 @@ public sealed class LocalDataResetConfigurationTests
 
     internal List<string> DeletedKeys { get; } = [];
 
+    internal List<string> Hosts { get; } = [];
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
       Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
+      Hosts.Add(request.RequestUri.Authority);
       if (request.Method == HttpMethod.Delete)
       {
         DeletedKeys.Add(Uri.UnescapeDataString(request.RequestUri.AbsolutePath["/kv/".Length..]));

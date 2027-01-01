@@ -145,6 +145,44 @@ public sealed class LocalDataResetLifecycleTests
     }, runtime.Commands);
   }
 
+  /// <summary>A Waiting writer may launch by itself once its dependencies are ready, so a writer found running mid-reset is refused.</summary>
+  [TestMethod]
+  [DataRow("local-bootstrap")]
+  [DataRow("exp")]
+  [DataRow("local-identities")]
+  [DataRow("api")]
+  [DataRow("website")]
+  public async Task VerifyWritersStoppedAsync_WriterLaunchedAfterStop_Throws(string launchedWriter)
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    foreach (IResource writer in new[] { resources.Helpers.Bootstrap.Resource, resources.Applications.Exp,
+      resources.Helpers.Identity.Resource, resources.Applications.Api, resources.Applications.Website })
+    {
+      runtime.Publish(writer, writer.Name == launchedWriter ? KnownResourceStates.Starting : KnownResourceStates.Waiting,
+        null, null);
+    }
+
+    await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+      runtime.CreateLifecycle().VerifyWritersStoppedAsync(CancellationToken.None));
+  }
+
+  /// <summary>Stopped and still-Waiting writers have not launched, so the destructive phases may continue.</summary>
+  [TestMethod]
+  public async Task VerifyWritersStoppedAsync_StoppedOrWaitingWriters_Passes()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.Publish(resources.Helpers.Bootstrap.Resource, KnownResourceStates.Finished, NextStart, 0);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    runtime.Publish(resources.Helpers.Identity.Resource, KnownResourceStates.Exited, PreviousStart, 0);
+    runtime.Publish(resources.Applications.Api, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Applications.Website, KnownResourceStates.NotStarted, null, null);
+
+    await runtime.CreateLifecycle().VerifyWritersStoppedAsync(CancellationToken.None);
+
+    Assert.IsEmpty(runtime.Commands);
+  }
   /// <summary>Old health reports cannot report a newly started API ready or start the website early.</summary>
   [TestMethod]
   public async Task ResumeApplicationsAsync_StaleHealth_WaitsForFreshProbe()
