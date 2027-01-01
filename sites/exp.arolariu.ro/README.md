@@ -938,6 +938,13 @@ Invoke-WebRequest -Uri "http://localhost:5002/api/v1/config?name=Auth:JWT:Secret
 Invoke-WebRequest -Uri "http://localhost:5002/api/v1/run-time?for=website" -Headers @{ "X-Exp-Target" = "website" }
 ```
 
+Stop it with the same profile: `docker compose down` alone skips profile-gated services and leaves the containers running. The data volumes
+are kept.
+
+```powershell
+docker compose -f infra/Local/Storage/docker-compose.yml --profile selfhost down
+```
+
 ### Run tests
 
 ```powershell
