@@ -345,7 +345,10 @@ With a local App Configuration emulator (`EXP_APPCONFIG_CONNECTION_STRING` set),
 emulator's single label, `DEVELOPMENT`, and refreshes the snapshot, so the edit survives an exp restart (`persisted: true` in the response;
 `refreshed: false` means the write committed but the snapshot refresh failed; the next read retries it, and the admin page shows the row as
 not applied until then). A body `label` is accepted only when it names `DEVELOPMENT`; any other label is rejected with `400`, because no
-reader serves it. Without the emulator the edit stays in memory only and is lost on restart.
+reader serves it. The key is spelled the way the registry or the store already spells it (keys are case-sensitive, so `site:name` edits
+`Site:Name` instead of creating a second key), and a blank key or one with control characters is rejected with `400`. The `value` must be a
+string, number, or boolean (numbers and booleans are stored as JSON text such as `true`); an object or array is rejected with `400`. Without
+the emulator the edit stays in memory only and is lost on restart.
 
 ## Endpoint access patterns
 
@@ -751,7 +754,8 @@ With `EXP_APPCONFIG_CONNECTION_STRING` set, exp reads the local Azure App Config
   still seeds it.
 - AppHost-owned infrastructure keys are passed as `EXP_SEED_OVERRIDE__<Key with ":" written "__">` (for example
   `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`) and are upserted on every start, with or without a seed file, so they track the running
-  containers.
+  containers. An override must name a key the registry or the seed file declares; a typo stops startup instead of storing a key no reader
+  asks for.
 - If the emulator is unreachable, or holds no keys under its label (for example without `EXP_SEED_FILE` on a fresh volume), exp fails
   instead of serving an empty snapshot.
 

@@ -1,6 +1,7 @@
 """Tests for config_loader module."""
 
 import json
+import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -19,6 +20,10 @@ def reset_config():
         config_loader._last_loaded_at_utc = None
         config_loader._load_count = 0
         config_loader._refresh_pending = False
+        config_loader._load_tickets = 0
+        config_loader._published_ticket = 0
+        config_loader._refresh_requested_after_ticket = 0
+        config_loader._label_epoch = 0
         config_loader._config_by_label.clear()
 
     _reset()
@@ -178,11 +183,13 @@ class TestAzureLabels:
             "_load_azure_config",
             lambda label=None: loaded.append(label) or {"Site:Name": f"from-{label}"},
         )
-        clock = iter([0.0, 5.0, 20.0, 20.0])
-        monkeypatch.setattr(config_loader, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+        clock = {"now": 0.0}
+        monkeypatch.setattr(config_loader, "time", SimpleNamespace(monotonic=lambda: clock["now"]))
 
         first = config_loader.get_config_for_label("PRODUCTION")
+        clock["now"] = 5.0
         cached = config_loader.get_config_for_label("production")
+        clock["now"] = 20.0
         stale = config_loader.get_config_for_label("PRODUCTION")
         other = config_loader.get_config_for_label("DEVELOPMENT")
 
@@ -275,6 +282,169 @@ class TestForcedRefresh:
             config_loader.refresh_config()
 
         assert config_loader.get_config() == {"x": "2"}
+
+
+class _GatedProvider:
+    """A provider double whose nth load blocks until the test opens its gate, then returns its own snapshot."""
+
+    def __init__(self, snapshots: list[dict[str, str]]):
+        self.snapshots = snapshots
+        self.entered = [threading.Event() for _ in snapshots]
+        self.gates = [threading.Event() for _ in snapshots]
+        self.calls = 0
+        self._guard = threading.Lock()
+
+    def __call__(self, *_args: object) -> dict[str, str]:
+        with self._guard:
+            index = self.calls
+            self.calls += 1
+        self.entered[index].set()
+        assert self.gates[index].wait(timeout=5), f"load {index} was never released"
+        return self.snapshots[index]
+
+
+def _in_thread(target) -> tuple[threading.Thread, list]:
+    """Run ``target`` on a thread and collect its return value (or the exception it raised)."""
+
+    outcome: list = []
+
+    def run() -> None:
+        try:
+            outcome.append(target())
+        except Exception as exception:
+            outcome.append(exception)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    return worker, outcome
+
+
+def _arm_due_refresh(config_loader, snapshot: dict[str, str]) -> None:
+    config_loader._config = dict(snapshot)
+    config_loader._loaded = True
+    config_loader._last_loaded_at = 0.0
+    config_loader._refresh_pending = True
+
+
+class TestConcurrentLoads:
+    def test_readers_keep_the_current_snapshot_while_another_reader_refreshes(self, monkeypatch):
+        import config.loader as config_loader
+
+        _arm_due_refresh(config_loader, {"x": "1"})
+        provider = _GatedProvider([{"x": "2"}])
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", provider)
+        refresher, refreshed = _in_thread(config_loader.get_config)
+        assert provider.entered[0].wait(timeout=5)
+
+        reader, served = _in_thread(config_loader.get_config)
+        reader.join(timeout=2)
+
+        assert not reader.is_alive(), "a reader queued behind the provider round trip"
+        assert served == [{"x": "1"}]
+        provider.gates[0].set()
+        refresher.join(timeout=5)
+        assert refreshed == [{"x": "2"}]
+        assert provider.calls == 1
+
+    def test_concurrent_first_readers_share_one_load(self, monkeypatch):
+        import config.loader as config_loader
+
+        provider = _GatedProvider([{"x": "1"}])
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", provider)
+        first, first_result = _in_thread(config_loader.get_config)
+        assert provider.entered[0].wait(timeout=5)
+        second, second_result = _in_thread(config_loader.get_config)
+        second.join(timeout=0.2)
+        assert second.is_alive(), "there is no snapshot yet, so the second reader must wait for the first load"
+
+        provider.gates[0].set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+
+        assert first_result == second_result == [{"x": "1"}]
+        assert provider.calls == 1
+
+    def test_a_slower_load_cannot_replace_a_newer_snapshot(self, monkeypatch):
+        import config.loader as config_loader
+
+        _arm_due_refresh(config_loader, {"x": "0"})
+        provider = _GatedProvider([{"x": "read-before-the-edit"}, {"x": "read-after-the-edit"}])
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", provider)
+        slow, slow_result = _in_thread(config_loader.get_config)
+        assert provider.entered[0].wait(timeout=5)
+        edit, edit_result = _in_thread(config_loader.refresh_config)
+        assert provider.entered[1].wait(timeout=5)
+        provider.gates[1].set()
+        edit.join(timeout=5)
+
+        provider.gates[0].set()
+        slow.join(timeout=5)
+
+        assert edit_result == [{"x": "read-after-the-edit"}]
+        assert slow_result == [{"x": "read-after-the-edit"}]
+        assert config_loader.get_config() == {"x": "read-after-the-edit"}
+        assert config_loader._refresh_pending is False
+
+    def test_a_load_that_began_before_an_edit_leaves_the_refresh_pending(self, monkeypatch):
+        import config.loader as config_loader
+
+        _arm_due_refresh(config_loader, {"x": "0"})
+        provider = _GatedProvider([{"x": "read-before-the-edit"}, {"x": "read-after-the-edit"}])
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", provider)
+        early, _ = _in_thread(config_loader.get_config)
+        assert provider.entered[0].wait(timeout=5)
+        edit, _ = _in_thread(config_loader.refresh_config)
+        assert provider.entered[1].wait(timeout=5)
+
+        provider.gates[0].set()
+        early.join(timeout=5)
+        assert config_loader._config == {"x": "read-before-the-edit"}
+        assert config_loader._refresh_pending is True, "the edit is not in this snapshot yet"
+
+        provider.gates[1].set()
+        edit.join(timeout=5)
+        assert config_loader._config == {"x": "read-after-the-edit"}
+        assert config_loader._refresh_pending is False
+
+    def test_a_label_load_that_began_before_an_edit_is_not_cached(self, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "300")
+        provider = _GatedProvider([{"x": "read-before-the-edit"}, {"x": "read-after-the-edit"}])
+        monkeypatch.setattr(config_loader, "_load_config_for_label", provider)
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", lambda _infra: {"x": "default"})
+        early, early_result = _in_thread(lambda: config_loader.get_config_for_label("PRODUCTION"))
+        assert provider.entered[0].wait(timeout=5)
+
+        config_loader.refresh_config()
+        provider.gates[0].set()
+        early.join(timeout=5)
+        provider.gates[1].set()
+
+        assert early_result == [{"x": "read-before-the-edit"}]
+        assert config_loader.get_config_for_label("PRODUCTION") == {"x": "read-after-the-edit"}
+        assert provider.calls == 2
+
+    def test_label_readers_keep_the_cached_snapshot_while_another_reader_refreshes(self, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "10")
+        config_loader._config_by_label["PRODUCTION"] = ({"x": "cached"}, 0.0)
+        provider = _GatedProvider([{"x": "fresh"}])
+        monkeypatch.setattr(config_loader, "_load_config_for_label", provider)
+        refresher, refreshed = _in_thread(lambda: config_loader.get_config_for_label("PRODUCTION"))
+        assert provider.entered[0].wait(timeout=5)
+
+        reader, served = _in_thread(lambda: config_loader.get_config_for_label("PRODUCTION"))
+        reader.join(timeout=2)
+
+        assert not reader.is_alive(), "a label reader queued behind the Azure round trip"
+        assert served == [{"x": "cached"}]
+        provider.gates[0].set()
+        refresher.join(timeout=5)
+        assert refreshed == [{"x": "fresh"}]
 
 
 class TestConfigStats:

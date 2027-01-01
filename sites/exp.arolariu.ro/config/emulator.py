@@ -122,11 +122,30 @@ def write_emulator_value(key: str, value: str, label: str) -> bool:
     return False
 
 
-def _stringify_seed_value(key: str, value: object, seed_path: Path) -> str:
+def scalar_to_text(value: object) -> str | None:
+    """Render a string, number or boolean as App Configuration text; ``None`` for anything structured."""
+
     if isinstance(value, str):
         return value
     if isinstance(value, bool | int | float):
         return json.dumps(value)
+
+    return None
+
+
+def resolve_emulator_key(key: str, label: str) -> str:
+    """Spell ``key`` the way the registry or the store already does, because emulator keys are case-sensitive."""
+
+    with _create_client() as client:
+        stored = [setting.key for setting in client.list_configuration_settings(label_filter=label)]
+
+    return _canonical_key(key, [*get_config_registry(), *stored])
+
+
+def _stringify_seed_value(key: str, value: object, seed_path: Path) -> str:
+    text = scalar_to_text(value)
+    if text is not None:
+        return text
 
     kind = "null" if value is None else "an object" if isinstance(value, dict) else "an array"
     raise ValueError(f"Seed file {seed_path}: key '{key}' must be a string, number, or boolean, but is {kind}")
@@ -181,6 +200,14 @@ def seed_emulator(seed_path: Path | None, overrides: SeedOverrides, label: str) 
     entries = _read_seed_file(seed_path) if seed_path is not None else {}
     known_keys = [*get_config_registry(), *entries]
     resolved_overrides = {_canonical_key(key, known_keys): value for key, value in overrides.items()}
+    declared = set(known_keys)
+    undeclared = sorted(key for key in resolved_overrides if key not in declared)
+    if undeclared:
+        raise ValueError(
+            f"{_OVERRIDE_PREFIX}* names keys that neither the exp registry nor the seed file declares: "
+            f"{', '.join(undeclared)}"
+        )
+
     unfilled = _unfilled_required_keys(entries, resolved_overrides)
     if unfilled:
         raise ValueError(

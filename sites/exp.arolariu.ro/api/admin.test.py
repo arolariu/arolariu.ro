@@ -64,6 +64,54 @@ class TestAdminPutConfig:
         assert response.json()["existed"] is False
         assert appconfig.settings[("Site:Extra", "DEVELOPMENT")] == "5"
 
+    def test_put_updates_the_stored_spelling_of_a_key_sent_in_another_case(self, client: TestClient, appconfig):
+        appconfig.settings[("Custom:Key", "DEVELOPMENT")] = "old"
+
+        with patch("api.admin.refresh_config"):
+            response = client.put("/admin/api/config/custom:key", json={"value": "new"})
+
+        assert response.status_code == 200
+        assert response.json()["key"] == "Custom:Key"
+        assert appconfig.settings == {("Custom:Key", "DEVELOPMENT"): "new"}
+
+    def test_put_spells_a_registry_key_canonically_when_it_is_not_stored_yet(self, client: TestClient, appconfig):
+        with patch("api.admin.refresh_config"):
+            response = client.put("/admin/api/config/site:name", json={"value": "dev"})
+
+        assert response.status_code == 201
+        assert appconfig.settings == {("Site:Name", "DEVELOPMENT"): "dev"}
+
+    @pytest.mark.parametrize("key", ["%20", "Site:Na%09me", "Site:Name%00"])
+    def test_put_rejects_a_blank_or_control_character_key(self, client: TestClient, appconfig, key):
+        response = client.put(f"/admin/api/config/{key}", json={"value": "x"})
+
+        assert response.status_code == 400
+        assert "key" in response.json()["error"].lower()
+        assert appconfig.settings == {}
+
+    @pytest.mark.parametrize(("value", "text"), [(True, "true"), (False, "false"), (1.5, "1.5")])
+    def test_put_stores_json_scalars_as_json_text(self, client: TestClient, appconfig, value, text):
+        with patch("api.admin.refresh_config"):
+            response = client.put("/admin/api/config/Flag:Value", json={"value": value})
+
+        assert response.status_code == 201
+        assert response.json()["value"] == text
+        assert appconfig.settings[("Flag:Value", "DEVELOPMENT")] == text
+
+    @pytest.mark.parametrize("value", [[1], {"a": 1}])
+    def test_put_rejects_structured_values(self, client: TestClient, appconfig, value):
+        response = client.put("/admin/api/config/Flag:Value", json={"value": value})
+
+        assert response.status_code == 400
+        assert "string, number, or boolean" in response.json()["error"]
+        assert appconfig.settings == {}
+
+    def test_put_rejects_a_body_that_is_not_an_object(self, client: TestClient, appconfig):
+        response = client.put("/admin/api/config/Site:Name", json=["x"])
+
+        assert response.status_code == 400
+        assert appconfig.settings == {}
+
     @pytest.mark.parametrize("label", ["development", " DEVELOPMENT "])
     def test_put_normalizes_the_local_label(self, client: TestClient, appconfig, label):
         with patch("api.admin.refresh_config"):
@@ -123,13 +171,14 @@ class TestAdminPutConfig:
             return False
 
         with (
+            patch("api.admin.resolve_emulator_key", side_effect=lambda key, _label: (record_thread(), key)[1]),
             patch("api.admin.write_emulator_value", side_effect=record_thread),
             patch("api.admin.refresh_config", side_effect=lambda: record_thread()),
         ):
             response = client.put("/admin/api/config/Site:Name", json={"value": "x"})
 
         assert response.status_code == 201
-        assert on_event_loop == [False, False]
+        assert on_event_loop == [False, False, False]
 
     def test_put_stays_in_memory_without_a_connection_string(self, client: TestClient, clean_loader):
         response = client.put("/admin/api/config/Site:Name", json={"value": "ephemeral"})

@@ -75,6 +75,14 @@ class TestSeed:
             ("Endpoints:Service:Api", "DEVELOPMENT"): "https://localhost:5000",
         }
 
+    def test_seed_rejects_an_override_that_no_key_declares(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Site:Name": "dev"})
+
+        with pytest.raises(ValueError, match="ENDPOINTS:SERVICE:TYPO"):
+            emulator.seed_emulator(seed_path, {"ENDPOINTS:SERVICE:TYPO": "x"}, "DEVELOPMENT")
+
+        assert appconfig.settings == {}
+
     def test_seed_stringifies_scalars(self, appconfig, tmp_path):
         seed_path = _write_seed(tmp_path, {"Flag:Enabled": True, "Limit:Count": 5, "Ratio:Value": 1.5})
 
@@ -199,6 +207,21 @@ class TestLoadAndWrite:
 
         with pytest.raises(RuntimeError, match="DEVELOPMENT"):
             emulator.load_emulator_config("DEVELOPMENT")
+
+    def test_resolve_emulator_key_restores_the_spelling_the_store_or_registry_uses(self, appconfig):
+        appconfig.settings[("Custom:Key", "DEVELOPMENT")] = "v"
+
+        assert emulator.resolve_emulator_key("custom:key", "DEVELOPMENT") == "Custom:Key"
+        assert emulator.resolve_emulator_key("site:name", "DEVELOPMENT") == "Site:Name"
+        assert emulator.resolve_emulator_key("Brand:New", "DEVELOPMENT") == "Brand:New"
+
+    @pytest.mark.parametrize(("value", "text"), [("a", "a"), (True, "true"), (False, "false"), (5, "5"), (1.5, "1.5")])
+    def test_scalar_to_text_renders_json_scalars(self, value, text):
+        assert emulator.scalar_to_text(value) == text
+
+    @pytest.mark.parametrize("value", [None, [], {}, [1], {"a": 1}])
+    def test_scalar_to_text_refuses_structured_values(self, value):
+        assert emulator.scalar_to_text(value) is None
 
     def test_write_emulator_value_reports_whether_the_key_existed(self, appconfig):
         created = emulator.write_emulator_value("Site:Name", "first", "DEVELOPMENT")

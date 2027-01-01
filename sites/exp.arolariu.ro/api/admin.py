@@ -11,7 +11,7 @@ from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from config.emulator import LOCAL_LABEL, write_emulator_value
+from config.emulator import LOCAL_LABEL, resolve_emulator_key, scalar_to_text, write_emulator_value
 from config.loader import get_config, refresh_config, update_config_value
 from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
 
@@ -193,27 +193,39 @@ async def admin_put_config(
     except Exception:
         return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
 
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+
+    if not key.strip() or any(ord(character) < 32 or ord(character) == 127 for character in key):
+        return JSONResponse(
+            {"error": "Invalid key: it must not be blank or contain control characters"}, status_code=400
+        )
+
     value = body.get("value")
     if value is None:
         return JSONResponse({"error": "Missing 'value' field"}, status_code=400)
+
+    text = scalar_to_text(value)
+    if text is None:
+        return JSONResponse({"error": "'value' must be a string, number, or boolean"}, status_code=400)
 
     label = body.get("label")
 
     # Write to Azure App Configuration when a label is specified
     if label and _is_azure_mode():
         try:
-            _set_azure_config_value(key, str(value), label)
-            return JSONResponse({"key": key, "value": str(value), "label": label, "persisted": True})
+            _set_azure_config_value(key, text, label)
+            return JSONResponse({"key": key, "value": text, "label": label, "persisted": True})
         except Exception as exc:
             logger.warning("Failed to set config key '%s' (label=%s): %s", key, label, exc)
             return JSONResponse({"error": f"Failed to persist: {exc}"}, status_code=500)
 
     if not _is_azure_mode() and get_appconfig_connection_string() is not None:
-        return await _put_emulator_value(key, str(value), label)
+        return await _put_emulator_value(key, text, label)
 
-    existed = update_config_value(key, str(value))
+    existed = update_config_value(key, text)
     status = 200 if existed else 201
-    return JSONResponse({"key": key, "value": str(value), "existed": existed}, status_code=status)
+    return JSONResponse({"key": key, "value": text, "existed": existed}, status_code=status)
 
 
 async def _put_emulator_value(key: str, value: str, requested_label: object) -> Response:
@@ -231,6 +243,7 @@ async def _put_emulator_value(key: str, value: str, requested_label: object) -> 
         )
 
     try:
+        key = await run_in_threadpool(resolve_emulator_key, key, label)
         existed = await run_in_threadpool(write_emulator_value, key, value, label)
     except Exception:
         logger.exception("Failed to set config key '%s' (label=%s)", key, label)

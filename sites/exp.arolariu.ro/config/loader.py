@@ -52,11 +52,23 @@ _load_count = 0
 # read even when the periodic refresh is disabled.
 _refresh_pending = False
 _config_lock = threading.RLock()
+# Held by the one reader that is loading on behalf of everyone; the others serve the snapshot they already have.
+_load_lock = threading.Lock()
+_label_load_lock = threading.Lock()
+
+# Loads are numbered in the order they start. A load publishes only when no later-started load already has, so a slow
+# provider read can never replace a newer snapshot, and a forced refresh stays pending until a load that began after
+# the edit has been published.
+_load_tickets = 0
+_published_ticket = 0
+_refresh_requested_after_ticket = 0
 
 # Per-label cache: label -> (snapshot, monotonic timestamp).
 # Used by get_config_for_label() so that consumers can request a specific
 # Azure App Configuration label without disturbing the default snapshot.
 _config_by_label: dict[str, tuple[ConfigSnapshot, float]] = {}
+# Bumped by every forced refresh; a label load that began under an older epoch is returned but never cached.
+_label_epoch = 0
 
 
 def _service_root() -> Path:
@@ -197,7 +209,11 @@ def load_config() -> ConfigSnapshot:
     """Load configuration based on the current ``INFRA`` environment variable."""
 
     global _config, _loaded, _last_loaded_at
-    global _last_loaded_at_utc, _load_count, _refresh_pending
+    global _last_loaded_at_utc, _load_count, _refresh_pending, _load_tickets, _published_ticket
+
+    with _config_lock:
+        _load_tickets += 1
+        ticket = _load_tickets
 
     infra = get_runtime_infra_mode()
     source = "azure" if infra == "azure" else "local"
@@ -245,27 +261,58 @@ def load_config() -> ConfigSnapshot:
         )
 
         with _config_lock:
+            if ticket < _published_ticket:
+                logger.info("Discarded a configuration load that finished after a newer one was published")
+                return dict(_config)
+
             _config = loaded_config
             _loaded = True
             _last_loaded_at = time.monotonic()
             _last_loaded_at_utc = datetime.now(UTC)
             _load_count += 1
-            _refresh_pending = False
+            _published_ticket = ticket
+            if ticket > _refresh_requested_after_ticket:
+                _refresh_pending = False
             logger.info("Loaded %d configuration keys", len(_config))
             return dict(_config)
 
 
+def _refresh_if_due() -> None:
+    with _config_lock:
+        due = _is_refresh_due()
+
+    if due:
+        logger.info("Refreshing configuration due to refresh interval.")
+        set_current_span_attributes({"exp.config.refresh_due": True})
+        load_config()
+
+
 def get_config() -> ConfigSnapshot:
-    """Return the current configuration snapshot, loading or refreshing when needed."""
+    """Return the current configuration snapshot, loading or refreshing when needed.
+
+    One reader at a time refreshes a stale snapshot; the others keep serving the current one rather than queueing
+    behind the provider round trip. The first load has no snapshot to serve, so concurrent first readers wait for it.
+    """
 
     with _config_lock:
-        if not _loaded or _is_refresh_due():
-            if _loaded:
-                logger.info("Refreshing configuration due to refresh interval.")
-                set_current_span_attributes({"exp.config.refresh_due": True})
-            load_config()
+        has_snapshot = _loaded
+        due = not _loaded or _is_refresh_due()
 
-        # Return a detached snapshot so callers cannot mutate shared state.
+    if due and has_snapshot:
+        if _load_lock.acquire(blocking=False):
+            try:
+                _refresh_if_due()
+            finally:
+                _load_lock.release()
+    elif due:
+        with _load_lock:
+            with _config_lock:
+                still_empty = not _loaded
+            if still_empty:
+                load_config()
+
+    # Return a detached snapshot so callers cannot mutate shared state.
+    with _config_lock:
         return dict(_config)
 
 
@@ -288,20 +335,44 @@ def get_config_for_label(label: str) -> ConfigSnapshot:
 
     refresh_interval = get_refresh_interval_seconds(allow_zero=True)
 
-    with _config_lock:
-        cached = _config_by_label.get(label)
-        now = time.monotonic()
+    def fresh_snapshot() -> ConfigSnapshot | None:
+        with _config_lock:
+            cached = _config_by_label.get(label)
+            if cached is None:
+                return None
 
-        if cached is not None:
             snapshot, loaded_at = cached
-            is_stale = refresh_interval > 0 and (now - loaded_at) >= refresh_interval
-            if not is_stale:
-                return dict(snapshot)
+            is_stale = refresh_interval > 0 and (time.monotonic() - loaded_at) >= refresh_interval
+            return None if is_stale else dict(snapshot)
 
+    if (snapshot := fresh_snapshot()) is not None:
+        return snapshot
+
+    with _config_lock:
+        stale = _config_by_label.get(label)
+
+    # One reader refreshes a stale label; the rest keep the snapshot they have instead of queueing behind Azure.
+    if stale is not None:
+        if not _label_load_lock.acquire(blocking=False):
+            return dict(stale[0])
+    else:
+        _label_load_lock.acquire()
+
+    try:
+        if (snapshot := fresh_snapshot()) is not None:
+            return snapshot
+
+        with _config_lock:
+            epoch = _label_epoch
+        started_at = time.monotonic()
         logger.info("Loading label-specific config (label=%s)", label)
         snapshot = _load_config_for_label(label)
-        _config_by_label[label] = (snapshot, now)
+        with _config_lock:
+            if epoch == _label_epoch:
+                _config_by_label[label] = (snapshot, started_at)
         return dict(snapshot)
+    finally:
+        _label_load_lock.release()
 
 
 def get_config_value(key: str) -> str | None:
@@ -326,11 +397,13 @@ def refresh_config() -> ConfigSnapshot:
     read retries it.
     """
 
-    global _refresh_pending
+    global _refresh_pending, _refresh_requested_after_ticket, _label_epoch
 
     with _config_lock:
         _config_by_label.clear()
+        _label_epoch += 1
         _refresh_pending = True
+        _refresh_requested_after_ticket = _load_tickets
     return load_config()
 
 
