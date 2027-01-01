@@ -223,17 +223,24 @@ client ID, token audience and Authorization handoff. A delayed valid token respo
 external identity and exp services are controlled; the normal server entrypoint remains unchanged. The fixtures and test containers are
 temporary; no real Azure credentials are used.
 
-| Variable                              | Description                                               | Required |
-| ------------------------------------- | --------------------------------------------------------- | -------- |
-| `SITE_ENV`                            | Public build input: PRODUCTION or DEVELOPMENT             | Yes      |
-| `SITE_URL` / `SITE_NAME`              | Public site metadata from exp's build-time document       | Build    |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`   | Public Clerk key from exp's build-time document           | Build    |
-| `CLERK_SECRET_KEY`                    | Runtime Clerk secret from exp                             | Runtime  |
-| `API_JWT`                             | Runtime JWT signing secret from exp                       | Runtime  |
-| `API_JWT_ISSUER` / `API_JWT_AUDIENCE` | Runtime JWT metadata from exp                             | Runtime  |
-| `API_URL` / `STORAGE_BLOB_ENDPOINT`   | Runtime service endpoints from exp                        | Runtime  |
-| `RESEND_API_KEY`                      | Runtime email key; empty string disables email            | Optional |
-| `EXP_PROXY_URL`                       | Optional exp URL override, including bare-metal local exp | No       |
+The process environment carries only the build inputs, the exp address, and the Clerk secret. Every other value is read from exp by key, so
+there is no variable to set for it:
+
+| Process environment variable        | Description                                                                                 | Required |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- | -------- |
+| `SITE_ENV`                          | Public build input: PRODUCTION or DEVELOPMENT                                               | Yes      |
+| `SITE_URL` / `SITE_NAME`            | Public site metadata from exp's build-time document                                         | Build    |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Public Clerk key from exp's build-time document                                             | Build    |
+| `CLERK_SECRET_KEY`                  | Set by the website at startup from exp's `Auth:Clerk:SecretKey`; Clerk's SDK reads it there | Runtime  |
+| `EXP_PROXY_URL`                     | Optional exp URL override, including bare-metal local exp                                   | No       |
+
+| exp key (run-time document)                        | Description                                         | Required |
+| -------------------------------------------------- | --------------------------------------------------- | -------- |
+| `Auth:Clerk:SecretKey`                             | Clerk secret; mirrored into `CLERK_SECRET_KEY` only | Yes      |
+| `Auth:JWT:Secret`                                  | JWT signing secret                                  | Yes      |
+| `Auth:JWT:Issuer` / `Auth:JWT:Audience`            | JWT metadata                                        | Yes      |
+| `Endpoints:Service:Api` / `Endpoints:Storage:Blob` | Service endpoints                                   | Yes      |
+| `Communication:Email:ApiKey`                       | Email key; an explicitly empty value disables email | Yes      |
 
 ### Backend
 

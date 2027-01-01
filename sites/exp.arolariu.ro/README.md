@@ -355,10 +355,11 @@ editing an in-memory copy. In Azure mode the request must select a label; withou
 The API and the website server use different call patterns at runtime:
 
 - **Website server:** the Next.js instrumentation hook calls `GET /api/v1/run-time?for=website&label=<SITE_ENV>` once at startup, keeps the
-  snapshot in the process (shared by every server bundle layer) and also copies the keys listed in `RUNTIME_ENVIRONMENT_KEYS`
-  (`sites/arolariu.ro/src/lib/config/configProxy.ts`) into server environment variables. Keys outside that snapshot, such as the feature
-  flags, use `GET /api/v1/config?name=<key>&label=<SITE_ENV>` with a per-key TTL cache; because exp caches for the same interval, a change
-  can take up to twice that interval to reach a page.
+  snapshot in the process (shared by every server bundle layer) and mirrors only `Auth:Clerk:SecretKey` into the `CLERK_SECRET_KEY`
+  environment variable, because Clerk's SDK reads its secret there (`RUNTIME_ENVIRONMENT_BRIDGE` in
+  `sites/arolariu.ro/src/lib/config/configProxy.ts`). Keys outside that snapshot, such as the feature flags, use
+  `GET /api/v1/config?name=<key>&label=<SITE_ENV>` with a per-key TTL cache shared by every bundle layer; because exp caches for the same
+  interval, a change can take up to twice that interval to reach a page.
 - **API:** calls `GET /api/v1/config?name=<key>&label=PRODUCTION` for each key at startup, and `ConfigRefreshHostedService` refreshes them
   every 5 minutes. The API never calls `/build-time` or `/run-time`.
 
@@ -377,8 +378,9 @@ The API and the website server use different call patterns at runtime:
 
 **Website whitelisted keys:**
 
-- Copied from the startup `/run-time` snapshot into environment variables: `Auth:Clerk:SecretKey`, `Auth:JWT:Secret`, `Auth:JWT:Issuer`,
-  `Auth:JWT:Audience`, `Communication:Email:ApiKey` (optional), `Endpoints:Service:Api`, `Endpoints:Storage:Blob`
+- Kept in the startup `/run-time` snapshot and served by typed readers, never copied into environment variables: `Auth:JWT:Secret`,
+  `Auth:JWT:Issuer`, `Auth:JWT:Audience`, `Communication:Email:ApiKey` (optional), `Endpoints:Service:Api`, `Endpoints:Storage:Blob`. The
+  one exception is `Auth:Clerk:SecretKey`, which is also mirrored into `CLERK_SECRET_KEY` for Clerk's SDK.
 - Fetched on demand through `/config` with a TTL cache: the `website.commander.enabled` and `website.web-vitals.enabled` feature flags, plus
   the same three keys in a process whose startup snapshot is not loaded yet. An exp failure rejects the read; it is never answered with an
   empty value (only an explicitly empty `Communication:Email:ApiKey` means email is disabled).

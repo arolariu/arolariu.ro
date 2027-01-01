@@ -38,6 +38,9 @@ function requestedKey(input: unknown): string {
 describe("getWebsiteFeatureFlags through the exp config proxy", () => {
   beforeEach(() => {
     vi.resetModules();
+    // The TTL cache and the flag state outlive a module instance (they sit on globalThis), so each test clears them itself.
+    Reflect.deleteProperty(globalThis, Symbol.for("arolariu.ro.config.valueCache"));
+    Reflect.deleteProperty(globalThis, Symbol.for("arolariu.ro.config.featureFlagState"));
     // The website test project aliases the config proxy to a stub; this suite needs the real one, fresh per test so each
     // starts with a cold cache and a closed circuit.
     vi.doMock("@/lib/config/configProxy", async () => import("./configProxy"));

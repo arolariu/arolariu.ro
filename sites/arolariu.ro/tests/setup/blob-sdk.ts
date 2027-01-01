@@ -20,7 +20,8 @@ export const getContainerClientAtSdk = storage.getContainerClient;
 export const connectAtSdk = storage.connect;
 export const storageUrl = "http://storage.example.test";
 
-// server-http seeds the exp values each test needs and clears the config cache after it, so the storage endpoint is always fetched fresh.
+// server-http seeds only the API address and the JWT secret, and clears the config cache after each test. The storage endpoint is
+// therefore never cached: a test that needs it calls stubStorageConfig(), and it is fetched through the real request path.
 beforeEach(() => {
   vi.stubEnv("AZURE_CLIENT_ID", "");
 });

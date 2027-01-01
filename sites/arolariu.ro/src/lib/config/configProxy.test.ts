@@ -50,11 +50,15 @@ function createConfigValuePayload(name: string, value: string, refreshIntervalSe
 /** Where the startup snapshot lives: next to the process, not in a module a bundler may instantiate twice. */
 const RUNTIME_SNAPSHOT_KEY = Symbol.for("arolariu.ro.config.runtimeSnapshot");
 
+/** Where the TTL cache lives, for the same reason as the startup snapshot. */
+const CONFIG_VALUE_CACHE_KEY = Symbol.for("arolariu.ro.config.valueCache");
+
 beforeEach(() => {
   vi.stubEnv("INFRA", "");
   vi.stubEnv("WEBSITE_INSTANCE_ID", "");
   vi.stubEnv("EXP_PROXY_URL", "");
   Reflect.deleteProperty(globalThis, RUNTIME_SNAPSHOT_KEY);
+  Reflect.deleteProperty(globalThis, CONFIG_VALUE_CACHE_KEY);
 });
 
 afterEach(() => {
@@ -91,6 +95,46 @@ describe("configProxy", () => {
       "X-Request-Id": "abcdefabcdefabcdefabcdefabcdefab",
       traceparent: "00-abcdefabcdefabcdefabcdefabcdefab-abcdefabcdefabcd-01",
     });
+  });
+
+  it("serves a value one module instance cached to every other instance, as separate bundle layers do", async () => {
+    // Arrange
+    const fetchMock = vi.fn().mockResolvedValueOnce(createJsonResponse(createConfigValuePayload("website.commander.enabled", "true")));
+    vi.stubGlobal("fetch", fetchMock);
+    const layerA = await import("./configProxy");
+    vi.resetModules();
+    const layerB = await import("./configProxy");
+    expect(layerB).not.toBe(layerA);
+
+    // Act
+    const fetchedByA = await layerA.fetchConfigValue("website.commander.enabled");
+    const servedToB = await layerB.fetchConfigValue("website.commander.enabled");
+
+    // Assert
+    expect(fetchedByA).toBe("true");
+    expect(servedToB).toBe("true");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidates the cache of every module instance at once", async () => {
+    // Arrange
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createJsonResponse(createConfigValuePayload("Auth:JWT:Issuer", "https://issuer.example.test")))
+      .mockResolvedValueOnce(createJsonResponse(createConfigValuePayload("Auth:JWT:Issuer", "https://rotated.example.test")));
+    vi.stubGlobal("fetch", fetchMock);
+    const layerA = await import("./configProxy");
+    vi.resetModules();
+    const layerB = await import("./configProxy");
+    await layerA.fetchConfigValue("Auth:JWT:Issuer");
+
+    // Act
+    layerB.invalidateConfigCache("Auth:JWT:Issuer");
+    const afterInvalidation = await layerA.fetchConfigValue("Auth:JWT:Issuer");
+
+    // Assert
+    expect(afterInvalidation).toBe("https://rotated.example.test");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("returns cached values without an additional network call", async () => {

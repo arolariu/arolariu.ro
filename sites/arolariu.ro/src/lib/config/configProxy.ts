@@ -79,7 +79,21 @@ type ConfigValueCacheEntry = Readonly<{
   fetchedAt: number;
 }>;
 
-const configValueCache = new Map<string, ConfigValueCacheEntry>();
+/**
+ * The cache lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer (instrumentation,
+ * route handlers, server actions, the root layout). A module-local map would let two layers hold different values, or different
+ * ages, for the same key, so a layer could serve an older value after another layer had already read a newer one.
+ */
+const CONFIG_VALUE_CACHE_KEY = Symbol.for("arolariu.ro.config.valueCache");
+
+function configValueCache(): Map<string, ConfigValueCacheEntry> {
+  const host = globalThis as {[CONFIG_VALUE_CACHE_KEY]?: Map<string, ConfigValueCacheEntry>};
+  const existing = host[CONFIG_VALUE_CACHE_KEY];
+  if (existing !== undefined) return existing;
+  const created = new Map<string, ConfigValueCacheEntry>();
+  Object.defineProperty(globalThis, CONFIG_VALUE_CACHE_KEY, {value: created, configurable: true, writable: true});
+  return created;
+}
 
 /**
  * Returns a cached config value when its server-declared TTL has not elapsed.
@@ -87,7 +101,7 @@ const configValueCache = new Map<string, ConfigValueCacheEntry>();
  * @returns Cached config payload or null when stale or missing.
  */
 export function getCachedConfigValue(key: string): ConfigValueResponse | null {
-  const cached = configValueCache.get(key);
+  const cached = configValueCache().get(key);
   if (!cached) return null;
 
   const ttlMs = cached.payload.refreshIntervalSeconds * 1000;
@@ -103,7 +117,7 @@ export function getCachedConfigValue(key: string): ConfigValueResponse | null {
  * @returns Cached payload (possibly stale) or null if never fetched.
  */
 function getStaleConfigValue(key: string): ConfigValueResponse | null {
-  return configValueCache.get(key)?.payload ?? null;
+  return configValueCache().get(key)?.payload ?? null;
 }
 
 /**
@@ -112,7 +126,7 @@ function getStaleConfigValue(key: string): ConfigValueResponse | null {
  * @param payload - Typed single-key config payload returned by exp.
  */
 export function setCachedConfigValue(key: string, payload: ConfigValueResponse): void {
-  configValueCache.set(key, {payload, fetchedAt: Date.now()});
+  configValueCache().set(key, {payload, fetchedAt: Date.now()});
 }
 
 /**
@@ -121,11 +135,11 @@ export function setCachedConfigValue(key: string, payload: ConfigValueResponse):
  */
 export function invalidateConfigValueCache(key?: string): void {
   if (key) {
-    configValueCache.delete(key);
+    configValueCache().delete(key);
     return;
   }
 
-  configValueCache.clear();
+  configValueCache().clear();
 }
 
 /** Whether a managed identity client ID is available; local use does not imply cloud hosting. */
