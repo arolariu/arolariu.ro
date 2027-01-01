@@ -20,11 +20,28 @@ export type {WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
 const COMMANDER_FLAG_KEY = "website.commander.enabled";
 const WEB_VITALS_FLAG_KEY = "website.web-vitals.enabled";
 
-/** Last value exp returned for each flag, kept in this process to ride out a brief exp outage. */
-const lastKnownFlagValues = new Map<string, boolean>();
+/**
+ * The flag state lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer (the
+ * root layout and the global not-found shell are separate entries); module-local state would leave a layer that never read
+ * a flag without its last known value during an exp outage.
+ */
+const FLAG_STATE_KEY = Symbol.for("arolariu.ro.config.featureFlagState");
 
-/** Flags whose fallback is already reported, so an exp outage logs once per flag rather than once per render. */
-const flagsServedFromFallback = new Set<string>();
+type FlagState = {
+  /** Last value exp returned for each flag, kept in this process to ride out a brief exp outage. */
+  readonly lastKnown: Map<string, boolean>;
+  /** Flags whose fallback is already reported, so an exp outage logs once per flag rather than once per render. */
+  readonly servedFromFallback: Set<string>;
+};
+
+function flagState(): FlagState {
+  const host = globalThis as {[FLAG_STATE_KEY]?: FlagState};
+  const existing = host[FLAG_STATE_KEY];
+  if (existing !== undefined) return existing;
+  const created: FlagState = {lastKnown: new Map(), servedFromFallback: new Set()};
+  host[FLAG_STATE_KEY] = created;
+  return created;
+}
 
 /**
  * Reads one flag through the exp config proxy and its TTL cache.
@@ -33,15 +50,16 @@ const flagsServedFromFallback = new Set<string>();
  * @returns The flag's value; the last known value when the read fails; `false` when it was never fetched.
  */
 async function readFlag(key: string): Promise<boolean> {
+  const {lastKnown: lastKnownValues, servedFromFallback} = flagState();
   try {
     const enabled = (await fetchConfigValue(key)) === "true";
-    lastKnownFlagValues.set(key, enabled);
-    flagsServedFromFallback.delete(key);
+    lastKnownValues.set(key, enabled);
+    servedFromFallback.delete(key);
     return enabled;
   } catch (error) {
-    const lastKnown = lastKnownFlagValues.get(key);
-    if (!flagsServedFromFallback.has(key)) {
-      flagsServedFromFallback.add(key);
+    const lastKnown = lastKnownValues.get(key);
+    if (!servedFromFallback.has(key)) {
+      servedFromFallback.add(key);
       logWithTrace(
         "warn",
         "Feature flag read from exp failed; serving the fallback value",

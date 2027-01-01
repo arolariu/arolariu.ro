@@ -25,6 +25,8 @@ vi.mock("@/lib/config/configProxy", () => ({
 describe("featureFlags.server", () => {
   beforeEach(() => {
     vi.resetModules();
+    // The last-known flag values live on `globalThis`, so a fresh module graph alone does not give a test a clean slate.
+    Reflect.deleteProperty(globalThis, Symbol.for("arolariu.ro.config.featureFlagState"));
     mockFetchConfigValue.mockReset();
     mockInvalidateConfigCache.mockReset();
     mockSetSpanAttributes.mockReset();
@@ -107,6 +109,18 @@ describe("featureFlags.server", () => {
     mockFetchConfigValue.mockRejectedValue(new Error("exp unavailable"));
 
     expect(await getWebsiteFeatureFlags()).toEqual({commanderEnabled: true, webVitalsEnabled: true});
+  });
+
+  it("shares the last known values with a second copy of the module, as Turbopack layers are separate module graphs", async () => {
+    mockFetchConfigValue.mockResolvedValue("true");
+    const first = await import("./featureFlags.server");
+    await first.getWebsiteFeatureFlags();
+
+    vi.resetModules();
+    mockFetchConfigValue.mockRejectedValue(new Error("exp unavailable"));
+    const second = await import("./featureFlags.server");
+
+    expect(await second.getWebsiteFeatureFlags()).toEqual({commanderEnabled: true, webVitalsEnabled: true});
   });
 
   it("keeps the last known value per flag when only one read fails", async () => {
