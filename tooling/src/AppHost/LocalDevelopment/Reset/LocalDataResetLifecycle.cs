@@ -32,6 +32,9 @@ internal sealed class LocalDataResetLifecycle(
     ResourceEvent current = currentState(resource.Name)
       ?? throw new InvalidOperationException("Cannot prove the current state of a local writer.");
     if (IsStopped(current.Snapshot.State?.Text)) { return; }
+    // A Waiting resource has not launched and Aspire offers no stop for it; it can only launch once its dependencies (the other
+    // writers and the validated infrastructure) are ready, which cannot happen while those writers are stopped.
+    if (current.Snapshot.State?.Text == KnownResourceStates.Waiting) { return; }
     ExecuteCommandResult result = await executeCommand(resource, KnownResourceCommands.StopCommand, cancellationToken)
       .ConfigureAwait(false);
     if (!result.Success) { throw new InvalidOperationException("A native writer stop command failed."); }
@@ -72,21 +75,29 @@ internal sealed class LocalDataResetLifecycle(
     IResource resource, Func<ResourceEvent, bool> completed, CancellationToken cancellationToken)
   {
     ResourceEvent? previous = currentState(resource.Name);
+    // A Waiting, Starting, or Running resource launches by itself once its dependencies are ready, and Aspire offers no start
+    // command for it, so it is observed instead of started.
+    bool launching = previous?.Snapshot.State?.Text == KnownResourceStates.Waiting
+      || previous?.Snapshot.State?.Text == KnownResourceStates.Starting
+      || previous?.Snapshot.State?.Text == KnownResourceStates.Running;
     using var observer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     observer.CancelAfter(TimeSpan.FromMinutes(2));
     Task<ResourceEvent> wait = waitForState(resource.Name, change =>
     {
-      bool fresh = change.Snapshot.StartTimeStamp is not null
-        && (change.Snapshot.StartTimeStamp != previous?.Snapshot.StartTimeStamp || change.ResourceId != previous?.ResourceId);
+      bool fresh = launching || (change.Snapshot.StartTimeStamp is not null
+        && (change.Snapshot.StartTimeStamp != previous?.Snapshot.StartTimeStamp || change.ResourceId != previous?.ResourceId));
       bool failed = change.Snapshot.State?.Text == KnownResourceStates.FailedToStart
         && !ReferenceEquals(change.Snapshot, previous?.Snapshot);
       return failed || (fresh && (completed(change) || IsStopped(change.Snapshot.State?.Text)));
     }, observer.Token);
     try
     {
-      ExecuteCommandResult result = await executeCommand(resource, KnownResourceCommands.StartCommand, observer.Token)
-        .ConfigureAwait(false);
-      if (!result.Success) { throw new InvalidOperationException("A native resource start command failed."); }
+      if (!launching)
+      {
+        ExecuteCommandResult result = await executeCommand(resource, KnownResourceCommands.StartCommand, observer.Token)
+          .ConfigureAwait(false);
+        if (!result.Success) { throw new InvalidOperationException("A native resource start command failed."); }
+      }
       ResourceEvent outcome = await wait.ConfigureAwait(false);
       if (outcome.Snapshot.State?.Text == KnownResourceStates.FailedToStart
         || (IsStopped(outcome.Snapshot.State?.Text) && outcome.Snapshot.ExitCode is not 0)

@@ -64,18 +64,23 @@ public sealed class LocalDataResetLifecycleTests
       runtime.CreateLifecycle().RunBootstrapAsync(CancellationToken.None));
   }
 
-  /// <summary>A waiting initializer remains a potential writer until its native stop has completed.</summary>
+  /// <summary>Aspire offers no stop for a Waiting resource because nothing has launched, so a stuck start-up must not fail the reset that repairs it.</summary>
   [TestMethod]
-  public async Task StopWritersAsync_WaitingInitializer_StopsBeforeReturning()
+  public async Task StopWritersAsync_WaitingWriters_AreNotStopped()
   {
     LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
     var runtime = new NativeBoundary(resources);
-    runtime.Publish(resources.Helpers.Bootstrap.Resource, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Helpers.Bootstrap.Resource, KnownResourceStates.Finished, NextStart, 1);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    foreach (IResource waiting in new[] { resources.Helpers.Identity.Resource, resources.Applications.Api,
+      resources.Applications.Website })
+    {
+      runtime.Publish(waiting, KnownResourceStates.Waiting, null, null);
+    }
 
     await runtime.CreateLifecycle().StopWritersAsync(CancellationToken.None);
 
-    Assert.IsTrue(runtime.Commands.Contains(("local-bootstrap", KnownResourceCommands.StopCommand)));
-    Assert.AreEqual(KnownResourceStates.NotStarted, runtime.Current("local-bootstrap")?.Snapshot.State?.Text);
+    Assert.IsEmpty(runtime.Commands);
   }
 
   /// <summary>A failed stop must not prevent shutdown attempts for the other potentially active writers.</summary>
@@ -224,6 +229,66 @@ public sealed class LocalDataResetLifecycleTests
     }, runtime.Commands);
   }
 
+  /// <summary>After a failed seed the dependents are Waiting; they launch by themselves once exp is healthy and take no start command.</summary>
+  [TestMethod]
+  public async Task ResumeApplicationsAsync_WaitingDependents_LaunchThemselvesAfterExpRecovers()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    IResource[] dependents = [resources.Helpers.Identity.Resource, resources.Applications.Api, resources.Applications.Website];
+    foreach (IResource dependent in dependents)
+    {
+      runtime.Publish(dependent, KnownResourceStates.Waiting, null, null);
+    }
+    runtime.OnCommand = (resource, command) =>
+    {
+      if (resource.Name == "exp" && command == KnownResourceCommands.StartCommand)
+      {
+        runtime.Publish(resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        foreach (IResource dependent in dependents)
+        {
+          runtime.Publish(dependent, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        }
+      }
+    };
+
+    await runtime.CreateLifecycle().ResumeApplicationsAsync(CancellationToken.None);
+
+    CollectionAssert.AreEqual(new[] { ("exp", KnownResourceCommands.StartCommand) }, runtime.Commands);
+  }
+
+  /// <summary>A dependent that is still starting when resume reaches it is observed until its fresh probe passes.</summary>
+  [TestMethod]
+  public async Task ResumeApplicationsAsync_DependentStillStarting_WaitsForFreshProbeWithoutStartCommand()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    runtime.Publish(resources.Helpers.Identity.Resource, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Applications.Api, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Applications.Website, KnownResourceStates.Waiting, null, null);
+    runtime.OnCommand = (resource, command) =>
+    {
+      if (resource.Name == "exp" && command == KnownResourceCommands.StartCommand)
+      {
+        runtime.Publish(resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        runtime.Publish(resources.Helpers.Identity.Resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        runtime.Publish(resources.Applications.Api, KnownResourceStates.Running, NextStart, null, PreviousStart);
+      }
+    };
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+    Task pending = runtime.CreateLifecycle().ResumeApplicationsAsync(timeout.Token);
+
+    Assert.IsFalse(pending.IsCompleted);
+    runtime.Publish(resources.Applications.Api, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+    runtime.Publish(resources.Applications.Website, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+    await pending;
+
+    CollectionAssert.AreEqual(new[] { ("exp", KnownResourceCommands.StartCommand) }, runtime.Commands);
+  }
+
   /// <summary>A failed prerequisite recovery must not start writers against an unavailable dependency.</summary>
   [TestMethod]
   public async Task ResumeApplicationsAsync_DependencyRecoveryFails_DoesNotStartApi()
@@ -299,6 +364,14 @@ public sealed class LocalDataResetLifecycleTests
     {
       token.ThrowIfCancellationRequested();
       Commands.Add((resource.Name, command));
+      string? state = Current(resource.Name)?.Snapshot.State?.Text;
+      // Aspire offers no stop for a Waiting resource and no start for a resource that is already launching.
+      if ((command == KnownResourceCommands.StopCommand && state == KnownResourceStates.Waiting)
+        || (command == KnownResourceCommands.StartCommand
+          && (state == KnownResourceStates.Waiting || state == KnownResourceStates.Starting || state == KnownResourceStates.Running)))
+      {
+        return Task.FromResult(CommandResults.Failure($"'{command}' is not available while the resource is {state}."));
+      }
       OnCommand?.Invoke(resource, command);
       if (command == KnownResourceCommands.StopCommand)
       {
