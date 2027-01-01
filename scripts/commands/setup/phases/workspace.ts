@@ -25,7 +25,7 @@ import type {NpmTreeFacts} from "../../../inspection/packages.ts";
 import {Environment} from "../../../platform/Environment.ts";
 import {ReadOnlyFiles} from "../../../platform/Files.ts";
 import type {ProcessRequest} from "../../../platform/Process.ts";
-import type {GenerateRequirements} from "../../generate/env.ts";
+import type {GenerateRequirements} from "../../generate/types.ts";
 import {runGenerate, silently, type GenerateInput, type GenerateResult} from "../../generate/index.ts";
 import {SetupActionFailed} from "../errors.ts";
 import {commandFailureEvidence, phaseResult, runPhaseCommand, submitSetupAction, type PhaseCommandOutcome} from "../phase-support.ts";
@@ -597,7 +597,7 @@ function makeRunGenerators(
         // setup never requested.
         yield* generateCheckoutArtifacts(
           generate,
-          {verbose: context.options.verbose, env: false, i18n: true, gql: true, artifacts: true},
+          {verbose: context.options.verbose, i18n: true, gql: true, artifacts: true},
           generatorActionId,
         );
       }),

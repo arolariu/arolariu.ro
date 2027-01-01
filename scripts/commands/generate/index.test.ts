@@ -4,24 +4,20 @@
  * @module scripts/commands/generate/index.test
  *
  * @remarks
- * Leaf behavior comes from the in-memory harness (seeded `.env` and locale files, scripted exp and
- * the test clock), never from stubbing
- * the leaf modules. Only the terminal prompt boundary is replaced for the Ctrl+C case and only the
- * `HttpClient` boundary for the interruption case.
+ * Leaf behavior comes from the in-memory harness (seeded locale files and the test clock), never
+ * from stubbing the leaf modules.
  */
 
 import {join} from "node:path";
 
-import {Effect, Exit, Fiber, FileSystem, Terminal, type Scope} from "effect";
-import {HttpClient} from "effect/http";
+import {Effect, FileSystem, type Scope} from "effect";
 import {TestClock} from "effect/testing";
 import {describe, expect} from "vitest";
 
-import {Prompts} from "../../platform/Prompts.ts";
 import {effectTest, makeTestLayer, repositoryFixtureRoot, type TestHarness, type TestLayerOptions} from "../../platform/testing.ts";
 import {renderGenerateCompletion} from "./cli.ts";
-import type {GenerateRequirements} from "./env.ts";
 import {runGenerate, type GenerateInput} from "./index.ts";
+import type {GenerateRequirements} from "./types.ts";
 
 /** Fixed clock time of every generated timestamp. */
 const FIXED_NOW = Date.parse("2026-08-19T00:00:00.000Z");
@@ -31,15 +27,6 @@ const MESSAGES = join(repositoryFixtureRoot, "sites", "arolariu.ro", "messages")
 
 /** GraphQL placeholder written by the gql generator. */
 const GQL_PLACEHOLDER = join(repositoryFixtureRoot, "scripts", "__generated__", "gql", "README.placeholder.txt");
-
-/** A complete local `.env`: the environment generator needs no prompt. */
-const COMPLETE_ENV = [
-  "SITE_ENV=DEVELOPMENT",
-  "SITE_NAME=dev.arolariu.ro",
-  "SITE_URL=https://localhost:3000",
-  "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_existing",
-  "CLERK_SECRET_KEY=sk_test_existing",
-].join("\n");
 
 /** Locale files whose keys already match English. */
 const SYNCHRONIZED_LOCALES: Readonly<Record<string, string>> = {
@@ -53,6 +40,13 @@ const UNSYNCHRONIZED_LOCALES: Readonly<Record<string, string>> = {
   [join(MESSAGES, "en.json")]: JSON.stringify({greeting: "Hello", farewell: "Goodbye"}),
   [join(MESSAGES, "ro.json")]: JSON.stringify({greeting: "Salut"}),
   [join(MESSAGES, "fr.json")]: JSON.stringify({greeting: "Bonjour", farewell: "Au revoir"}),
+};
+
+/** Locale files where Romanian carries a key English lacks. */
+const EXTRA_KEY_LOCALES: Readonly<Record<string, string>> = {
+  [join(MESSAGES, "en.json")]: JSON.stringify({greeting: "Hello"}),
+  [join(MESSAGES, "ro.json")]: JSON.stringify({greeting: "Salut", extra: "Suplimentar"}),
+  [join(MESSAGES, "fr.json")]: JSON.stringify({greeting: "Bonjour"}),
 };
 
 /** Workspace manifests the artifact generator reads. */
@@ -70,7 +64,7 @@ const WORKSPACE_FILES: Readonly<Record<string, string>> = {
 function generateHarness(overrides: TestLayerOptions = {}): TestHarness {
   return makeTestLayer({
     context: "test::generate",
-    files: {".env": COMPLETE_ENV, ...SYNCHRONIZED_LOCALES, ...WORKSPACE_FILES},
+    files: {...SYNCHRONIZED_LOCALES, ...WORKSPACE_FILES},
     ...overrides,
     environment: {platform: "linux", ...overrides.environment},
     clock: "test",
@@ -108,10 +102,9 @@ function generateTest(
  * @param verbose - Whether verbose mode is on.
  * @returns The input.
  */
-function select(tasks: readonly ("env" | "i18n" | "gql" | "artifacts")[], verbose = false): GenerateInput {
+function select(tasks: readonly ("i18n" | "gql" | "artifacts")[], verbose = false): GenerateInput {
   return {
     verbose,
-    env: tasks.includes("env"),
     i18n: tasks.includes("i18n"),
     gql: tasks.includes("gql"),
     artifacts: tasks.includes("artifacts"),
@@ -142,14 +135,12 @@ describe("runGenerate", () => {
   generateTest("characterizes the exact success lines when every selected task completes", {}, (harness) =>
     Effect.gen(function* () {
       // Act
-      const result = yield* runGenerate(select(["env", "i18n", "gql", "artifacts"]));
+      const result = yield* runGenerate(select(["i18n", "gql", "artifacts"]));
       yield* renderGenerateCompletion(result);
 
       // Assert
-      expect(result).toEqual({selected: ["env", "i18n", "gql", "artifacts"], completed: ["env", "i18n", "gql", "artifacts"]});
-      expect(records(harness).slice(-11)).toEqual([
-        {stream: "stdout", text: "[arolariu::test::generate] ℹ️ Running environment configuration generator..."},
-        {stream: "stdout", text: "[arolariu::test::generate] ✅ Generated 5 environment variable(s)."},
+      expect(result).toEqual({selected: ["i18n", "gql", "artifacts"], completed: ["i18n", "gql", "artifacts"]});
+      expect(records(harness).slice(-9)).toEqual([
         {stream: "stdout", text: "[arolariu::test::generate] ℹ️ Running internationalization (i18n) generator..."},
         {stream: "stdout", text: "[arolariu::test::generate] ✅ i18n synchronization completed with 0 missing key(s) added."},
         {stream: "stdout", text: "[arolariu::test::generate] ℹ️ Running GraphQL types generator..."},
@@ -158,7 +149,7 @@ describe("runGenerate", () => {
         {stream: "stdout", text: "[arolariu::test::generate] ✅ Generated 1 Website license file(s)."},
         {stream: "stdout", text: ""},
         {stream: "stdout", text: "[arolariu::test::generate] ✅ All requested generation tasks completed."},
-        {stream: "stdout", text: "   Executed 4 task(s)."},
+        {stream: "stdout", text: "   Executed 3 task(s)."},
       ]);
     }),
   );
@@ -200,7 +191,7 @@ describe("runGenerate", () => {
       // Assert
       expect(
         records(harness)
-          .slice(0, 16)
+          .slice(0, 15)
           .map((record) => record.text),
       ).toEqual([
         "",
@@ -213,7 +204,6 @@ describe("runGenerate", () => {
         "   Verbose: ✅ Enabled",
         `   Working Directory: ${repositoryFixtureRoot}`,
         "   Selected Tasks:",
-        "     • Env (✗)",
         "     • i18n (✗)",
         "     • GraphQL (✓)",
         "     • Artifacts (✗)",
@@ -223,29 +213,21 @@ describe("runGenerate", () => {
     }),
   );
 
-  generateTest(
-    "stops at the first failing task",
-    {
-      files: {".env": "", ...UNSYNCHRONIZED_LOCALES},
-      environment: {variables: {INFRA: "azure"}, isCI: true},
-      http: [{match: () => true, respond: {status: 503, body: "unavailable"}}],
-    },
-    (harness) =>
-      Effect.gen(function* () {
-        // Act
-        const result = yield* runGenerate(select(["env", "i18n", "gql"]));
+  generateTest("stops at the first failing task", {files: {...EXTRA_KEY_LOCALES}}, (harness) =>
+    Effect.gen(function* () {
+      // Act
+      const result = yield* runGenerate(select(["i18n", "gql"]));
 
-        // Assert
-        expect(result).toEqual({selected: ["env", "i18n", "gql"], completed: [], failed: "env"});
-        expect(yield* readText(join(MESSAGES, "ro.json"))).toBe(UNSYNCHRONIZED_LOCALES[join(MESSAGES, "ro.json")]);
-        expect(records(harness).filter((record) => record.stream === "stderr")).toEqual([
-          {
-            stream: "stderr",
-            text: "[arolariu::test::generate] ⛔ The environment configuration generator failed: exp returned 503 for /api/v1/build-time?for=website",
-          },
-        ]);
-        expect(records(harness).some((record) => record.text.includes("Running internationalization"))).toBe(false);
-      }),
+      // Assert
+      expect(result).toEqual({selected: ["i18n", "gql"], completed: [], failed: "i18n"});
+      expect(records(harness).filter((record) => record.stream === "stderr")).toEqual([
+        {
+          stream: "stderr",
+          text: "[arolariu::test::generate] ⛔ The internationalization (i18n) generator failed: [arolariu.ro::compareMessageKeysNaive] Current translation file has extra keys that are not present in the base translation file!",
+        },
+      ]);
+      expect(harness.files().has(GQL_PLACEHOLDER.replaceAll("\\", "/"))).toBe(false);
+    }),
   );
 
   generateTest("stops when the i18n generator changed locale files", {files: {...UNSYNCHRONIZED_LOCALES}}, (harness) =>
@@ -267,78 +249,6 @@ describe("runGenerate", () => {
     }),
   );
 
-  generateTest("maps missing env values to the legacy abort line", {files: {".env": ""}}, (harness) =>
-    Effect.gen(function* () {
-      // Act
-      const result = yield* runGenerate(select(["env", "gql"]));
-
-      // Assert
-      expect(result).toEqual({selected: ["env", "gql"], completed: [], failed: "env"});
-      expect(records(harness).filter((record) => record.stream === "stderr")).toEqual([
-        {
-          stream: "stderr",
-          text: "[arolariu::test::generate] ⛔ The environment configuration generator failed: Cannot request text input without an interactive terminal. Re-run setup in a TTY.",
-        },
-        {stream: "stderr", text: "[arolariu::test::generate] ⛔ Aborting: Missing environment variables were not provided."},
-      ]);
-    }),
-  );
-
-  generateTest(
-    "maps a declined env confirmation to the legacy abort line",
-    {files: {".env": ""}, environment: {stdinIsTTY: true}, prompts: [false]},
-    (harness) =>
-      Effect.gen(function* () {
-        // Act
-        const result = yield* runGenerate(select(["env"]));
-
-        // Assert
-        expect(result).toEqual({selected: ["env"], completed: [], failed: "env"});
-        expect(records(harness).filter((record) => record.stream === "stderr")).toEqual([
-          {stream: "stderr", text: "[arolariu::test::generate] ⛔ Aborting: Missing environment variables were not provided."},
-        ]);
-      }),
-  );
-
-  generateTest("propagates a terminal quit from a leaf unchanged", {files: {".env": ""}, environment: {stdinIsTTY: true}}, (harness) =>
-    Effect.gen(function* () {
-      // Arrange
-      const quit = new Terminal.QuitError();
-      const quitting = Prompts.of({
-        confirm: () => Effect.fail(quit),
-        select: () => Effect.fail(quit),
-        text: () => Effect.fail(quit),
-        secret: () => Effect.fail(quit),
-      });
-
-      // Act
-      const error = yield* Effect.flip(runGenerate(select(["env", "gql"])).pipe(Effect.provideService(Prompts, quitting)));
-
-      // Assert
-      expect(error).toBe(quit);
-      expect(records(harness).some((record) => record.stream === "stderr")).toBe(false);
-      expect(harness.files().has(GQL_PLACEHOLDER.replaceAll("\\", "/"))).toBe(false);
-    }),
-  );
-
-  generateTest("propagates interruption of a running leaf", {environment: {variables: {INFRA: "azure"}, isCI: true}}, (harness) =>
-    Effect.gen(function* () {
-      // Arrange
-      const hanging = HttpClient.make(() => Effect.never);
-      const fiber = yield* Effect.forkChild(
-        runGenerate(select(["env", "gql"])).pipe(Effect.provideService(HttpClient.HttpClient, hanging)),
-      );
-      yield* Effect.promise(() => new Promise<void>((settle) => setTimeout(settle, 0)));
-
-      // Act
-      const exit = yield* Fiber.interrupt(fiber).pipe(Effect.andThen(Fiber.await(fiber)));
-
-      // Assert
-      expect(Exit.hasInterrupts(exit)).toBe(true);
-      expect(records(harness).some((record) => record.stream === "stderr")).toBe(false);
-    }),
-  );
-
   generateTest("characterizes the exact no-task human tail: one warning, one tip, and no completion line", {}, (harness) =>
     Effect.gen(function* () {
       // Act
@@ -350,7 +260,7 @@ describe("runGenerate", () => {
       expect(records(harness).slice(-3)).toEqual([
         {stream: "stdout", text: ""},
         {stream: "stderr", text: "[arolariu::test::generate] ⚠️ No generation tasks selected. Nothing to do."},
-        {stream: "stdout", text: "   Tip: Pass one or more tasks (e.g. npm run generate -- env i18n gql artifacts)."},
+        {stream: "stdout", text: "   Tip: Pass one or more tasks (e.g. npm run generate -- i18n gql artifacts)."},
       ]);
       expect(harness.processCalls()).toEqual([]);
       expect(harness.httpCalls()).toEqual([]);

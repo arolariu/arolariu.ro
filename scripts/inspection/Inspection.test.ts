@@ -65,9 +65,7 @@ describe("InspectionLive", () => {
         yield* inspection.session(request);
 
         // Act
-        const exit = yield* Effect.exit(
-          inspection.session({...request, paths: {...paths, websiteEnvironment: `${paths.websiteEnvironment}.other`}}),
-        );
+        const exit = yield* Effect.exit(inspection.session({...request, paths: {...paths, websiteRoot: `${paths.websiteRoot}.other`}}));
 
         // Assert
         expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);

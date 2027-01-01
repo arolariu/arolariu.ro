@@ -71,6 +71,8 @@ const VENV_CREATE_ACTION = "python.venv.create";
 const PIP_UPGRADE_ACTION = "python.pip.upgrade";
 const DEPENDENCIES_INSTALL_ACTION = "python.dependencies.install";
 const PYTHON_MANUAL_INSTALL = "Install a compatible Python interpreter from https://www.python.org/downloads/, then rerun setup.";
+const LOCAL_CONFIGURATION_NEXT_ACTION =
+  "Copy sites/exp.arolariu.ro/config.local.example.json to sites/exp.arolariu.ro/config.local.json, fill in every value, then rerun setup.";
 
 function normalizedVersion(version: MinimumVersion): string {
   return `${version.major}.${version.minor}.${version.patch}`;
@@ -686,6 +688,8 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
     }
 
     let facts = initialOutcome.value;
+    // Local configuration does not depend on any Python mutation, so the initial observation is the verdict.
+    const initialConfigurationIssues = facts.configurationIssues;
     evidence.push(...selectedInterpreterEvidence(facts, context.requirements.python));
 
     const interpreterOutcome = yield* ensureInterpreter(context, facts, evidence);
@@ -714,6 +718,17 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
         summary: "Required Python preparation actions are planned by dry-run.",
         evidence,
         nextActions: [],
+      };
+    }
+
+    // exp reads its local configuration only from `config.local.json`; setup reports it but never writes it.
+    if (initialConfigurationIssues.length > 0) {
+      return {
+        id: "python",
+        status: "degraded",
+        summary: "The Python toolchain is ready, but sites/exp.arolariu.ro/config.local.json is missing or incomplete.",
+        evidence: [...evidence, ...initialConfigurationIssues],
+        nextActions: [LOCAL_CONFIGURATION_NEXT_ACTION],
       };
     }
 

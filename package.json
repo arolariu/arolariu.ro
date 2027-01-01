@@ -91,7 +91,6 @@
     "test:e2e:frontend": "node scripts/cli.ts test e2e frontend",
     "generate": "node scripts/cli.ts generate",
     "generate:artifacts": "node scripts/cli.ts generate artifacts",
-    "generate:env": "node scripts/cli.ts generate env",
     "generate:gql": "node scripts/cli.ts generate gql",
     "generate:i18n": "node scripts/cli.ts generate i18n",
     "rates:update": "node scripts/cli.ts rates update",

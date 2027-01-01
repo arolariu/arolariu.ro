@@ -61,6 +61,11 @@ const REQUIRED_CONFIG_PATHS = [
   join(".github", "scripts", "package-lock.json"),
 ] as const;
 
+/** Directories outside `sites/` whose retired `.env` and `.env.*` files doctor reports. */
+const LEGACY_ENVIRONMENT_EXTRA_DIRECTORIES = ["infra/Local/Frontend"] as const;
+/** exp JSON configuration files that nothing reads now that exp reads configuration from its store. */
+const LEGACY_EXP_CONFIG_FILES: readonly string[] = ["config.json", "config.docker.json", "config.aspire.json"];
+
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
 function isRecord(value: unknown): value is UnknownRecord {
@@ -844,6 +849,86 @@ function diagnoseConfigFiles(context: Readonly<ModuleRunContext>): Effect.Effect
   });
 }
 
+function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.Effect<DiagnosticResult, never, ReadOnlyFiles> {
+  return Effect.gen(function* () {
+    const startedAt = context.monotonicNow();
+    const files = yield* ReadOnlyFiles;
+    const listNames = (relativeDirectory: string): Effect.Effect<readonly string[], PlatformError.PlatformError> =>
+      files.readDirectory(resolve(context.paths.root, relativeDirectory)).pipe(
+        Effect.catchIf(
+          (error) => hasPlatformReason(error, "NotFound"),
+          () => Effect.succeed([] as readonly string[]),
+        ),
+      );
+
+    const legacy: string[] = [];
+    const inaccessible: string[] = [];
+    const inspectDirectory = (relativeDirectory: string, matches: (name: string) => boolean): Effect.Effect<void, never, ReadOnlyFiles> =>
+      Effect.gen(function* () {
+        const listed = yield* Effect.result(listNames(relativeDirectory));
+        if (listed._tag === "Failure") {
+          inaccessible.push(`${relativeDirectory}: ${normalizeErrorForReport(listed.failure, "directory access failed.")}`);
+          return;
+        }
+        for (const name of listed.success.filter(matches)) {
+          const relativePath = relativeDirectory === "." ? name : `${relativeDirectory}/${name}`;
+          const isFile = yield* Effect.result(pathIsFile(resolve(context.paths.root, relativePath)));
+          if (isFile._tag === "Failure") {
+            inaccessible.push(`${relativePath}: ${normalizeErrorForReport(isFile.failure, "file access failed.")}`);
+          } else if (isFile.success) {
+            legacy.push(relativePath);
+          }
+        }
+      });
+
+    const siteDirectories = yield* Effect.result(listNames("sites"));
+    if (siteDirectories._tag === "Failure") {
+      inaccessible.push(`sites: ${normalizeErrorForReport(siteDirectories.failure, "directory access failed.")}`);
+    }
+    const directories = [
+      ".",
+      ...LEGACY_ENVIRONMENT_EXTRA_DIRECTORIES,
+      ...(siteDirectories._tag === "Success" ? siteDirectories.success.map((name) => `sites/${name}`) : []),
+    ];
+    for (const directory of directories) {
+      yield* inspectDirectory(directory, (name) => name === ".env" || name.startsWith(".env."));
+    }
+    yield* inspectDirectory("sites/exp.arolariu.ro", (name) => LEGACY_EXP_CONFIG_FILES.includes(name));
+
+    if (legacy.length > 0 || inaccessible.length > 0) {
+      return issueDiagnostic(context, startedAt, {
+        id: "workspace.legacy-config-files",
+        name: "Legacy configuration files",
+        status: "fail",
+        summary: "Legacy configuration files that no longer have any effect are present.",
+        evidence: boundEvidence(
+          [
+            ...legacy.toSorted().map((path) => `Legacy configuration file: ${path}`),
+            ...inaccessible.map((detail) => `Inaccessible: ${detail}`),
+          ],
+          context.options.verbose,
+        ),
+        rootCause: "Configuration now lives only in the exp configuration service; dotenv and exp JSON files are no longer read.",
+        fixes: [
+          {
+            description:
+              "Move any value you still need into sites/exp.arolariu.ro/config.local.json (copy config.local.example.json when it is absent), then delete the listed files by hand; doctor never deletes them.",
+          },
+        ],
+      });
+    }
+
+    return passDiagnostic(
+      context,
+      startedAt,
+      "workspace.legacy-config-files",
+      "Legacy configuration files",
+      "No legacy dotenv or exp JSON configuration files are present.",
+      ["Configuration is read only from the exp configuration service."],
+    );
+  });
+}
+
 function formatBytes(bytes: number): string {
   return `${(bytes / GIBIBYTE).toFixed(2)} GiB`;
 }
@@ -1164,6 +1249,7 @@ export const workspaceDoctorModule: DiagnosticModule = {
         diagnoseNxProjects(context, workspaceOutcome),
         diagnoseNxGraph(context, workspaceOutcome),
         yield* diagnoseConfigFiles(context),
+        yield* diagnoseLegacyConfigFiles(context),
         yield* diagnoseHostCapacity(context),
         yield* diagnoseNpmAudit(context),
         yield* diagnoseNpmOutdated(context),

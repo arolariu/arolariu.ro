@@ -516,7 +516,7 @@ describe("repositoryInspectionRequestKey", () => {
   it("keys by root, profile, and requested engine, and detects a conflicting paths object", () => {
     const paths = createRepositoryPaths("C:/repo");
     const base: RepositoryInspectionRequest = {profile: "quick", paths, requestedEngine: "rancher"};
-    const conflicting: RepositoryInspectionRequest = {...base, paths: {...paths, websiteEnvironment: "C:/other/.env"}};
+    const conflicting: RepositoryInspectionRequest = {...base, paths: {...paths, websiteRoot: "C:/other/website"}};
 
     expect(repositoryInspectionRequestKey({...base, requestedEngine: "podman"})).not.toBe(repositoryInspectionRequestKey(base));
     expect(repositoryInspectionRequestKey({...base, profile: "full"})).not.toBe(repositoryInspectionRequestKey(base));

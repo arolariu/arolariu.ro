@@ -263,10 +263,10 @@ npm run dev:website        # Next.js only
 - Validates the root npm dependency tree (already installed by `npm install`/`npm ci` above), restores the `.github/scripts` npm dependency
   tree, and prepares license, GraphQL and i18n checkout artifacts;
 - Prepares the .NET SDK/workload/tool restore, AppHost local-development user secrets, and the local HTTPS development certificate;
-- Prepares an isolated Python virtual environment and its pinned dependencies for the `exp` service;
+- Prepares an isolated Python virtual environment and its pinned dependencies for the `exp` service, and reports (as degraded) a missing or
+  incomplete `sites/exp.arolariu.ro/config.local.json` — the seed file for the local configuration store — without ever writing it;
 - Prepares the SvelteKit CV and status generated `.svelte-kit` state;
-- Additively writes the website's core local defaults (`SITE_ENV`, `SITE_NAME`, `SITE_URL`) to `sites/arolariu.ro/.env` without overwriting
-  existing entries, and ensures Playwright's locked Chromium browser is installed;
+- Ensures Playwright's locked Chromium browser is installed;
 - Selects a container engine (Rancher Desktop or Podman Desktop), persists it to `.arolariu/tooling.local.json`, with your consent installs
   it if missing, and checks — but never starts — its readiness for Aspire or selfhost.
 
@@ -281,10 +281,10 @@ executing it and without any consent prompt — an engine-selection prompt can s
 Playwright Linux system-dependency, mkcert, and container-engine installs — without an interactive prompt; it never invents an engine
 choice, prompted text, or a secret), and `npm run setup -- --engine rancher|podman` (select the engine explicitly).
 
-Clerk credentials are optional for `npm run setup`, not universally optional at runtime. When both keys are absent, ordinary non-CI
-`next dev` can use Clerk's keyless development mode. The repository has no auth-disabled runtime path: CI, production, and any explicitly
-configured Clerk state require a valid, mode-matched publishable/secret key pair, and partial or invalid pairs are unsupported. Setup still
-exits `0` with a degraded React phase when that pair is not ready.
+Clerk credentials are not part of `npm run setup`: they live in the exp configuration store (`Auth:Clerk:PublishableKey` and
+`Auth:Clerk:SecretKey`, seeded from `sites/exp.arolariu.ro/config.local.json`). The repository has no auth-disabled runtime path: the
+website fails startup in every mode when exp cannot supply a valid, mode-matched publishable/secret pair, and partial or invalid pairs are
+unsupported.
 
 Running `npm run dev:selfhost`? Export `MSSQL_SA_PASSWORD` in your shell/session first — required only when selfhost starts its SQL
 bootstrap, never stored in `.env` or `.arolariu/tooling.local.json`. `npm run setup`'s infrastructure phase strips it from the

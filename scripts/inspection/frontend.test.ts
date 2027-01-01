@@ -251,8 +251,7 @@ async function createFrontendFixture(
   input: Readonly<{
     packagesOutcome?: InspectionOutcome<PackageInventoryFacts>;
     playwrightOutcome?: ProbeOutcome;
-    skipWebsiteEnv?: boolean;
-    websiteEnvContents?: string;
+    legacyWebsiteDotenv?: string;
     nextConfigContents?: string | null;
     docusaurusConfigContents?: string | null;
     messagesEn?: string | null;
@@ -321,13 +320,8 @@ async function createFrontendFixture(
       writeFixtureFile(resolve(paths.docsRoot, "docusaurus.config.ts"), input.docusaurusConfigContents ?? docusaurusConfigSource()),
     );
   }
-  if (input.skipWebsiteEnv !== true) {
-    writes.push(
-      writeFixtureFile(
-        paths.websiteEnvironment,
-        input.websiteEnvContents ?? "SITE_ENV=DEVELOPMENT\nSITE_NAME=dev.arolariu.ro\nSITE_URL=https://localhost:3000\n",
-      ),
-    );
+  if (input.legacyWebsiteDotenv !== undefined) {
+    writes.push(writeFixtureFile(resolve(paths.websiteRoot, ".env"), input.legacyWebsiteDotenv));
   }
   if (input.messagesEn !== null) {
     writes.push(writeFixtureFile(resolve(paths.websiteRoot, "messages", "en.json"), input.messagesEn ?? healthyMessages()));
@@ -451,12 +445,7 @@ describe("createReactProvider", () => {
     expect(value.i18nIssues).toEqual([]);
     expect(value.artifactIssues).toEqual([]);
     expect(value.frameworkIssues).toEqual([]);
-    expect(value.environment).toEqual({
-      syntaxErrors: [],
-      presentKeys: ["SITE_ENV", "SITE_NAME", "SITE_URL"],
-      missingCoreKeys: [],
-      missingAuthenticationKeys: ["CLERK_SECRET_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"],
-    });
+    expect(value).not.toHaveProperty("environment");
     expect(value.playwright).toEqual({version: "1.62.1", browsers: ["chromium-1179"]});
     expect(value.packages.installed["@arolariu/components"]).toEqual({version: "2.2.0"});
     expect(outcome.durationMs).toBeGreaterThanOrEqual(0);
@@ -612,41 +601,17 @@ describe("createReactProvider", () => {
     expect(outcome).toMatchObject({kind: "available", value: {workspaceLinkIssues: []}});
   });
 
-  it("treats an absent website .env file as every key missing without a syntax error", async () => {
-    const fixture = await createFrontendFixture({skipWebsiteEnv: true});
-
-    const outcome = await fixture.invoke(createReactProvider(fixture.input));
-
-    expect(outcome.kind).toBe("available");
-    const facts = (outcome as Extract<typeof outcome, {kind: "available"}>).value as ReactFacts;
-    expect(facts.environment).toEqual({
-      syntaxErrors: [],
-      presentKeys: [],
-      missingCoreKeys: ["SITE_ENV", "SITE_NAME", "SITE_URL"],
-      missingAuthenticationKeys: ["CLERK_SECRET_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"],
-    });
-  });
-
-  it("reports a syntax error for a website .env line without an assignment", async () => {
-    const fixture = await createFrontendFixture({websiteEnvContents: ["SITE_ENV=DEVELOPMENT", "this is not valid"].join("\n")});
-
-    const outcome = await fixture.invoke(createReactProvider(fixture.input));
-
-    expect(outcome.kind).toBe("available");
-    const facts = (outcome as Extract<typeof outcome, {kind: "available"}>).value as ReactFacts;
-    expect(facts.environment.syntaxErrors).toEqual(["Line 2: expected KEY=VALUE syntax."]);
-  });
-
-  it("reports a syntax error for a duplicate website .env key", async () => {
+  it("never reads a legacy website .env file, even a malformed one", async () => {
     const fixture = await createFrontendFixture({
-      websiteEnvContents: ["SITE_ENV=DEVELOPMENT", "SITE_ENV=PRODUCTION"].join("\n"),
+      legacyWebsiteDotenv: ["SITE_ENV=DEVELOPMENT", "SITE_ENV=PRODUCTION", "this is not valid"].join("\n"),
     });
 
     const outcome = await fixture.invoke(createReactProvider(fixture.input));
 
     expect(outcome.kind).toBe("available");
     const facts = (outcome as Extract<typeof outcome, {kind: "available"}>).value as ReactFacts;
-    expect(facts.environment.syntaxErrors).toEqual(["Line 2: 'SITE_ENV' duplicates the key first defined on line 1."]);
+    expect(facts).not.toHaveProperty("environment");
+    expect(JSON.stringify(facts)).not.toContain("this is not valid");
   });
 
   it("reports an i18n issue when a locale dictionary key shape diverges", async () => {

@@ -142,12 +142,11 @@ describe("buildImageBuildCommand", () => {
 });
 
 describe("buildImageRunCommand", () => {
-  it("delivers private runtime configuration by variable name and mount path, not argument values", () => {
+  it("delivers private runtime configuration by mount path, not argument values", () => {
     const command = buildImageRunCommand(getContainerAdapter("podman"), {
       tag: "arolariu-exp",
       ports: ["5002:8080"],
       environment: {INFRA: "local"},
-      environmentNames: ["RUNTIME_API_KEY"],
       mounts: ["type=bind,source=C:\\private\\exp.json,target=/app/config.local.json,readonly"],
     });
 
@@ -156,8 +155,6 @@ describe("buildImageRunCommand", () => {
       "--rm",
       "-p",
       "5002:8080",
-      "-e",
-      "RUNTIME_API_KEY",
       "--mount",
       "type=bind,source=C:\\private\\exp.json,target=/app/config.local.json,readonly",
       "-e",

@@ -268,6 +268,7 @@ async function createWorkspaceFixture(
     probeOverrides?: ReadonlyMap<string, ProbeOutcome>;
     inspectionOverrides?: ReadonlyMap<string, InspectionOutcome<unknown>>;
     omitConfigPaths?: readonly string[];
+    extraFiles?: readonly string[];
     accessFailure?: PlatformError.PlatformError;
   }> = {},
 ): Promise<WorkspaceFixture> {
@@ -278,6 +279,7 @@ async function createWorkspaceFixture(
   const omitted = new Set(input.omitConfigPaths ?? []);
 
   await Promise.all([
+    ...(input.extraFiles ?? []).map((relativePath) => writeFixtureFile(resolve(root, relativePath), "SECRET=kept\n")),
     ...REQUIRED_CONFIG_PATHS.filter((relativePath) => !omitted.has(relativePath)).map((relativePath) =>
       writeFixtureFile(
         resolve(root, relativePath),
@@ -378,6 +380,7 @@ describe("workspaceDoctorModule", () => {
       "workspace.nx-projects",
       "workspace.nx-graph",
       "workspace.config-files",
+      "workspace.legacy-config-files",
       "workspace.host-capacity",
       "workspace.npm-audit",
       "workspace.npm-outdated",
@@ -815,6 +818,44 @@ describe("workspaceDoctorModule", () => {
     const configFiles = resultById(results, "workspace.config-files");
     expect(configFiles.status).toBe("fail");
     expect(configFiles.evidence).toContain("Missing: arolariu.slnx");
+  });
+
+  it("legacyConfigFiles_whenLegacyFilesPresent_failsWithRemovalInstructionsAndKeepsThem", async () => {
+    const legacy = [
+      ".env",
+      ".env.backup",
+      "infra/Local/Frontend/.env",
+      "sites/arolariu.ro/.env",
+      "sites/arolariu.ro/.env.test",
+      "sites/exp.arolariu.ro/config.aspire.json",
+      "sites/exp.arolariu.ro/config.docker.json",
+      "sites/exp.arolariu.ro/config.json",
+    ];
+    const fixture = await createWorkspaceFixture({extraFiles: legacy, options: {verbose: true}});
+
+    const results = await fixture.run();
+
+    const diagnostic = resultById(results, "workspace.legacy-config-files");
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toEqual(legacy.map((path) => `Legacy configuration file: ${path}`));
+    expect(diagnostic.fixes.map(({description}) => description).join("\n")).toContain("config.local.json");
+    for (const path of legacy) {
+      await expect(readFile(resolve(fixture.root, path), "utf8")).resolves.toBe("SECRET=kept\n");
+    }
+  });
+
+  it("legacyConfigFiles_whenAbsent_passes", async () => {
+    const fixture = await createWorkspaceFixture({
+      extraFiles: [
+        "sites/exp.arolariu.ro/config.local.json",
+        "sites/exp.arolariu.ro/config.local.example.json",
+        "sites/arolariu.ro/env.ts",
+      ],
+    });
+
+    const results = await fixture.run();
+
+    expect(resultById(results, "workspace.legacy-config-files").status).toBe("pass");
   });
 
   it("reads facts through the shared session and probes through the opaque probe runner", async () => {

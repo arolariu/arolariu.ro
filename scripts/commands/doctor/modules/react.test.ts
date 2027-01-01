@@ -28,7 +28,7 @@ import {reactDoctorModule} from "./react.ts";
 import {NetworkProbe} from "../NetworkProbe.ts";
 import {createDoctorReport} from "../reporter.ts";
 import type {DiagnosticResult, DoctorContext, DoctorInput} from "../types.ts";
-import type {EnvironmentFacts, ReactFacts} from "../../../inspection/frontend.ts";
+import type {ReactFacts} from "../../../inspection/frontend.ts";
 import type {InstalledPackageFact, PackageInventoryFacts} from "../../../inspection/packages.ts";
 import type {InspectionOutcome} from "../../../inspection/types.ts";
 
@@ -115,15 +115,6 @@ function fixtureEnvironment(variables: Readonly<Record<string, string | undefine
   };
 }
 
-function healthyEnvironmentFacts(): EnvironmentFacts {
-  return {
-    syntaxErrors: [],
-    presentKeys: ["CLERK_SECRET_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "SITE_ENV", "SITE_NAME", "SITE_URL"],
-    missingCoreKeys: [],
-    missingAuthenticationKeys: [],
-  };
-}
-
 function healthyPackageInventoryFacts(overrides: Readonly<Partial<Record<string, InstalledPackageFact>>> = {}): PackageInventoryFacts {
   const installed: Record<string, InstalledPackageFact> = {
     next: {version: "16.3.0"},
@@ -142,7 +133,6 @@ function healthyReactFacts(overrides: Readonly<Partial<ReactFacts>> = {}): React
   return {
     packages: healthyPackageInventoryFacts(),
     workspaceLinkIssues: [],
-    environment: healthyEnvironmentFacts(),
     i18nIssues: [],
     artifactIssues: [],
     playwright: {version: "1.62.1", browsers: ["chromium-1234", "ffmpeg-1011"]},
@@ -225,7 +215,6 @@ describe("reactDoctorModule", () => {
     expect(resultIds(results)).toEqual([
       "react.packages",
       "react.workspace-link",
-      "react.environment",
       "react.i18n",
       "react.categories-and-licenses",
       "react.playwright",
@@ -247,7 +236,6 @@ describe("reactDoctorModule", () => {
     expect(resultIds(results)).toEqual([
       "react.packages",
       "react.workspace-link",
-      "react.environment",
       "react.i18n",
       "react.categories-and-licenses",
       "react.playwright",
@@ -289,7 +277,7 @@ describe("reactDoctorModule", () => {
     expect(playwright.status).toBe("skipped");
     // Independent checks still evaluate from the available facts.
     expect(resultById(results, "react.workspace-link").status).toBe("pass");
-    expect(resultById(results, "react.environment").status).toBe("pass");
+    expect(resultById(results, "react.i18n").status).toBe("pass");
   });
 
   it("detects version drift in installed packages", async () => {
@@ -312,65 +300,6 @@ describe("reactDoctorModule", () => {
     const workspaceLink = resultById(results, "react.workspace-link");
     expect(workspaceLink.status).toBe("fail");
     expect(workspaceLink.rootCause).toBe("sites/arolariu.ro/package.json does not declare @arolariu/components.");
-  });
-
-  it("detects environment syntax errors", async () => {
-    const facts = healthyReactFacts({
-      environment: {...healthyEnvironmentFacts(), syntaxErrors: ["line 3: duplicate key SITE_ENV"]},
-    });
-    const fixture = createReactFixture({outcome: {kind: "available", value: facts, durationMs: 0}});
-
-    const results = await fixture.run();
-
-    const environment = resultById(results, "react.environment");
-    expect(environment.status).toBe("fail");
-    expect(environment.summary).toContain("syntax errors");
-    expect(environment.rootCause).toBe("line 3: duplicate key SITE_ENV");
-  });
-
-  it("detects missing core environment keys", async () => {
-    const facts = healthyReactFacts({
-      environment: {...healthyEnvironmentFacts(), missingCoreKeys: ["SITE_URL"]},
-    });
-    const fixture = createReactFixture({outcome: {kind: "available", value: facts, durationMs: 0}});
-
-    const results = await fixture.run();
-
-    const environment = resultById(results, "react.environment");
-    expect(environment.status).toBe("fail");
-    expect(environment.summary).toContain("missing required core site keys");
-    expect(environment.evidence).toContain("Missing required core key: SITE_URL");
-  });
-
-  it("warns when both Clerk keys are absent (keyless mode)", async () => {
-    const facts = healthyReactFacts({
-      environment: {
-        ...healthyEnvironmentFacts(),
-        missingAuthenticationKeys: ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY"],
-      },
-    });
-    const fixture = createReactFixture({outcome: {kind: "available", value: facts, durationMs: 0}});
-
-    const results = await fixture.run();
-
-    const environment = resultById(results, "react.environment");
-    expect(environment.status).toBe("warn");
-    expect(environment.summary).toContain("keyless mode");
-  });
-
-  it("fails when only one Clerk key is present", async () => {
-    const facts = healthyReactFacts({
-      environment: {...healthyEnvironmentFacts(), missingAuthenticationKeys: ["CLERK_SECRET_KEY"]},
-    });
-    const fixture = createReactFixture({outcome: {kind: "available", value: facts, durationMs: 0}});
-
-    const results = await fixture.run();
-
-    const environment = resultById(results, "react.environment");
-    expect(environment.status).toBe("fail");
-    expect(environment.rootCause).toContain("inconsistent");
-    expect(environment.evidence).toContain("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: present");
-    expect(environment.evidence).toContain("CLERK_SECRET_KEY: absent");
   });
 
   it("detects i18n issues", async () => {

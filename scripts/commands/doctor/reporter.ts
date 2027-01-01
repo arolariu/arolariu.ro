@@ -47,6 +47,7 @@ export const diagnosticWeights: Readonly<Record<string, number>> = Object.freeze
   "workspace.nx-projects": 9,
   "workspace.nx-graph": 8,
   "workspace.config-files": 10,
+  "workspace.legacy-config-files": 6,
   "workspace.host-capacity": 8,
   "workspace.npm-audit": 4,
   "workspace.npm-outdated": 3,
@@ -64,7 +65,6 @@ export const diagnosticWeights: Readonly<Record<string, number>> = Object.freeze
 
   "react.packages": 11,
   "react.workspace-link": 10,
-  "react.environment": 10,
   "react.i18n": 8,
   "react.categories-and-licenses": 7,
   "react.playwright": 9,
@@ -103,9 +103,9 @@ export const diagnosticWeights: Readonly<Record<string, number>> = Object.freeze
   // Module-crash normalization rows. Each is weighted as the sum of its module's ordinary
   // weights above so that a crashed module is scored as a complete module loss rather than
   // shrinking the denominator used to compute the overall health score.
-  "workspace.module-error": 126,
+  "workspace.module-error": 132,
   "dotnet.module-error": 92,
-  "react.module-error": 64,
+  "react.module-error": 54,
   "svelte.module-error": 84,
   "python.module-error": 66,
   "infrastructure.module-error": 90,

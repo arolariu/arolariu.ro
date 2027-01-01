@@ -39,7 +39,6 @@ export interface ImageRunOptions {
   readonly tag: string;
   readonly ports: readonly string[];
   readonly environment: Readonly<Record<string, string>>;
-  readonly environmentNames?: readonly string[];
   readonly mounts?: readonly string[];
 }
 
@@ -102,10 +101,9 @@ export function buildImageBuildCommand(adapter: ContainerRuntimeAdapter, options
  */
 export function buildImageRunCommand(adapter: ContainerRuntimeAdapter, options: ImageRunOptions): RuntimeCommand {
   const ports = options.ports.flatMap((port) => ["-p", port]);
-  const environmentNames = (options.environmentNames ?? []).flatMap((name) => ["-e", name]);
   const mounts = (options.mounts ?? []).flatMap((mount) => ["--mount", mount]);
   const environment = Object.entries(options.environment).flatMap(([name, value]) => ["-e", `${name}=${value}`]);
-  return adapter.run(["--rm", ...ports, ...environmentNames, ...mounts, ...environment, options.tag]);
+  return adapter.run(["--rm", ...ports, ...mounts, ...environment, options.tag]);
 }
 
 /**

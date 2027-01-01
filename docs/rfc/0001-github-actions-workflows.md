@@ -345,8 +345,7 @@ step names and final logging step in `.github/actions/setup-workspace/action.yml
 ### 6.3 Workspace Generation
 
 **Feature:** `workspace-generate` runs `npm run generate <workspace-generate-args>` during workspace setup. The website build selects
-`artifacts gql i18n` and hygiene selects `artifacts`. With generation enabled, omitting `workspace-generate-args` also runs the `env`
-generator, which outside `INFRA=azure` reads `.env` and prompts for missing required keys.
+`artifacts gql i18n` and hygiene selects `artifacts`. With generation enabled, omitting `workspace-generate-args` runs `artifacts gql i18n`.
 
 **Use Case:** Jobs that need generated workspace artifacts (license artifacts and synchronized locale files) before they build or test. The
 `gql` generator currently writes only a placeholder (`scripts/__generated__/gql/README.placeholder.txt`).

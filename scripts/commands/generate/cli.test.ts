@@ -4,9 +4,8 @@
  * @module scripts/commands/generate/cli.test
  *
  * @remarks
- * Each case runs a real `runCli` invocation on the in-memory harness: seeded locale files and
- * `.env`, scripted exp responses, and the test clock drive the real leaf generators. No module is
- * mocked.
+ * Each case runs a real `runCli` invocation on the in-memory harness: seeded locale files and the
+ * test clock drive the real leaf generators. No module is mocked.
  */
 
 import {join} from "node:path";
@@ -59,7 +58,7 @@ describe("generate command", () => {
   });
 
   it("rejects mixing website-only attribution with unrelated generators", async () => {
-    const result = await run(["generate", "env", "--website-licenses-only"]);
+    const result = await run(["generate", "i18n", "--website-licenses-only"]);
 
     expect(result.code).toBe(2);
     expect(result.texts.some((text) => text.includes("--website-licenses-only cannot be combined with generator tasks."))).toBe(true);
@@ -72,13 +71,7 @@ describe("generate command", () => {
     // Assert
     expect(result.code).toBe(0);
     expect(result.texts).toEqual(
-      expect.arrayContaining([
-        "   Verbose: ❌ Disabled",
-        "     • Env (✗)",
-        "     • i18n (✓)",
-        "     • GraphQL (✓)",
-        "     • Artifacts (✗)",
-      ]),
+      expect.arrayContaining(["   Verbose: ❌ Disabled", "     • i18n (✓)", "     • GraphQL (✓)", "     • Artifacts (✗)"]),
     );
     expect(result.texts.indexOf("[arolariu::generate] ℹ️ Running internationalization (i18n) generator...")).toBeLessThan(
       result.texts.indexOf("[arolariu::generate] ℹ️ Running GraphQL types generator..."),
@@ -90,20 +83,28 @@ describe("generate command", () => {
     ]);
   });
 
-  it("fails with exit 1 and the stop line when the env task fails, honoring the global verbose flag", async () => {
+  it("rejects the removed env task: configuration is owned by the exp service", async () => {
+    const result = await run(["generate", "env"]);
+
+    expect(result.code).toBe(2);
+    expect(result.texts.some((text) => text.includes("Generation Orchestrator"))).toBe(false);
+  });
+
+  it("fails with exit 1 and the stop line when a task fails, honoring the global verbose flag", async () => {
     // Act
-    const result = await run(["generate", "env", "--verbose"], {
-      files: {".env": ""},
-      environment: {variables: {INFRA: "azure"}, isCI: true},
-      http: [{match: () => true, respond: {status: 503, body: "unavailable"}}],
+    const result = await run(["generate", "i18n", "--verbose"], {
+      files: {
+        ...LOCALES,
+        [join(MESSAGES, "ro.json")]: JSON.stringify({greeting: "Salut", extra: "Suplimentar"}),
+      },
     });
 
     // Assert
     expect(result.code).toBe(1);
     expect(result.texts).toContain("   Verbose: ✅ Enabled");
     expect(result.output.filter((record) => record.stream === "stderr").map((record) => record.text)).toEqual([
-      "[arolariu::generate] ⛔ The environment configuration generator failed: exp returned 503 for /api/v1/build-time?for=website\n",
-      "[arolariu::generate] ⛔ Generation stopped at the Env task.\n",
+      "[arolariu::generate] ⛔ The internationalization (i18n) generator failed: [arolariu.ro::compareMessageKeysNaive] Current translation file has extra keys that are not present in the base translation file!\n",
+      "[arolariu::generate] ⛔ Generation stopped at the i18n task.\n",
     ]);
     expect(result.texts.some((text) => text.includes("All requested generation tasks completed"))).toBe(false);
   });
@@ -114,12 +115,10 @@ describe("generate command", () => {
 
     // Assert
     expect(result.code).toBe(0);
-    expect(result.texts).toEqual(
-      expect.arrayContaining(["     • Env (✗)", "     • i18n (✗)", "     • GraphQL (✗)", "     • Artifacts (✗)"]),
-    );
+    expect(result.texts).toEqual(expect.arrayContaining(["     • i18n (✗)", "     • GraphQL (✗)", "     • Artifacts (✗)"]));
     expect(result.texts.slice(-2)).toEqual([
       "[arolariu::generate] ⚠️ No generation tasks selected. Nothing to do.",
-      "   Tip: Pass one or more tasks (e.g. npm run generate -- env i18n gql artifacts).",
+      "   Tip: Pass one or more tasks (e.g. npm run generate -- i18n gql artifacts).",
     ]);
   });
 

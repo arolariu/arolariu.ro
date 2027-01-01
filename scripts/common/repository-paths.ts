@@ -26,7 +26,6 @@ export interface RepositoryPaths {
   readonly apiRoot: string;
   readonly componentsRoot: string;
   readonly websiteRoot: string;
-  readonly websiteEnvironment: string;
   readonly cvRoot: string;
   readonly docsRoot: string;
   readonly statusRoot: string;
@@ -62,7 +61,6 @@ export function createRepositoryPaths(root: string): RepositoryPaths {
     apiRoot,
     componentsRoot: resolve(resolvedRoot, "packages", "components"),
     websiteRoot,
-    websiteEnvironment: resolve(websiteRoot, ".env"),
     cvRoot: resolve(resolvedRoot, "sites", "cv.arolariu.ro"),
     docsRoot: resolve(resolvedRoot, "sites", "docs.arolariu.ro"),
     statusRoot: resolve(resolvedRoot, "sites", "status.arolariu.ro"),

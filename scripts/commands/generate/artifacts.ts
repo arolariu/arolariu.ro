@@ -5,7 +5,7 @@ import {Environment} from "../../platform/Environment.ts";
 import {writeTextAtomic} from "../../platform/Files.ts";
 import {Presenter} from "../../platform/Output.ts";
 import type {NodePackageDependencyType, NodePackageInformation} from "../../types";
-import type {GenerateRequirements} from "./env.ts";
+import type {GenerateRequirements} from "./types.ts";
 import {ArtifactGenerationFailed} from "./errors.ts";
 
 /** Typed input accepted by the artifact preparation command. */

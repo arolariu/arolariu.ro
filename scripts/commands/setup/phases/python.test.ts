@@ -701,6 +701,30 @@ describe("pip upgrade and dependency installation", () => {
   });
 });
 
+describe("exp local configuration readiness", () => {
+  it("degrades with copy instructions when config.local.json is missing, without creating it", async () => {
+    const harness = await createHarness({pythonOutcomes: [availableOutcome({configurationIssues: ["config.local.json is missing."]})]});
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain("config.local.json is missing.");
+    expect(result.nextActions.join("\n")).toContain("sites/exp.arolariu.ro/config.local.example.json");
+    expect(result.nextActions.join("\n")).toContain("sites/exp.arolariu.ro/config.local.json");
+    expect(harness.actionIds).toEqual(["python.pip.upgrade", "python.dependencies.install"]);
+  });
+
+  it("degrades and names the key when config.local.json lacks a required key", async () => {
+    const issue = "config.local.json is missing required key 'Auth:Clerk:SecretKey'.";
+    const harness = await createHarness({pythonOutcomes: [availableOutcome({configurationIssues: [issue]})]});
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain(issue);
+  });
+});
+
 describe("python cache freshness around mutations", () => {
   it("invalidates and re-inspects python after each executed mutation, including venv creation", async () => {
     const createKey = commandKey({command: "py", args: ["-3.12", "-m", "venv", venvDirectoryWin32]});
