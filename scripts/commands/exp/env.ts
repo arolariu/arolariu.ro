@@ -196,7 +196,7 @@ export function fetchWebsiteBuildEnvironment(
     const url = `${baseUrl}${BUILD_TIME_PATH}&label=${label}`;
     const request = HttpClientRequest.get(url, {headers: {"X-Exp-Target": "website"}});
     const unavailable = (error: {readonly message: string}): ExpUnavailable =>
-      new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`});
+      new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`, retryable: true});
     const {response, body} = yield* Effect.gen(function* () {
       const sent = yield* client.execute(token === undefined ? request : HttpClientRequest.bearerToken(request, token));
       return {response: sent, body: yield* readBoundedText(sent)};
@@ -214,7 +214,11 @@ export function fetchWebsiteBuildEnvironment(
           keys: missing,
         });
       }
-      return yield* new ExpUnavailable({message: `exp returned ${response.status} for ${BUILD_TIME_PATH}`, status: response.status});
+      return yield* new ExpUnavailable({
+        message: `exp returned ${response.status} for ${BUILD_TIME_PATH}`,
+        status: response.status,
+        retryable: response.status === 429 || response.status >= 500,
+      });
     }
 
     // The parser's own message can quote a fragment of the body, which holds configuration values.
@@ -261,4 +265,37 @@ export function fetchWebsiteBuildEnvironment(
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: publishableKey,
     };
   });
+}
+
+/** How many times a transient exp failure is retried after the first attempt. */
+const TRANSIENT_RETRIES = 2;
+
+/** Pause before each retry. */
+const TRANSIENT_RETRY_DELAY = "2 seconds";
+
+/**
+ * Fetches the public website build environment, retrying a transient exp failure.
+ *
+ * @remarks
+ * A CI job or a build must not fail because exp answered one request with a gateway error or timed out, but a
+ * deterministic failure (an unset `EXP_PROXY_URL`, a `4xx`, or a document with missing values) is never retried.
+ * At most {@link TRANSIENT_RETRIES} retries are made, {@link TRANSIENT_RETRY_DELAY} apart; the last failure is reported.
+ *
+ * @param label - The App Configuration label to read.
+ * @returns The four public build variables, failing as {@link fetchWebsiteBuildEnvironment} does.
+ */
+export function fetchWebsiteBuildEnvironmentWithRetry(
+  label: ExpLabel,
+): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient> {
+  const attempt = (
+    remaining: number,
+  ): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient> =>
+    fetchWebsiteBuildEnvironment(label).pipe(
+      Effect.catchTag("ExpUnavailable", (error) =>
+        remaining > 0 && error.retryable === true
+          ? Effect.sleep(TRANSIENT_RETRY_DELAY).pipe(Effect.andThen(attempt(remaining - 1)))
+          : Effect.fail(error),
+      ),
+    );
+  return attempt(TRANSIENT_RETRIES);
 }

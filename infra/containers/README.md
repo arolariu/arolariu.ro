@@ -165,7 +165,10 @@ The frontend, backend, and CV Dockerfiles declare these arguments; `Dockerfile.e
 Public configuration is supplied by CI as Docker build arguments that the workflow reads from exp: each job runs
 `node scripts/cli.ts exp env --label "$SITE_ENV" --format github-env >> "$GITHUB_ENV"` after the Azure login, and `docker build` passes
 `SITE_ENV`, `SITE_URL`, `SITE_NAME`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` from there. `COMMIT_SHA` and `TIMESTAMP` describe the build and
-stay workflow inputs. Cloud builds do not generate or mount a website `.env`, and no GitHub secret or variable carries a website value.
+stay workflow inputs. Cloud builds do not generate or mount a website `.env`, and no GitHub secret or variable carries a website
+configuration value; the Azure sign-in identifiers (`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID`) and the registry address
+remain secrets. A transient exp failure (a timeout, `429`, or `5xx`) is retried twice, two seconds apart; any other failure fails the job
+immediately.
 
 #### Configuring the public build values in exp
 

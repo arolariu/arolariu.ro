@@ -8,11 +8,19 @@
  * `@azure/identity` (the Azure SDK boundary) is mocked.
  */
 
-import {Effect} from "effect";
+import {Duration, Effect, Fiber} from "effect";
+import {TestClock} from "effect/testing";
 import {afterEach, describe, expect, it, vi} from "vitest";
 
 import {effectTest, makeTestLayer, type TestHarness} from "../../platform/testing.ts";
-import {defaultExpLabel, fetchWebsiteBuildEnvironment, formatBuildEnvironment, parseExpLabel, type WebsiteBuildEnvironment} from "./env.ts";
+import {
+  defaultExpLabel,
+  fetchWebsiteBuildEnvironment,
+  fetchWebsiteBuildEnvironmentWithRetry,
+  formatBuildEnvironment,
+  parseExpLabel,
+  type WebsiteBuildEnvironment,
+} from "./env.ts";
 import {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
 
 afterEach(() => {
@@ -222,7 +230,9 @@ describe("fetchWebsiteBuildEnvironment", () => {
           const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
 
           // Assert
-          expect(error).toEqual(new ExpUnavailable({message: "exp returned 503 for /api/v1/build-time?for=website", status: 503}));
+          expect(error).toEqual(
+            new ExpUnavailable({message: "exp returned 503 for /api/v1/build-time?for=website", status: 503, retryable: true}),
+          );
         }),
       harness.layer,
     );
@@ -454,4 +464,122 @@ describe("exp label resolution", () => {
     // A mistyped environment must not silently build the DEVELOPMENT site.
     expect(defaultExpLabel(variables)).toBeUndefined();
   });
+});
+
+describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
+  /**
+   * Builds a harness whose exp answers with each scripted status in turn, then keeps repeating the last one.
+   *
+   * @param statuses - The statuses, in request order.
+   * @returns The harness.
+   */
+  function sequencedHarness(statuses: readonly number[]): TestHarness {
+    let requests = 0;
+    return makeTestLayer({
+      environment: {variables: {EXP_PROXY_URL: LOCAL_EXP}, isCI: false},
+      http: [
+        {
+          match: () => true,
+          get respond() {
+            const status = statuses[Math.min(requests++, statuses.length - 1)] ?? 500;
+            return {status, body: status === 200 ? JSON.stringify({config: publicConfig}) : "down"};
+          },
+        },
+      ],
+    });
+  }
+
+  {
+    const harness = sequencedHarness([503, 200]);
+    effectTest(
+      "recovers_when_exp_answers_a_transient_failure_once",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+          yield* TestClock.adjust(Duration.seconds(10));
+          const environment = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(environment).toEqual(expectedEnvironment);
+          expect(harness.httpCalls()).toHaveLength(2);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([503]);
+    effectTest(
+      "gives_up_after_two_retries_and_reports_the_last_failure",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT")));
+          yield* TestClock.adjust(Duration.seconds(30));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpUnavailable);
+          expect(error).toMatchObject({status: 503});
+          expect(harness.httpCalls()).toHaveLength(3);
+        }),
+      harness.layer,
+    );
+  }
+
+  for (const status of [400, 401, 403, 404]) {
+    const harness = sequencedHarness([status]);
+    effectTest(
+      `does_not_retry_a_${String(status)}_response`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT")));
+          yield* TestClock.adjust(Duration.seconds(30));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(error).toMatchObject({status});
+          expect(harness.httpCalls()).toHaveLength(1);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([429, 200]);
+    effectTest(
+      "retries_a_rate_limited_response",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* Fiber.join(fiber);
+
+          // Assert
+          expect(harness.httpCalls()).toHaveLength(2);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    // A document with missing values is deterministic: asking again cannot fix it.
+    const harness = expHarness(JSON.stringify({config: {...publicConfig, "Site:Name": ""}}), {expUrl: LOCAL_EXP});
+    effectTest(
+      "does_not_retry_a_document_with_missing_values",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
+          expect(harness.httpCalls()).toHaveLength(1);
+        }),
+      harness.layer,
+    );
+  }
 });

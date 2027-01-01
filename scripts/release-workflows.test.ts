@@ -58,6 +58,18 @@ describe("website build workflow", () => {
     },
   );
 
+  it.each(["test", "build"] as const)("fails the %s job when exp cannot supply the public build values", (job) => {
+    // A swallowed failure would build the site with empty or stale values, so the step must be fail-closed.
+    const body = jobs(read())[job];
+    const start = body.indexOf("- name: 🧭 Reading public build values from exp");
+    const step = body.slice(start, body.indexOf("\n      - name:", start + 1));
+
+    expect(start).toBeGreaterThan(-1);
+    expect(step).toContain(exportStep);
+    expect(step).not.toMatch(/continue-on-error|^\s+if:|\|\|\s*(true|:|exit 0)/mu);
+    expect(body.match(/exp env --label/gu)).toHaveLength(1);
+  });
+
   it("passes the exp-derived values to docker build instead of workflow constants or a GitHub secret", () => {
     const {build} = jobs(read());
     const dockerBuild = build.slice(build.indexOf("docker build -f"), build.indexOf("-t ${{ secrets.AZURE_CONTAINER_REGISTRY_ADDRESS }}"));

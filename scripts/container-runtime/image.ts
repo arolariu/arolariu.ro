@@ -14,7 +14,7 @@ import {parseEnv} from "node:util";
 
 import {Effect, FileSystem, type PlatformError} from "effect";
 
-import {defaultExpLabel, fetchWebsiteBuildEnvironment} from "../commands/exp/env.ts";
+import {defaultExpLabel, fetchWebsiteBuildEnvironmentWithRetry} from "../commands/exp/env.ts";
 import {generateArtifacts} from "../commands/generate/artifacts.ts";
 import type {ArtifactGenerationFailed} from "../commands/generate/errors.ts";
 import {silently} from "../commands/generate/index.ts";
@@ -158,7 +158,7 @@ export const runImage: (
       if (label === undefined) {
         return yield* new ContainerRuntimeError({message: "SITE_ENV must be DEVELOPMENT or PRODUCTION, or unset."});
       }
-      const publicEnvironment = yield* fetchWebsiteBuildEnvironment(label).pipe(
+      const publicEnvironment = yield* fetchWebsiteBuildEnvironmentWithRetry(label).pipe(
         Effect.mapError(
           (error) => new ContainerRuntimeError({message: `Could not read the frontend build values from exp: ${error.message}`}),
         ),

@@ -13,7 +13,7 @@ import type {HttpClient} from "effect/http";
 
 import type {Environment} from "../../platform/Environment.ts";
 import {Process, type ProcessError} from "../../platform/Process.ts";
-import {fetchWebsiteBuildEnvironment, type ExpLabel} from "./env.ts";
+import {fetchWebsiteBuildEnvironmentWithRetry, type ExpLabel} from "./env.ts";
 import type {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
 import {resolveBuildMetadata} from "./metadata.ts";
 
@@ -23,7 +23,7 @@ import {resolveBuildMetadata} from "./metadata.ts";
  * @param label - The App Configuration label to read the environment from.
  * @param command - The executable followed by its arguments.
  * @returns An effect that completes when the child exits with code `0`. It fails with the exp
- * failures of {@link fetchWebsiteBuildEnvironment} before any child starts, or with the child's
+ * failures of {@link fetchWebsiteBuildEnvironmentWithRetry} before any child starts, or with the child's
  * {@link ProcessError} (for example `ProcessExited` carrying its exit code).
  */
 export function runWithBuildEnvironment(
@@ -31,7 +31,7 @@ export function runWithBuildEnvironment(
   command: readonly [string, ...string[]],
 ): Effect.Effect<void, ExpUnavailable | ExpBuildConfigurationInvalid | ProcessError, Environment | HttpClient.HttpClient | Process> {
   return Effect.gen(function* () {
-    const buildEnvironment = yield* fetchWebsiteBuildEnvironment(label);
+    const buildEnvironment = yield* fetchWebsiteBuildEnvironmentWithRetry(label);
     const metadata = yield* resolveBuildMetadata;
     const process = yield* Process;
     const [executable, ...args] = command;
