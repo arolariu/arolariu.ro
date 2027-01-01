@@ -40,6 +40,7 @@ class SeedResult:
     added: int
     preserved: int
     upserted: int
+    skipped: int = 0
 
 
 def _create_client() -> AzureAppConfigurationClient:
@@ -167,15 +168,17 @@ def _unfilled_required_keys(entries: Mapping[str, str], skipped: Iterable[str]) 
     )
 
 
-def seed_emulator(seed_path: Path, overrides: SeedOverrides, label: str) -> SeedResult:
-    """Seed the emulator from a developer-owned JSON file.
+def seed_emulator(seed_path: Path | None, overrides: SeedOverrides, label: str) -> SeedResult:
+    """Seed the emulator from a developer-owned JSON file and the AppHost-owned overrides.
 
     Developer keys are added only when missing, so values edited later through ``/admin`` survive restarts.
-    ``overrides`` carry AppHost-owned infrastructure keys that are upserted on every start. A required key that still
-    holds the example file's ``<replace-...>`` placeholder stops the seeding, so a half-filled file cannot start exp.
+    ``overrides`` carry AppHost-owned infrastructure keys that are upserted on every start, with or without a seed
+    file (``None``). A required key that still holds the example file's ``<replace-...>`` placeholder stops the
+    seeding, so a half-filled file cannot start exp; an optional key with a placeholder is skipped instead of stored,
+    so filling it in later still seeds it.
     """
 
-    entries = _read_seed_file(seed_path)
+    entries = _read_seed_file(seed_path) if seed_path is not None else {}
     known_keys = [*get_config_registry(), *entries]
     resolved_overrides = {_canonical_key(key, known_keys): value for key, value in overrides.items()}
     unfilled = _unfilled_required_keys(entries, resolved_overrides)
@@ -185,10 +188,14 @@ def seed_emulator(seed_path: Path, overrides: SeedOverrides, label: str) -> Seed
             f"example file) for these required keys: {', '.join(unfilled)}"
         )
 
-    added = preserved = 0
+    added = preserved = skipped = 0
     with _create_client() as client:
         for key, value in entries.items():
             if key in resolved_overrides:
+                continue
+
+            if value.startswith(_PLACEHOLDER_PREFIX):
+                skipped += 1
                 continue
 
             try:
@@ -200,22 +207,31 @@ def seed_emulator(seed_path: Path, overrides: SeedOverrides, label: str) -> Seed
         for key, value in resolved_overrides.items():
             client.set_configuration_setting(ConfigurationSetting(key=key, value=value, label=label))
 
-    return SeedResult(added=added, preserved=preserved, upserted=len(resolved_overrides))
+    return SeedResult(added=added, preserved=preserved, upserted=len(resolved_overrides), skipped=skipped)
 
 
 def seed_emulator_from_environment() -> SeedResult | None:
-    """Seed the emulator when exp runs locally with a connection string and ``EXP_SEED_FILE``; otherwise do nothing."""
+    """Seed the emulator when exp runs locally with a connection string; otherwise do nothing.
 
-    seed_file = os.getenv("EXP_SEED_FILE", "").strip()
-    if get_runtime_infra_mode() != "local" or get_appconfig_connection_string() is None or not seed_file:
+    ``EXP_SEED_FILE`` names the developer seed file and ``EXP_SEED_OVERRIDE__*`` carry the AppHost-owned keys. Either
+    one triggers seeding, so the overrides are never skipped on an emulator that already holds keys.
+    """
+
+    if get_runtime_infra_mode() != "local" or get_appconfig_connection_string() is None:
         return None
 
-    result = seed_emulator(Path(seed_file), read_seed_overrides(os.environ), LOCAL_LABEL)
+    seed_file = os.getenv("EXP_SEED_FILE", "").strip()
+    overrides = read_seed_overrides(os.environ)
+    if not seed_file and not overrides:
+        return None
+
+    result = seed_emulator(Path(seed_file) if seed_file else None, overrides, LOCAL_LABEL)
     logger.info(
-        "Seeded the App Configuration emulator (label=%s): %d added, %d preserved, %d upserted",
+        "Seeded the App Configuration emulator (label=%s): %d added, %d preserved, %d upserted, %d skipped",
         LOCAL_LABEL,
         result.added,
         result.preserved,
         result.upserted,
+        result.skipped,
     )
     return result

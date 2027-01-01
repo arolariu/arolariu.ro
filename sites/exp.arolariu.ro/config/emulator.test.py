@@ -42,6 +42,17 @@ class TestSeed:
         assert second == emulator.SeedResult(added=0, preserved=1, upserted=1)
         assert appconfig.settings[("Endpoints:Database:SQL", "DEVELOPMENT")] == "Server=localhost,8082"
 
+    def test_seed_skips_optional_placeholders_so_a_later_fix_is_still_seeded(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Custom:Key": "<replace-with-custom-key>", "Site:Name": "dev"})
+
+        first = emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+        _write_seed(tmp_path, {"Custom:Key": "real-value", "Site:Name": "dev"})
+        second = emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert first == emulator.SeedResult(added=1, preserved=0, upserted=0, skipped=1)
+        assert second == emulator.SeedResult(added=1, preserved=1, upserted=0)
+        assert appconfig.settings[("Custom:Key", "DEVELOPMENT")] == "real-value"
+
     def test_seed_writes_override_keys_absent_from_the_seed_file(self, appconfig, tmp_path):
         seed_path = _write_seed(tmp_path, {"Site:Name": "dev"})
 
@@ -216,9 +227,18 @@ class TestSeedFromEnvironment:
         assert emulator.seed_emulator_from_environment() is None
         assert appconfig.settings == {}
 
-    def test_skips_without_a_seed_file(self, appconfig):
+    def test_skips_without_a_seed_file_and_without_overrides(self, appconfig):
         assert emulator.seed_emulator_from_environment() is None
         assert appconfig.settings == {}
+
+    def test_applies_apphost_overrides_even_without_a_seed_file(self, appconfig, monkeypatch):
+        appconfig.settings[("Site:Url", "DEVELOPMENT")] = "stale"
+        monkeypatch.setenv("EXP_SEED_OVERRIDE__Site__Url", "https://localhost:3000")
+
+        result = emulator.seed_emulator_from_environment()
+
+        assert result == emulator.SeedResult(added=0, preserved=0, upserted=1)
+        assert appconfig.settings[("Site:Url", "DEVELOPMENT")] == "https://localhost:3000"
 
     def test_skips_in_azure_mode(self, appconfig, tmp_path, monkeypatch):
         monkeypatch.setenv("INFRA", "azure")

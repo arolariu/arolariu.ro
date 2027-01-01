@@ -18,6 +18,7 @@ def reset_config():
         config_loader._last_loaded_at = None
         config_loader._last_loaded_at_utc = None
         config_loader._load_count = 0
+        config_loader._refresh_pending = False
         config_loader._config_by_label.clear()
 
     _reset()
@@ -222,6 +223,58 @@ class TestRefreshInterval:
 
         result = config_loader.get_config()
         assert result["x"] == "2"
+
+
+class TestForcedRefresh:
+    def test_refresh_does_not_hold_the_snapshot_lock_while_loading(self, monkeypatch):
+        import threading
+
+        import config.loader as config_loader
+
+        config_loader._config = {"x": "1"}
+        config_loader._loaded = True
+        config_loader._last_loaded_at = 0.0
+        acquired_while_loading: list[bool] = []
+
+        def slow_load(_infra: str) -> dict[str, str]:
+            # Health probes and readers take this lock; they must not wait for the emulator round trip.
+            def probe() -> None:
+                got_it = config_loader._config_lock.acquire(timeout=1)
+                acquired_while_loading.append(got_it)
+                if got_it:
+                    config_loader._config_lock.release()
+
+            worker = threading.Thread(target=probe)
+            worker.start()
+            worker.join()
+            return {"x": "2"}
+
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", slow_load)
+
+        assert config_loader.refresh_config() == {"x": "2"}
+        assert acquired_while_loading == [True]
+
+    def test_failed_refresh_is_retried_by_the_next_read_even_without_an_interval(self, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "0")
+        config_loader._config = {"x": "1"}
+        config_loader._loaded = True
+        config_loader._last_loaded_at = 0.0
+        outcomes = iter([RuntimeError("emulator unreachable"), {"x": "2"}])
+
+        def flaky_load(_infra: str) -> dict[str, str]:
+            outcome = next(outcomes)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", flaky_load)
+
+        with pytest.raises(RuntimeError):
+            config_loader.refresh_config()
+
+        assert config_loader.get_config() == {"x": "2"}
 
 
 class TestConfigStats:

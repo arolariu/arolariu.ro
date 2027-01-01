@@ -48,6 +48,9 @@ _loaded = False
 _last_loaded_at: float | None = None
 _last_loaded_at_utc: datetime | None = None
 _load_count = 0
+# Set by a forced refresh and cleared by the next successful load, so a refresh that failed is retried by the next
+# read even when the periodic refresh is disabled.
+_refresh_pending = False
 _config_lock = threading.RLock()
 
 # Per-label cache: label -> (snapshot, monotonic timestamp).
@@ -67,6 +70,9 @@ def _is_refresh_due(current_time: float | None = None) -> bool:
 
     if not _loaded or _last_loaded_at is None:
         return False
+
+    if _refresh_pending:
+        return True
 
     refresh_interval_seconds = get_refresh_interval_seconds(allow_zero=True)
     if refresh_interval_seconds == 0:
@@ -191,7 +197,7 @@ def load_config() -> ConfigSnapshot:
     """Load configuration based on the current ``INFRA`` environment variable."""
 
     global _config, _loaded, _last_loaded_at
-    global _last_loaded_at_utc, _load_count
+    global _last_loaded_at_utc, _load_count, _refresh_pending
 
     infra = get_runtime_infra_mode()
     source = "azure" if infra == "azure" else "local"
@@ -244,6 +250,7 @@ def load_config() -> ConfigSnapshot:
             _last_loaded_at = time.monotonic()
             _last_loaded_at_utc = datetime.now(UTC)
             _load_count += 1
+            _refresh_pending = False
             logger.info("Loaded %d configuration keys", len(_config))
             return dict(_config)
 
@@ -312,11 +319,19 @@ def get_config_section(prefix: str) -> ConfigSnapshot:
 
 
 def refresh_config() -> ConfigSnapshot:
-    """Force-refresh configuration, including every label-scoped snapshot, and return the latest default snapshot."""
+    """Force-refresh configuration, including every label-scoped snapshot, and return the latest default snapshot.
+
+    The provider round trip runs outside the snapshot lock so health probes and readers never wait for it;
+    ``load_config`` publishes the new snapshot under the lock. A failed refresh leaves the edit pending, and the next
+    read retries it.
+    """
+
+    global _refresh_pending
 
     with _config_lock:
         _config_by_label.clear()
-        return load_config()
+        _refresh_pending = True
+    return load_config()
 
 
 def get_config_stats() -> ConfigLoaderStats:
@@ -334,7 +349,8 @@ def update_config_value(key: str, value: str) -> bool:
     """Update a single key in the in-memory config snapshot.
 
     Returns ``True`` if the key already existed, ``False`` if it was newly
-    created.  The change is ephemeral — it is lost on process restart.
+    created.  The change lives in memory only and is lost on process restart; edits that must persist go through
+    :func:`config.emulator.write_emulator_value` or Azure App Configuration.
     """
 
     with _config_lock:

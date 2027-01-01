@@ -15,7 +15,7 @@
   "Communication:Email:ApiKey": "",
   "Site:Environment": "Development",
   "Site:Name": "dev.arolariu.ro",
-  "Site:Url": "https://localhost:5000",
+  "Site:Url": "https://localhost:3000",
   "FeatureManagement:website.commander.enabled": "true",
   "FeatureManagement:website.web-vitals.enabled": "false"
 }

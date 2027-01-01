@@ -568,6 +568,16 @@ input:checked+.slider::before{{transform:translateX(20px)}}
     renderTable(filtered);
   }};
 
+  // A committed edit whose snapshot refresh failed is reported by the server as refreshed=false.
+  async function savedAndVisible(resp) {{
+    if (!resp.ok) return false;
+    try {{
+      return (await resp.json()).refreshed !== false;
+    }} catch (_) {{
+      return true;
+    }}
+  }}
+
   window.saveRow = async function(tr) {{
     const input = tr.querySelector(".val-input");
     const key = input.dataset.key;
@@ -579,8 +589,9 @@ input:checked+.slider::before{{transform:translateX(20px)}}
         headers: authHeaders(),
         body: JSON.stringify(payload),
       }});
-      flash(tr, resp.ok);
-      if (resp.ok) {{
+      const saved = await savedAndVisible(resp);
+      flash(tr, saved);
+      if (saved) {{
         const idx = allEntries.findIndex(([k]) => k === key);
         if (idx >= 0) allEntries[idx][1] = value;
       }}
@@ -598,8 +609,9 @@ input:checked+.slider::before{{transform:translateX(20px)}}
         headers: authHeaders(),
         body: JSON.stringify(payload),
       }});
-      flash(tr, resp.ok);
-      if (resp.ok) {{
+      const saved = await savedAndVisible(resp);
+      flash(tr, saved);
+      if (saved) {{
         const idx = allEntries.findIndex(([k]) => k === key);
         if (idx >= 0) allEntries[idx][1] = value;
       }}
