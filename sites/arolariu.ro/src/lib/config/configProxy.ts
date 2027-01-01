@@ -351,6 +351,10 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
     return cachedPayload;
   }
 
+  // A read already on the wire answers every caller of its key, even if another key opened the circuit meanwhile.
+  const pending = inflightConfigPayloads.get(key);
+  if (pending) return pending;
+
   if (isExpCircuitOpen()) {
     // Return stale cache entry if one exists (ignore TTL when circuit is open)
     const staleEntry = getStaleConfigValue(key);
@@ -360,9 +364,6 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
     }
     throw new ExpReadRefusedError(`exp circuit breaker open — skipping fetch for '${key}'`);
   }
-
-  const pending = inflightConfigPayloads.get(key);
-  if (pending) return pending;
 
   const request = requestConfigPayload(key).finally(() => {
     inflightConfigPayloads.delete(key);

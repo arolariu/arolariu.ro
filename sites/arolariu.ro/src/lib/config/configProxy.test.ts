@@ -1137,6 +1137,28 @@ describe("configProxy circuit breaker", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a read join a request already on the wire when another key opens the circuit meanwhile", async () => {
+    let release: (response: Response) => void = () => undefined;
+    const slowResponse = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      String(input).includes("Slow%3AKey") ? slowResponse : Promise.reject(new Error("Network error")),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    const first = fetchConfigValue("Slow:Key");
+    await expect(fetchConfigValue("Other:Key")).rejects.toThrow("Network error");
+    const second = fetchConfigValue("Slow:Key");
+    release(createJsonResponse(createConfigValuePayload("Slow:Key", "late")));
+
+    await expect(Promise.all([first, second])).resolves.toEqual(["late", "late"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("closes again after the cooldown even when callers keep polling while it is open", async () => {
     vi.useFakeTimers();
     const fetchMock = vi
