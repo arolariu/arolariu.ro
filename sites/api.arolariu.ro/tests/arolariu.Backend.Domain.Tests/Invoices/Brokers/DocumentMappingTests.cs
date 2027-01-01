@@ -1,4 +1,4 @@
-namespace arolariu.Backend.Domain.Tests.Invoices.Brokers;
+﻿namespace arolariu.Backend.Domain.Tests.Invoices.Brokers;
 
 using System;
 using System.Collections.Generic;
@@ -312,7 +312,7 @@ public sealed class DocumentMappingTests
     optionsManager
       .Setup(manager => manager.GetApplicationOptions())
       .Returns(
-        new LocalOptions
+        new AzureOptions
         {
           CognitiveServicesEndpoint = "https://document-intelligence.example.test",
           CognitiveServicesKey = "test-key",

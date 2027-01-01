@@ -13,29 +13,13 @@ using System;
 /// regardless of the underlying storage mechanism or environment. This design enables:
 /// </para>
 /// <para>
-/// <strong>Environment Flexibility:</strong>
-/// - Cloud deployments using Azure Key Vault and App Configuration
-/// - Local development using file-based configuration or environment variables
-/// - Testing scenarios with mock or in-memory configuration providers
-/// - Container deployments with orchestrator-managed configuration
+/// <strong>Configuration Source:</strong>
+/// The exp configuration service is the only source of application configuration. Implementations read the values
+/// exp supplies and must not substitute environment variables, appsettings files, user secrets or other local files.
 /// </para>
 /// <para>
-/// <strong>Configuration Sources:</strong>
-/// The interface abstracts various configuration sources including:
-/// - Azure Key Vault for secure secrets storage
-/// - Azure App Configuration for centralized settings management
-/// - Local JSON files for development and testing
-/// - Environment variables for container and deployment scenarios
-/// - Database storage for dynamic configuration scenarios
-/// </para>
-/// <para>
-/// <strong>Implementation Strategy:</strong>
-/// Implementations should follow the configuration precedence hierarchy:
-/// 1. Environment variables (highest precedence)
-/// 2. Command-line arguments
-/// 3. External configuration services (Azure App Configuration)
-/// 4. Local configuration files
-/// 5. Default values (lowest precedence)
+/// <strong>Testability:</strong>
+/// Tests substitute an in-memory implementation of this interface instead of reaching exp.
 /// </para>
 /// <para>
 /// The interface is designed for dependency injection, allowing consumers to depend on the

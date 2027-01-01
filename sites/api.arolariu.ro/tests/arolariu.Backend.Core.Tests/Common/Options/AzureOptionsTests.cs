@@ -5,11 +5,11 @@ using arolariu.Backend.Common.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
-/// Tests for <see cref="AzureOptions"/> and <see cref="LocalOptions"/> verifying defaults and property persistence.
+/// Tests for <see cref="AzureOptions"/> verifying defaults and property persistence.
 /// Naming follows MethodName_Condition_ExpectedResult pattern.
 /// </summary>
 [TestClass]
-public sealed class AzureAndLocalOptionsTests
+public sealed class AzureOptionsTests
 {
   /// <summary>Ensures all defaults on AzureOptions are empty strings per design.</summary>
   [TestMethod]
@@ -36,11 +36,11 @@ public sealed class AzureAndLocalOptionsTests
     Assert.AreEqual(string.Empty, o.TermsAndConditions);
   }
 
-  /// <summary>Validates property assignments on LocalOptions persist values.</summary>
+  /// <summary>Validates property assignments on AzureOptions persist values.</summary>
   [TestMethod]
-  public void LocalOptions_PropertyAssignment_PersistsValues()
+  public void AzureOptions_PropertyAssignment_PersistsValues()
   {
-    var o = new LocalOptions
+    var o = new AzureOptions
     {
       TenantId = "tenant",
       SecretsEndpoint = "https://kv/",

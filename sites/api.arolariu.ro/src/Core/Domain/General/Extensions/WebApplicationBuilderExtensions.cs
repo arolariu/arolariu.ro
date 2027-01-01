@@ -37,7 +37,7 @@ using Microsoft.Extensions.Options;
 /// <para>
 /// This class follows the Composition Root pattern, where all dependency injection configuration is centralized
 /// in one location. It configures:
-/// - Configuration sources (centralized config proxy, local files)
+/// - Configuration sources (the exp configuration service)
 /// - Cross-cutting concerns (CORS, localization, HTTP clients)
 /// - Infrastructure services (health checks, telemetry, authentication)
 /// - Third-party integrations (Swagger documentation, Azure services)
@@ -58,28 +58,6 @@ internal static class WebApplicationBuilderExtensions
 
   /// <summary>Entra ID scope for the exp service bearer-token flow.</summary>
   private const string ExpScope = "api://950ac239-5c2c-4759-bd83-911e68f6a8c9/.default";
-
-  /// <summary>
-  /// Configures the application to use local configuration sources instead of Azure services.
-  /// Retained as an explicit override for special test or tooling scenarios only.
-  /// </summary>
-  /// <param name="builder">The <see cref="WebApplicationBuilder"/> instance to configure.</param>
-  /// <remarks>
-  /// <para>
-  /// This method is <strong>not</strong> wired into the normal startup switch. All runtime modes
-  /// (azure, proxy, local) now route through <see cref="AddProxyConfiguration"/> so that even a
-  /// local Docker deployment reaches the exp service at <c>http://exp</c>. This method is preserved
-  /// only for scenarios where a developer explicitly opts into file-only configuration.
-  /// </para>
-  /// </remarks>
-  private static void AddLocalConfiguration(this WebApplicationBuilder builder)
-  {
-    var services = builder.Services;
-    var configuration = builder.Configuration;
-
-    services.AddSingleton<IOptionsManager, LocalOptionsManager>();
-    services.Configure<LocalOptions>(configuration.GetSection(nameof(LocalOptions)));
-  }
 
   /// <summary>
   /// Configures the application to fetch configuration values from the exp proxy service using individual key lookups.

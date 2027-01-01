@@ -1,4 +1,4 @@
-namespace arolariu.Backend.Core.Tests.CoreAuth.Services;
+﻿namespace arolariu.Backend.Core.Tests.CoreAuth.Services;
 
 using System;
 using System.Threading.Tasks;
@@ -27,7 +27,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 public sealed class AddAuthServicesTests
 {
   /// <summary>Create a <see cref="WebApplicationBuilder"/> with injected fake options manager.</summary>
-  private static WebApplicationBuilder CreateBuilderWithOptions(LocalOptions opts)
+  private static WebApplicationBuilder CreateBuilderWithOptions(AzureOptions opts)
   {
     var builder = WebApplication.CreateBuilder();
     builder.Services.AddSingleton<IOptionsManager>(new FakeOptionsManager(opts));
@@ -35,7 +35,7 @@ public sealed class AddAuthServicesTests
   }
 
   /// <summary>Builds a deterministic set of local options for test scenarios.</summary>
-  private static LocalOptions CreateOptions() => new()
+  private static AzureOptions CreateOptions() => new()
   {
     SqlConnectionString = "Server=(localdb)\\MSSQLLocalDB;Database=Test;",
     JwtSecret = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEF", //40+ chars

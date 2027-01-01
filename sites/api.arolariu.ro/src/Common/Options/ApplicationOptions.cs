@@ -2,8 +2,7 @@ namespace arolariu.Backend.Common.Options;
 
 /// <summary>
 /// Provides the foundational configuration structure for the arolariu.ro backend application.
-/// This abstract base class defines all configuration properties required across different deployment environments,
-/// supporting both cloud-based Azure services and local development infrastructure.
+/// This abstract base class defines all configuration properties the application consumes.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -14,21 +13,15 @@ namespace arolariu.Backend.Common.Options;
 /// - Application metadata and branding information
 /// </para>
 /// <para>
-/// The design supports environment-specific implementations through derived classes:
-/// - <see cref="AzureOptions"/> for cloud deployments using Azure services
-/// - <see cref="LocalOptions"/> for local development with emulated or alternative services
+/// <see cref="AzureOptions"/> is the concrete implementation and the only one the application registers.
 /// </para>
 /// <para>
-/// Configuration values are populated from multiple sources in order of precedence:
-/// 1. Environment variables (highest priority)
-/// 2. Azure App Configuration or local configuration files
-/// 3. Azure Key Vault or local secrets storage
-/// 4. Default values defined in this class (lowest priority)
+/// The exp configuration service is the only source of these values: the host reads them from exp at startup and
+/// <c>ConfigRefreshHostedService</c> keeps them current. No appsettings file, environment variable, user secret or
+/// local file supplies a value; a property exp does not provide keeps the default defined in this class.
 /// </para>
 /// <para>
-/// All sensitive information (connection strings, API keys, secrets) should be stored
-/// securely and never committed to source control. Use Azure Key Vault for cloud
-/// deployments and local secret management tools for development.
+/// All sensitive information (connection strings, API keys, secrets) is held by exp and must never be committed to source control.
 /// </para>
 /// </remarks>
 public abstract class ApplicationOptions
@@ -485,32 +478,5 @@ public abstract class ApplicationOptions
 /// </para>
 /// </remarks>
 public sealed class AzureOptions : ApplicationOptions
-{
-}
-
-/// <summary>
-/// Provides configuration options for local development and testing environments.
-/// This class supports development scenarios using local services, emulators, and alternative providers.
-/// </summary>
-/// <remarks>
-/// <para>
-/// LocalOptions enables development without requiring full Azure infrastructure:
-/// - Local authentication providers or development tokens
-/// - File-based or simple database storage for secrets and configuration
-/// - Azurite emulator for blob storage testing
-/// - SQL Server Express or LocalDB for relational data
-/// - Cosmos DB Emulator for document database development
-/// - Local AI service proxies or mock implementations
-/// </para>
-/// <para>
-/// This configuration approach facilitates:
-/// - Offline development and testing
-/// - Reduced cloud service costs during development
-/// - Faster development iteration cycles
-/// - Simplified debugging and troubleshooting
-/// - Team development with minimal infrastructure dependencies
-/// </para>
-/// </remarks>
-public sealed class LocalOptions : ApplicationOptions
 {
 }

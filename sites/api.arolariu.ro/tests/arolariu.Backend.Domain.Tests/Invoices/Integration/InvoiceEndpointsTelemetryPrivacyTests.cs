@@ -1,4 +1,4 @@
-namespace arolariu.Backend.Domain.Tests.Invoices.Integration;
+﻿namespace arolariu.Backend.Domain.Tests.Invoices.Integration;
 
 using System;
 using System.Threading;
@@ -115,7 +115,7 @@ public sealed class InvoiceEndpointsTelemetryPrivacyTests
   private sealed class TelemetryStorageOptionsManager : IOptionsManager
   {
     public ApplicationOptions GetApplicationOptions() =>
-      new LocalOptions
+      new AzureOptions
       {
         StorageAccountName = "invoiceuploads",
         StorageAccountEndpoint = "https://invoiceuploads.blob.core.windows.net",

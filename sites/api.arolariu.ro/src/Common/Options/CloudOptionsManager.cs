@@ -125,14 +125,9 @@ public class CloudOptionsManager(IOptionsMonitor<AzureOptions> azureOptionsMonit
   /// <remarks>
   /// <para>
   /// This implementation retrieves the current Azure configuration options through the monitored
-  /// configuration system. The returned configuration represents the most recent values from:
-  /// </para>
-  /// <para>
-  /// <strong>Configuration Sources (in order of precedence):</strong>
-  /// 1. Environment variables and command-line arguments
-  /// 2. Azure App Configuration service with environment-specific labels
-  /// 3. Azure Key Vault for sensitive values and secrets
-  /// 4. Local appsettings.json files as fallback
+  /// configuration system. The returned configuration represents the most recent values the exp
+  /// configuration service supplied, which is the only source of these values; no environment variable,
+  /// appsettings file or other local file substitutes for it.
   /// </para>
   /// <para>
   /// <strong>Real-time Updates:</strong>
