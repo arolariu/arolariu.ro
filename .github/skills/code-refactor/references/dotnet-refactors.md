@@ -62,7 +62,8 @@ The Invoices services and endpoint surface use partial classes to separate respo
 
 - service operation bodies in the principal `*.cs`;
 - TryCatch and classification in `*.Exceptions.cs`;
-- validation in `*.Validations.cs`, which only the analysis, invoice-storage, and merchant-storage Foundations have;
+- validation helpers or retained empty extension points in `*.Validations.cs`, as described in
+  [RFC 2003](../../../../docs/rfc/2003-the-standard-implementation.md#validation-and-exception-classification);
 - endpoint handlers, mappings, metadata, and internals in dedicated `InvoiceEndpoints.*.cs` files;
 - some Brokers split provider regions/concerns across partial files.
 

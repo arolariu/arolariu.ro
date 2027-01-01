@@ -107,8 +107,9 @@ Each service uses its existing TryCatch/classifier partial:
 3. classify only direct dependency failures;
 4. add bounded telemetry without payload data.
 
-The classifier lives in the service's `*.Exceptions.cs` partial. Only the analysis, invoice storage, and merchant storage Foundations also
-have a `*.Validations.cs` partial; do not add an empty one for symmetry.
+The classifier lives in the service's `*.Exceptions.cs` partial. For validation helpers and retained empty extension points, follow
+[RFC 2003](../rfc/2003-the-standard-implementation.md#validation-and-exception-classification). Preserve the existing partial boundaries
+rather than adding new empty files for symmetry.
 
 Endpoint handlers catch cancellation before general exceptions. Reads observe request abort. Writes use the application-owned
 timeout/shutdown scope so a client disconnect does not abandon a mutation. Other failures use `ExceptionToHttpResultMapper`, which selects

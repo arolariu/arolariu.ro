@@ -385,8 +385,9 @@ Each layer validates and classifies only what it owns:
 | Management      | Application-facade delegation and direct Processing failures              |
 | Endpoint/Worker | Protocol or host concerns                                                 |
 
-Every service classifies failures in its `*.Exceptions.cs` partial. Only the analysis, invoice storage, and merchant storage Foundations
-also have a `*.Validations.cs` partial; the other services check their input where they use it.
+Every service classifies failures in its `*.Exceptions.cs` partial. The analysis, invoice storage, and merchant storage Foundations
+implement validation helpers in `*.Validations.cs` partials. Invoice and Merchant Orchestration and Invoice Processing also retain empty
+validation partials as approved extension points; these files add no validation logic.
 
 Caller and host cancellation is propagated without reclassification. Two layers translate a cancellation they own: Analysis Foundation
 reports a provider-side cancellation as a dependency failure wrapping a `TimeoutException`, and Processing reports a failed visibility

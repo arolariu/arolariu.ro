@@ -59,8 +59,9 @@ description:
 6. Implement the Management contract and only the required flow-forward changes. Keep Foundation services independent, Brokers policy-free,
    and service constructors within the direct-domain-dependency budget.
 7. Match the live sibling's partial-class, TryCatch, validation, Activity, exception, cancellation, asynchronous, and XML-documentation
-   patterns. Add a `*.Validations.cs` partial only when the service has something to validate; today only the analysis, invoice-storage, and
-   merchant-storage Foundations have one.
+   patterns. Preserve approved validation extension points and add further `*.Validations.cs` partials only when required validation logic
+   needs that boundary, as described in
+   [RFC 2003](../../../docs/rfc/2003-the-standard-implementation.md#validation-and-exception-classification).
 8. Update DTO mapping and bounded-context registration only when the changed contract or a new implementation requires them.
 9. Run the targeted test, then the smallest API build or broader test selection that proves the affected contract.
 
