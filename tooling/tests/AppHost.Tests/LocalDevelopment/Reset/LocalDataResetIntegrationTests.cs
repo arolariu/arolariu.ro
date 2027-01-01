@@ -422,14 +422,14 @@ public sealed class LocalDataResetIntegrationTests
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Development" });
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Logging.ClearProviders();
-    builder.Services.Configure<LocalOptions>(options =>
+    builder.Services.Configure<AzureOptions>(options =>
     {
       options.SqlConnectionString = connectionString;
       options.JwtIssuer = "https://reset-fixture.invalid";
       options.JwtAudience = "https://reset-fixture-api.invalid";
       options.JwtSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     });
-    builder.Services.AddSingleton<IOptionsManager, LocalOptionsManager>();
+    builder.Services.AddSingleton<IOptionsManager, CloudOptionsManager>();
     builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
     builder.AddAuthServices();
     await using WebApplication app = builder.Build();

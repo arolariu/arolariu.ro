@@ -3,7 +3,6 @@
  *
  * @remarks
  * This module centralizes common type definitions used across the application:
- * - Environment variable types (re-exported from typedEnv.ts)
  * - Node package dependency metadata types
  * - Upload operation status tracking
  * - User authentication and authorization types
@@ -25,13 +24,6 @@ export {hasOnlyKeys, isArrayOf, isBoolean, isFiniteNumber, isNonEmptyString, isR
 // Re-export scan types
 export {ScanStatus, ScanType} from "./scans";
 export type {CachedScan, Scan} from "./scans";
-
-export type {
-  SecretEnvironmentVariablesType,
-  TypedDevelopmentEnvironmentVariablesType,
-  TypedEnvironment,
-  TypedProductionEnvironmentVariablesType,
-} from "./typedEnv";
 
 /**
  * Defines the category of a Node.js package dependency.

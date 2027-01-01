@@ -576,7 +576,7 @@ public void AddOTelTracing_ShouldRegisterActivitySources()
   // Arrange
   var builder = WebApplication.CreateBuilder();
   builder.Services.AddSingleton<IOptionsManager>(
-    new FakeOptionsManager(new LocalOptions()));
+    new FakeOptionsManager(new AzureOptions()));
 
   // Act
   builder.AddOTelTracing();

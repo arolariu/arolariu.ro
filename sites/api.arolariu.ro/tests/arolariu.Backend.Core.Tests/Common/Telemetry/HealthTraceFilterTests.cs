@@ -175,7 +175,7 @@ public sealed class HealthTraceFilterTests
   {
     var builder = WebApplication.CreateBuilder();
     builder.Services.AddSingleton<IOptionsManager>(
-      new FakeOptionsManager(new LocalOptions()));
+      new FakeOptionsManager(new AzureOptions()));
     builder.AddOTelTracing();
 
     using var provider = builder.Services.BuildServiceProvider();
@@ -206,7 +206,7 @@ public sealed class HealthTraceFilterTests
   {
     var builder = WebApplication.CreateBuilder();
     builder.Services.AddSingleton<IOptionsManager>(
-      new FakeOptionsManager(new LocalOptions()));
+      new FakeOptionsManager(new AzureOptions()));
     builder.AddOTelTracing();
 
     using var provider = builder.Services.BuildServiceProvider();

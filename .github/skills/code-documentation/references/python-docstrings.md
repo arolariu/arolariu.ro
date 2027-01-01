@@ -113,7 +113,7 @@ route/provider helpers async in prose.
 Precedence is worth documenting where callers could otherwise misuse the API, but keep it beside the owning resolver:
 
 - infrastructure and environment fallbacks belong in settings/loader helpers;
-- local file fallback and Azure label selection belong in `config/loader.py`;
+- Azure label selection belongs in `config/loader.py`, and emulator seeding in `config/emulator.py`;
 - catalog construction and single-key resolution belong in `config/catalog.py`;
 - run-time feature extraction precedence belongs in `config/loader.py`;
 - authorization mode and target selection belong in `security/authz.py`.

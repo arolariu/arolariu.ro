@@ -30,13 +30,11 @@ using Microsoft.Extensions.Options;
 /// <para>If the refresh fails the error is logged and the previous snapshot is preserved.</para>
 /// </remarks>
 /// <param name="proxyClient">The config proxy client used to fetch individual config values.</param>
-/// <param name="featureSnapshotCache">The in-memory feature flag snapshot cache (retained for future use).</param>
 /// <param name="optionsMonitor">The options monitor for reading the current <see cref="AzureOptions"/> snapshot.</param>
 /// <param name="optionsCache">The options cache used to atomically swap refreshed option snapshots.</param>
 /// <param name="logger">The logger for recording refresh events and errors.</param>
 public sealed class ConfigRefreshHostedService(
     IConfigProxyClient proxyClient,
-    FeatureSnapshotCache featureSnapshotCache,
     IOptionsMonitor<AzureOptions> optionsMonitor,
     IOptionsMonitorCache<AzureOptions> optionsCache,
     ILogger<ConfigRefreshHostedService> logger) : BackgroundService
@@ -44,8 +42,8 @@ public sealed class ConfigRefreshHostedService(
   /// <summary>Default refresh interval in seconds.</summary>
   private const int DefaultRefreshIntervalSeconds = 300;
 
-  /// <summary>The canonical config key names fetched on each refresh cycle.</summary>
-  private static readonly string[] ConfigKeys = [
+  /// <summary>The canonical config key names fetched at startup and on each refresh cycle.</summary>
+  public static IReadOnlyList<string> ConfigKeys { get; } = [
     "Auth:JWT:Secret",
     "Auth:JWT:Issuer",
     "Auth:JWT:Audience",
@@ -57,11 +55,6 @@ public sealed class ConfigRefreshHostedService(
     "Endpoints:AI:OCR",
     "Endpoints:AI:OCR:Key",
   ];
-
-  // Suppress IDE warning – featureSnapshotCache is retained for future feature-flag refresh support.
-#pragma warning disable CA1823 // Avoid unused private fields
-  private readonly FeatureSnapshotCache _featureSnapshotCache = featureSnapshotCache;
-#pragma warning restore CA1823
 
   /// <inheritdoc />
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -77,10 +70,10 @@ public sealed class ConfigRefreshHostedService(
       try
       {
         using var activity = ActivityGenerators.CommonPackageTracing.StartActivity("exp.config.refresh-cycle");
-        activity?.SetTag("config.keys.count", ConfigKeys.Length);
+        activity?.SetTag("config.keys.count", ConfigKeys.Count);
 
         // Fetch each config key individually and collect results.
-        var configValues = new Dictionary<string, string>(ConfigKeys.Length);
+        var configValues = new Dictionary<string, string>(ConfigKeys.Count);
         foreach (var key in ConfigKeys)
         {
           var response = await proxyClient.GetConfigValueAsync(key, label: "PRODUCTION", stoppingToken).ConfigureAwait(false);
@@ -169,9 +162,6 @@ public sealed class ConfigRefreshHostedService(
     return new AzureOptions
     {
       TenantId = source.TenantId,
-      SecretsEndpoint = source.SecretsEndpoint,
-      ConfigurationEndpoint = source.ConfigurationEndpoint,
-      StorageAccountName = source.StorageAccountName,
       StorageAccountEndpoint = source.StorageAccountEndpoint,
       SqlConnectionString = source.SqlConnectionString,
       NoSqlConnectionString = source.NoSqlConnectionString,
@@ -181,11 +171,6 @@ public sealed class ConfigRefreshHostedService(
       JwtIssuer = source.JwtIssuer,
       JwtAudience = source.JwtAudience,
       JwtSecret = source.JwtSecret,
-      ApplicationName = source.ApplicationName,
-      ApplicationVersion = source.ApplicationVersion,
-      ApplicationDescription = source.ApplicationDescription,
-      ApplicationAuthor = source.ApplicationAuthor,
-      TermsAndConditions = source.TermsAndConditions,
     };
   }
 }

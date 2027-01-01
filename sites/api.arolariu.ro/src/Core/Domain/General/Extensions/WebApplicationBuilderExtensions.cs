@@ -37,14 +37,16 @@ using Microsoft.Extensions.Options;
 /// <para>
 /// This class follows the Composition Root pattern, where all dependency injection configuration is centralized
 /// in one location. It configures:
-/// - Configuration sources (centralized config proxy, local files)
+/// - Configuration sources (the exp configuration service)
 /// - Cross-cutting concerns (CORS, localization, HTTP clients)
 /// - Infrastructure services (health checks, telemetry, authentication)
 /// - Third-party integrations (Swagger documentation, Azure services)
 /// </para>
 /// <para>
-/// The configuration is environment-aware, automatically adjusting between development and production settings
-/// based on the ASPNETCORE_ENVIRONMENT variable.
+/// The exp endpoint and its authentication are chosen from <c>EXP_PROXY_URL</c> and <c>AZURE_CLIENT_ID</c>; the
+/// ASPNETCORE_ENVIRONMENT variable names the host environment. The API ships no environment-specific configuration file
+/// (the default host still treats a supplied <c>appsettings.{Environment}.json</c> as optional), and the exp snapshot is
+/// added last, so it wins for every value it supplies.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage] // Infrastructure code is not tested as it primarily consists of configuration logic.
@@ -58,28 +60,6 @@ internal static class WebApplicationBuilderExtensions
 
   /// <summary>Entra ID scope for the exp service bearer-token flow.</summary>
   private const string ExpScope = "api://950ac239-5c2c-4759-bd83-911e68f6a8c9/.default";
-
-  /// <summary>
-  /// Configures the application to use local configuration sources instead of Azure services.
-  /// Retained as an explicit override for special test or tooling scenarios only.
-  /// </summary>
-  /// <param name="builder">The <see cref="WebApplicationBuilder"/> instance to configure.</param>
-  /// <remarks>
-  /// <para>
-  /// This method is <strong>not</strong> wired into the normal startup switch. All runtime modes
-  /// (azure, proxy, local) now route through <see cref="AddProxyConfiguration"/> so that even a
-  /// local Docker deployment reaches the exp service at <c>http://exp</c>. This method is preserved
-  /// only for scenarios where a developer explicitly opts into file-only configuration.
-  /// </para>
-  /// </remarks>
-  private static void AddLocalConfiguration(this WebApplicationBuilder builder)
-  {
-    var services = builder.Services;
-    var configuration = builder.Configuration;
-
-    services.AddSingleton<IOptionsManager, LocalOptionsManager>();
-    services.Configure<LocalOptions>(configuration.GetSection(nameof(LocalOptions)));
-  }
 
   /// <summary>
   /// Configures the application to fetch configuration values from the exp proxy service using individual key lookups.
@@ -97,13 +77,13 @@ internal static class WebApplicationBuilderExtensions
   /// <para>
   /// <strong>Startup sequence</strong> (sync-over-async is safe here — composition root, no SynchronizationContext):
   /// <list type="number">
-  ///   <item><description>Fetch each of the 11 config keys individually via <c>GET /api/v1/config?name={key}</c>.</description></item>
-  ///   <item><description>Seed <see cref="FeatureSnapshotCache"/> (empty — no feature flags for API currently) and <see cref="AzureOptions"/>.</description></item>
+  ///   <item><description>Fetch each of the <see cref="ConfigRefreshHostedService.ConfigKeys"/> individually via <c>GET /api/v1/config?name={key}</c>.</description></item>
+  ///   <item><description>Seed <see cref="AzureOptions"/> with the fetched values.</description></item>
   ///   <item><description>Register <see cref="ConfigRefreshHostedService"/> to keep config values current.</description></item>
   /// </list>
   /// </para>
   /// </remarks>
-  private static void AddProxyConfiguration(this WebApplicationBuilder builder)
+  internal static void AddProxyConfiguration(this WebApplicationBuilder builder)
   {
     var services = builder.Services;
 
@@ -139,22 +119,11 @@ internal static class WebApplicationBuilderExtensions
     using var tempProvider = services.BuildServiceProvider();
     var proxyClient = tempProvider.GetRequiredService<IConfigProxyClient>();
 
-    // Config key names to fetch at startup (same set used by ConfigRefreshHostedService).
-    string[] configKeys = [
-      "Auth:JWT:Secret",
-      "Auth:JWT:Issuer",
-      "Auth:JWT:Audience",
-      "Identity:Tenant:Id",
-      "Endpoints:Database:SQL",
-      "Endpoints:Database:NoSQL",
-      "Endpoints:Storage:Blob",
-      "Endpoints:Observability:Telemetry",
-      "Endpoints:AI:OCR",
-      "Endpoints:AI:OCR:Key",
-    ];
+    // The refresh service keeps exactly these keys current, so startup reads the same list.
+    var configKeys = ConfigRefreshHostedService.ConfigKeys;
 
     // Retry up to 3 times with exponential backoff in case exp is still starting.
-    var configValues = new Dictionary<string, string>(configKeys.Length);
+    var configValues = new Dictionary<string, string>(configKeys.Count);
     const int maxRetries = 3;
     for (int attempt = 1; attempt <= maxRetries; attempt++)
     {
@@ -187,29 +156,28 @@ internal static class WebApplicationBuilderExtensions
             "(3) the API's managed identity is in EXP_CALLER_API_IDS on the exp service.");
     }
 
-    Console.WriteLine($"[exp] Loaded {configValues.Count}/{configKeys.Length} config keys from {baseUrl}.");
+    Console.WriteLine($"[exp] Loaded {configValues.Count}/{configKeys.Count} config keys from {baseUrl}.");
 
     services.AddSingleton<IOptionsManager, CloudOptionsManager>();
-    services.AddSingleton(new FeatureSnapshotCache(
-      new Dictionary<string, bool>(),
-      string.Empty,
-      DateTimeOffset.UtcNow));
 
     // Inject exp-fetched config into the configuration system so the auth module
     // (which builds its own temporary ServiceProvider) can resolve the signing key
     // through the options pattern without needing a shared ServiceProvider.
+    // This provider is added after the defaults (appsettings.json, environment variables), so it wins for every
+    // AzureOptions key; a key exp did not supply is added as the empty string the options declare (an explicit null would
+    // bind as null, not as the default) and still masks a same-named environment variable.
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
-      ["AzureOptions:JwtSecret"] = configValues.GetValueOrDefault("Auth:JWT:Secret"),
-      ["AzureOptions:JwtIssuer"] = configValues.GetValueOrDefault("Auth:JWT:Issuer"),
-      ["AzureOptions:JwtAudience"] = configValues.GetValueOrDefault("Auth:JWT:Audience"),
-      ["AzureOptions:TenantId"] = configValues.GetValueOrDefault("Identity:Tenant:Id"),
-      ["AzureOptions:SqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:SQL"),
-      ["AzureOptions:NoSqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:NoSQL"),
-      ["AzureOptions:StorageAccountEndpoint"] = configValues.GetValueOrDefault("Endpoints:Storage:Blob"),
-      ["AzureOptions:ApplicationInsightsEndpoint"] = configValues.GetValueOrDefault("Endpoints:Observability:Telemetry"),
-      ["AzureOptions:CognitiveServicesEndpoint"] = configValues.GetValueOrDefault("Endpoints:AI:OCR"),
-      ["AzureOptions:CognitiveServicesKey"] = configValues.GetValueOrDefault("Endpoints:AI:OCR:Key"),
+      ["AzureOptions:JwtSecret"] = configValues.GetValueOrDefault("Auth:JWT:Secret", string.Empty),
+      ["AzureOptions:JwtIssuer"] = configValues.GetValueOrDefault("Auth:JWT:Issuer", string.Empty),
+      ["AzureOptions:JwtAudience"] = configValues.GetValueOrDefault("Auth:JWT:Audience", string.Empty),
+      ["AzureOptions:TenantId"] = configValues.GetValueOrDefault("Identity:Tenant:Id", string.Empty),
+      ["AzureOptions:SqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:SQL", string.Empty),
+      ["AzureOptions:NoSqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:NoSQL", string.Empty),
+      ["AzureOptions:StorageAccountEndpoint"] = configValues.GetValueOrDefault("Endpoints:Storage:Blob", string.Empty),
+      ["AzureOptions:ApplicationInsightsEndpoint"] = configValues.GetValueOrDefault("Endpoints:Observability:Telemetry", string.Empty),
+      ["AzureOptions:CognitiveServicesEndpoint"] = configValues.GetValueOrDefault("Endpoints:AI:OCR", string.Empty),
+      ["AzureOptions:CognitiveServicesKey"] = configValues.GetValueOrDefault("Endpoints:AI:OCR:Key", string.Empty),
     });
     services.Configure<AzureOptions>(builder.Configuration.GetSection("AzureOptions"));
 
@@ -278,10 +246,9 @@ internal static class WebApplicationBuilderExtensions
   /// </para>
   /// <para>
   /// <strong>Configuration Sources:</strong>
-  /// - Environment variables for runtime configuration overrides
-  /// - appsettings.json for base application settings
-  /// - Environment-specific appsettings files (Development/Production)
-  /// - Centralized config proxy (exp service) for secure configuration and feature flags
+  /// - The host defaults of <see cref="WebApplication.CreateBuilder(string[])"/> (logging levels and the static terms text in
+  ///   <c>appsettings.json</c>; these carry no configuration values)
+  /// - Centralized config proxy (exp service), the only source of configuration values and feature flags
   /// </para>
   /// <para>
   /// <strong>INFRA environment variable:</strong>
@@ -295,15 +262,12 @@ internal static class WebApplicationBuilderExtensions
   public static void AddGeneralDomainConfiguration(this WebApplicationBuilder builder)
   {
     var services = builder.Services;
-    var configuration = builder.Configuration;
     var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Development";
     Console.WriteLine($">>> [arolariu.ro::build] Environment variable: {environment}");
 
     #region Setting up the service configuration.
-    configuration.AddEnvironmentVariables();
-    configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
-    configuration.AddJsonFile($"appsettings.{environment}.json", optional: false, reloadOnChange: true);
-
+    // WebApplication.CreateBuilder already adds the optional appsettings files and the environment variables; the
+    // API ships no environment-specific file because every configuration value comes from exp.
     var infrastructure = Environment.GetEnvironmentVariable("INFRA");
     Console.WriteLine($">>> [arolariu.ro::build] Infrastructure variable: {infrastructure}");
 

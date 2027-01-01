@@ -42,9 +42,8 @@ internal static class InvoiceScanTestData
   /// <returns>A fixed options manager for document-analysis tests.</returns>
   internal static IOptionsManager CreateOptionsManager() =>
     new InvoiceScanTestOptionsManager(
-      new LocalOptions
+      new AzureOptions
       {
-        StorageAccountName = "unit-tests",
         StorageAccountEndpoint = "https://unit-tests.arolariu.ro",
       });
 

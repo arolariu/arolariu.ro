@@ -162,15 +162,15 @@ const sdk = new NodeSDK({
 
 **Resource Attributes** (traces, metrics, and logs):
 
-| Attribute                | Value                                |
-| ------------------------ | ------------------------------------ |
-| `service.name`           | `"arolariu-website"`                 |
-| `service.namespace`      | `"arolariu.ro"`                      |
-| `service.version`        | `COMMIT_SHA` (default `"unknown"`)   |
-| `service.instance.id`    | `HOSTNAME` (default `node-<pid>`)    |
-| `deployment.environment` | `SITE_ENV` (default `"development"`) |
-| `cloud.role`             | `"website"`                          |
-| `cloud.provider`         | `"azure"`                            |
+| Attribute                | Value                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `service.name`           | `"arolariu-website"`                                                         |
+| `service.namespace`      | `"arolariu.ro"`                                                              |
+| `service.version`        | `COMMIT_SHA` (default `"unknown"`)                                           |
+| `service.instance.id`    | `HOSTNAME` (default `node-<pid>`)                                            |
+| `deployment.environment` | `SITE_ENV`, supplied from exp's `Site:Environment` (default `"development"`) |
+| `cloud.role`             | `"website"`                                                                  |
+| `cloud.provider`         | `"azure"`                                                                    |
 
 #### 2.2.2 Type System
 
@@ -597,7 +597,8 @@ OTEL_SUPPRESS_HEALTH_TELEMETRY=true
 # Resource attributes (service.name is set in code to "arolariu-website"; service.namespace is "arolariu.ro")
 COMMIT_SHA=<git sha>   # service.version (default "unknown")
 HOSTNAME=<host>        # service.instance.id (default node-<pid>)
-SITE_ENV=production    # deployment.environment (default "development")
+# SITE_ENV is not hand-written: the build launcher (`exp run` / `exp env`) supplies it from exp's Site:Environment (PRODUCTION or DEVELOPMENT).
+SITE_ENV=PRODUCTION    # deployment.environment (default "development")
 
 # Node environment (debug logs are skipped when "production")
 NODE_ENV=production

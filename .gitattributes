@@ -62,8 +62,6 @@
 *.svelte text eol=crlf
 
 # Other Text Files
-*.env text eol=crlf
-*.env.* text eol=crlf
 .editorconfig text eol=crlf
 .gitignore text eol=crlf
 .gitattributes text eol=crlf

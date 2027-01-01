@@ -290,7 +290,7 @@ describe("configProxy", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Typed config value helpers (with env-var fallback)
+// Runtime environment configuration (exp is the only source; no env-var fallback)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("initializeRuntimeEnvironmentConfiguration", () => {

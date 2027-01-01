@@ -5,43 +5,17 @@ using System;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Provides configuration management for cloud-based Azure deployments.
-/// This implementation retrieves configuration from Azure services including Key Vault and App Configuration,
-/// supporting dynamic configuration updates and secure secrets management.
+/// Provides the application's configuration values, which the exp configuration service supplies.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The CloudOptionsManager is specifically designed for production deployments in Microsoft Azure,
-/// leveraging Azure's configuration and secrets management services to provide:
-/// </para>
-/// <para>
-/// <strong>Azure Service Integration:</strong>
-/// - Azure Key Vault for secure storage of secrets and sensitive configuration
-/// - Azure App Configuration for centralized, dynamic configuration management
-/// - Managed Identity authentication for secure, credential-free access
-/// - Environment-specific configuration through labels and feature flags
-/// </para>
-/// <para>
-/// <strong>Dynamic Configuration Support:</strong>
-/// This implementation uses <see cref="IOptionsMonitor{TOptions}"/> to enable:
-/// - Real-time configuration updates without application restart
-/// - Automatic refresh when configuration changes in Azure services
-/// - Change notifications for configuration-dependent services
-/// - Fallback mechanisms when external services are temporarily unavailable
-/// </para>
-/// <para>
-/// <strong>Security and Compliance:</strong>
-/// - Secure retrieval of sensitive configuration from Azure Key Vault
-/// - Role-based access control (RBAC) for configuration access
-/// - Audit logging of configuration access and changes
-/// - Encryption in transit and at rest for all configuration data
-/// </para>
-/// <para>
-/// <strong>Operational Benefits:</strong>
-/// - Centralized configuration management across multiple application instances
-/// - Configuration versioning and rollback capabilities
-/// - Integration with Azure monitoring and alerting services
-/// - Support for blue-green deployments and configuration testing
+/// The exp configuration service is the only source of these values. <c>ConfigRefreshHostedService</c> reads them from
+/// exp at startup and refreshes them on a timer, publishing each update through <see cref="IOptionsMonitor{TOptions}"/>;
+/// no Key Vault or Azure App Configuration is read by the API, and the exp snapshot is registered after the default
+/// configuration providers, so an appsettings entry or an <c>AzureOptions__*</c> environment variable cannot replace a value
+/// exp supplies. The monitor's current value is therefore always the last snapshot exp supplied. What does come from the
+/// process environment is the bootstrap that locates exp and names the deployment mode (<c>EXP_PROXY_URL</c>,
+/// <c>AZURE_CLIENT_ID</c>, <c>INFRA</c>), not an option value.
 /// </para>
 /// </remarks>
 /// <example>
@@ -51,70 +25,15 @@ using Microsoft.Extensions.Options;
 /// services.AddSingleton&lt;IOptionsManager, CloudOptionsManager&gt;();
 ///
 /// // Usage in application services
-/// public class DocumentService
-/// {
-///     private readonly ApplicationOptions _options;
-///
-///     public DocumentService(IOptionsManager optionsManager)
-///     {
-///         _options = optionsManager.GetApplicationOptions();
-///     }
-///
-///     public async Task ProcessDocumentAsync()
-///     {
-///         // Configuration is automatically kept up-to-date
-///         var cognitiveEndpoint = _options.CognitiveServicesEndpoint;
-///         var storageConnection = _options.StorageAccountEndpoint;
-///
-///         // Use current configuration values
-///         var cognitiveClient = new AzureAIClient(new Uri(cognitiveEndpoint), new DefaultAzureCredential());
-///     }
-/// }
+/// var options = optionsManager.GetApplicationOptions();
+/// var cognitiveEndpoint = options.CognitiveServicesEndpoint;
 /// </code>
 /// </example>
 public class CloudOptionsManager(IOptionsMonitor<AzureOptions> azureOptionsMonitor) : IOptionsManager
 {
   /// <summary>
-  /// Monitors Azure configuration options and provides automatic updates when configuration changes.
-  /// This monitor integrates with Azure App Configuration and Key Vault to deliver real-time configuration management.
+  /// Tracks the <see cref="AzureOptions"/> snapshot that the configuration refresh service publishes.
   /// </summary>
-  /// <value>
-  /// An <see cref="IOptionsMonitor{TOptions}"/> instance that tracks <see cref="AzureOptions"/> configuration.
-  /// This monitor automatically refreshes configuration when changes occur in Azure services.
-  /// </value>
-  /// <remarks>
-  /// <para>
-  /// The options monitor provides several key capabilities for cloud deployments:
-  /// </para>
-  /// <para>
-  /// <strong>Automatic Refresh:</strong>
-  /// - Polls Azure App Configuration for changes at configured intervals
-  /// - Receives push notifications when configuration changes (if configured)
-  /// - Updates Key Vault secrets when refresh intervals expire
-  /// - Maintains cache consistency across multiple application instances
-  /// </para>
-  /// <para>
-  /// <strong>Change Detection:</strong>
-  /// - Tracks configuration version and etag values
-  /// - Detects changes in both App Configuration and Key Vault
-  /// - Provides change notifications to dependent services
-  /// - Supports selective refresh of specific configuration sections
-  /// </para>
-  /// <para>
-  /// <strong>Error Handling:</strong>
-  /// - Maintains last known good configuration during service outages
-  /// - Implements exponential backoff for failed refresh attempts
-  /// - Logs configuration retrieval errors and warnings
-  /// - Provides fallback values when external services are unavailable
-  /// </para>
-  /// <para>
-  /// <strong>Performance Optimization:</strong>
-  /// - Caches configuration values to minimize Azure service calls
-  /// - Uses conditional requests to reduce bandwidth and costs
-  /// - Implements efficient polling strategies based on configuration volatility
-  /// - Supports burst protection during high-frequency change scenarios
-  /// </para>
-  /// </remarks>
   /// <exception cref="ArgumentNullException">
   /// Thrown when the azureOptionsMonitor parameter is null during construction.
   /// </exception>
@@ -123,59 +42,11 @@ public class CloudOptionsManager(IOptionsMonitor<AzureOptions> azureOptionsMonit
 
   /// <inheritdoc/>
   /// <remarks>
-  /// <para>
-  /// This implementation retrieves the current Azure configuration options through the monitored
-  /// configuration system. The returned configuration represents the most recent values from:
-  /// </para>
-  /// <para>
-  /// <strong>Configuration Sources (in order of precedence):</strong>
-  /// 1. Environment variables and command-line arguments
-  /// 2. Azure App Configuration service with environment-specific labels
-  /// 3. Azure Key Vault for sensitive values and secrets
-  /// 4. Local appsettings.json files as fallback
-  /// </para>
-  /// <para>
-  /// <strong>Real-time Updates:</strong>
-  /// The CurrentValue property automatically reflects configuration changes from Azure services
-  /// without requiring application restart. This enables:
-  /// - Dynamic feature flag updates
-  /// - Security key rotation without downtime
-  /// - Performance tuning through configuration adjustments
-  /// - Operational parameter changes during runtime
-  /// </para>
-  /// <para>
-  /// <strong>Azure Service Integration:</strong>
-  /// Configuration retrieval leverages Azure's native capabilities:
-  /// - Managed Identity for secure, credential-free authentication
-  /// - Geo-redundant storage for high availability
-  /// - Encryption at rest and in transit for security
-  /// - Activity logging for compliance and auditing
-  /// </para>
-  /// <para>
-  /// <strong>Performance Characteristics:</strong>
-  /// - First call may involve network requests to Azure services
-  /// - Subsequent calls return cached values until refresh interval expires
-  /// - Typical response time: &lt;10ms for cached values, &lt;100ms for fresh retrieval
-  /// - Memory footprint: minimal, with configuration cached in memory
-  /// </para>
+  /// The returned object holds the most recent values exp supplied; a value exp did not supply at startup is the default defined
+  /// in <see cref="ApplicationOptions"/>, and one missing from a later refresh keeps its previous value. Calls are cheap: they read the in-memory monitor and never reach exp.
   /// </remarks>
   /// <returns>
-  /// An <see cref="ApplicationOptions"/> instance containing current Azure configuration values.
-  /// The returned object includes all settings required for cloud deployment operation.
+  /// An <see cref="ApplicationOptions"/> instance containing the current configuration values.
   /// </returns>
-  /// <example>
-  /// <code>
-  /// // Get current configuration
-  /// var options = cloudOptionsManager.GetApplicationOptions();
-  ///
-  /// // Access Azure-specific configuration
-  /// var cosmosConnectionString = options.NoSqlConnectionString;
-  /// var keyVaultEndpoint = options.SecretsEndpoint;
-  /// var appConfigEndpoint = options.ConfigurationEndpoint;
-  ///
-  /// // Configuration is automatically updated when Azure services change
-  /// // No manual refresh required - the monitor handles this automatically
-  /// </code>
-  /// </example>
   public ApplicationOptions GetApplicationOptions() => AzureOptionsMonitor.CurrentValue;
 }

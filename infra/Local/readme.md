@@ -316,8 +316,7 @@ If you already have a `config.docker.json` from an earlier setup, move it instea
 same shape, nothing reads `config.docker.json` any more, and `npm run doctor` flags a leftover copy.
 
 The frontend needs no Clerk file for Docker Compose. The Clerk publishable key comes from exp's build-time document and the Clerk secret
-from its run-time document, so keep both in `config.local.json` (`Auth:Clerk:PublishableKey` and `Auth:Clerk:SecretKey`). A leftover
-`infra/Local/Frontend/.env` is no longer used for them.
+from its run-time document, so keep both in `config.local.json` (`Auth:Clerk:PublishableKey` and `Auth:Clerk:SecretKey`).
 
 The frontend image build needs no file of its own. Once exp is ready, `npm run dev:selfhost` reads the public build values (`SITE_ENV`,
 `SITE_NAME`, `SITE_URL`, and the Clerk publishable key) from `http://localhost:5002/api/v1/build-time?for=website&label=DEVELOPMENT` — the
@@ -400,7 +399,8 @@ existence alone is not sufficient.
 3. **Website** fetches config keys on demand from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
 4. **Ordinary website config values** use the server-declared refresh interval in the process-local cache, with stale fallback while its
    circuit breaker is open
-5. **Feature flags** invalidate their config cache before each read and fall back to their defined defaults when exp is unavailable
+5. **Feature flags** use the same per-key TTL cache (300 seconds unless exp declares another interval), keep the last known value when exp
+   is unavailable, and are off until their first successful fetch
 6. Changes via the **admin UI** become visible after the affected consumer refreshes or invalidates its cache
 
 ### Changing config at runtime
@@ -409,8 +409,8 @@ Open http://localhost:5002/admin to view and edit config values. Edits are writt
 container restarts and `dev:selfhost:stop`/`start`; editing `config.local.json` later does not overwrite a key the emulator already holds.
 The exception is the five infrastructure keys the Storage Compose file overrides (`Endpoints:Service:Api`, `Endpoints:Storage:Blob`,
 `Endpoints:Database:SQL`, `Endpoints:Database:NoSQL`, and `Site:Url`): exp upserts them on every start, so an admin edit to one of them
-reverts on the next restart. Consumers may retain a value until its current refresh interval expires; feature-flag reads refresh on each
-request.
+reverts on the next restart. Consumers may retain a value until its current refresh interval expires, feature flags included; exp caches its
+own reads for the same interval, so a change can take up to twice that long to reach a page.
 
 ## Container runtime engines
 

@@ -13,29 +13,13 @@ using System;
 /// regardless of the underlying storage mechanism or environment. This design enables:
 /// </para>
 /// <para>
-/// <strong>Environment Flexibility:</strong>
-/// - Cloud deployments using Azure Key Vault and App Configuration
-/// - Local development using file-based configuration or environment variables
-/// - Testing scenarios with mock or in-memory configuration providers
-/// - Container deployments with orchestrator-managed configuration
+/// <strong>Configuration Source:</strong>
+/// The exp configuration service is the only source of application configuration. Implementations read the values
+/// exp supplies and must not substitute environment variables, appsettings files, user secrets or other local files.
 /// </para>
 /// <para>
-/// <strong>Configuration Sources:</strong>
-/// The interface abstracts various configuration sources including:
-/// - Azure Key Vault for secure secrets storage
-/// - Azure App Configuration for centralized settings management
-/// - Local JSON files for development and testing
-/// - Environment variables for container and deployment scenarios
-/// - Database storage for dynamic configuration scenarios
-/// </para>
-/// <para>
-/// <strong>Implementation Strategy:</strong>
-/// Implementations should follow the configuration precedence hierarchy:
-/// 1. Environment variables (highest precedence)
-/// 2. Command-line arguments
-/// 3. External configuration services (Azure App Configuration)
-/// 4. Local configuration files
-/// 5. Default values (lowest precedence)
+/// <strong>Testability:</strong>
+/// Tests substitute an in-memory implementation of this interface instead of reaching exp.
 /// </para>
 /// <para>
 /// The interface is designed for dependency injection, allowing consumers to depend on the
@@ -80,37 +64,21 @@ public interface IOptionsManager
   /// </returns>
   /// <remarks>
   /// <para>
-  /// This method should return a fully populated configuration object with values retrieved
-  /// from the appropriate sources for the current environment. The implementation is responsible for:
+  /// This method returns the most recent values the exp configuration service supplied and reads no other source.
+  /// The implementation is responsible for:
   /// </para>
   /// <para>
   /// <strong>Configuration Retrieval:</strong>
-  /// - Merging values from multiple configuration sources
-  /// - Applying environment-specific overrides
-  /// - Resolving configuration references and dependencies
-  /// - Handling missing or invalid configuration gracefully
+  /// - Returning exp-supplied values only, never merging environment variables, appsettings entries, user secrets or other local files
+  /// - Never inventing a value exp has not supplied: an absent value stays the default defined in <see cref="ApplicationOptions"/>
   /// </para>
   /// <para>
   /// <strong>Security Considerations:</strong>
-  /// - Retrieving sensitive values from secure storage (Azure Key Vault)
   /// - Avoiding exposure of secrets in logs or error messages
-  /// - Implementing proper authentication for configuration access
-  /// - Validating configuration integrity and authenticity
   /// </para>
   /// <para>
   /// <strong>Performance Considerations:</strong>
-  /// - Caching configuration values to minimize external calls
-  /// - Implementing refresh mechanisms for dynamic configuration
-  /// - Handling configuration service outages gracefully
-  /// - Minimizing startup time through efficient configuration loading
-  /// </para>
-  /// <para>
-  /// <strong>Error Handling:</strong>
-  /// The method should handle configuration errors appropriately:
-  /// - Provide meaningful error messages for missing required configuration
-  /// - Implement fallback mechanisms for non-critical settings
-  /// - Log configuration issues for troubleshooting
-  /// - Fail fast for invalid or incompatible configuration
+  /// - Serving values from memory; fetching and refreshing them from exp belongs to the configuration refresh service, not to each call
   /// </para>
   /// </remarks>
   /// <example>
@@ -133,12 +101,6 @@ public interface IOptionsManager
   /// </example>
   /// <exception cref="InvalidOperationException">
   /// Thrown when required configuration values are missing or invalid.
-  /// </exception>
-  /// <exception cref="UnauthorizedAccessException">
-  /// Thrown when the application lacks permissions to access configuration sources.
-  /// </exception>
-  /// <exception cref="System.Net.Http.HttpRequestException">
-  /// Thrown when external configuration services are unavailable or return errors.
   /// </exception>
   ApplicationOptions GetApplicationOptions();
 }
