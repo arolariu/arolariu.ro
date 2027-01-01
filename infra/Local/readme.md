@@ -541,8 +541,9 @@ npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/doc
 
 Then run `npm run dev:exp`. exp seeds the emulator from `sites/exp.arolariu.ro/config.local.json` on every start and keeps your admin edits.
 The standalone store uses its own volume, `arolariu-standalone-appconfig-1.2.0`, and port 8483, so stop it before starting Aspire or
-selfhost with `npm run dev:config-store:stop` (the same as
-`npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/docker-compose.yml -- down`). Stopping keeps the named volume,
+selfhost with `npm run dev:config-store:stop`. Both scripts select the engine the same way (`AROLARIU_CONTAINER_ENGINE` or your persisted
+local tooling configuration) and neither takes `--engine`, so after an explicit `--engine podman` start stop the store with the same engine:
+`npm run containers:compose -- --engine podman --file infra/Local/ConfigStore/docker-compose.yml -- down`. Stopping keeps the named volume,
 and so your values.
 
 ## Stopping the Environment

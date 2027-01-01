@@ -919,10 +919,12 @@ npm run dev:config-store
 npm run dev:exp
 ```
 
-To start only the exp container with its emulator:
+To start only the exp container with its emulator, set the SQL password first: Compose turns an unset `MSSQL_SA_PASSWORD` into an empty
+`Password=` in the SQL endpoint override, which exp refuses at startup.
 
 ```powershell
 docker network create arolariu-network
+$env:MSSQL_SA_PASSWORD = "<local strong password>"
 docker compose -f infra/Local/Storage/docker-compose.yml up -d exp
 ```
 
