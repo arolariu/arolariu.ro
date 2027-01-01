@@ -233,6 +233,24 @@ describe("getRequiredSqlPassword", () => {
       makeTestLayer({environment: {variables: {MSSQL_SA_PASSWORD: unsafe}}}).layer,
     );
   }
+
+  // SqlClient trims an unquoted connection-string value, so padding would reach SQL Server intact but not the API.
+  for (const padded of [" StrongPass123!", "StrongPass123! ", "\tStrongPass123!"]) {
+    effectTest(
+      `rejects a SQL password with leading or trailing whitespace (${JSON.stringify(padded)})`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(getRequiredSqlPassword);
+
+          // Assert
+          expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
+          expect(error.message).toContain("must not start or end with whitespace");
+          expect(error.message).not.toContain("StrongPass123!");
+        }),
+      makeTestLayer({environment: {variables: {MSSQL_SA_PASSWORD: padded}}}).layer,
+    );
+  }
 });
 
 describe("runSelfhost start", () => {

@@ -214,7 +214,8 @@ export function buildLocalStorageBootstrapCommand(): RuntimeCommand {
  * @remarks
  * Keep this value in the shell/session environment only. Do not commit it to `.env` files, VS Code
  * launch profiles, or source control. It stays `Redacted` until the `sqlcmd` call that needs it. The selfhost
- * exp service interpolates it unescaped into its SQL connection string, so it must not contain `;`, `"` or `'`.
+ * exp service interpolates it unescaped into its SQL connection string, so it must not contain `;`, `"` or `'`, and must not start or
+ * end with whitespace, which SqlClient trims from an unquoted value.
  */
 export const getRequiredSqlPassword: Effect.Effect<Redacted.Redacted<string>, ContainerRuntimeError, Environment> = Effect.gen(
   function* () {
@@ -228,6 +229,11 @@ export const getRequiredSqlPassword: Effect.Effect<Redacted.Redacted<string>, Co
     if (/[;"']/u.test(sqlPassword)) {
       return yield* new ContainerRuntimeError({
         message: `${sqlPasswordVariable} must not contain ';', '"' or "'": exp embeds it unescaped in its SQL connection string.`,
+      });
+    }
+    if (sqlPassword !== sqlPassword.trim()) {
+      return yield* new ContainerRuntimeError({
+        message: `${sqlPasswordVariable} must not start or end with whitespace: exp embeds it unquoted in its SQL connection string, which trims it.`,
       });
     }
     return Redacted.make(sqlPassword);
