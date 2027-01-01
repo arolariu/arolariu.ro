@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,17 +12,17 @@ def reset_config():
     """Reset global config between tests."""
     import config.loader as config_loader
 
-    config_loader._config = {}
-    config_loader._loaded = False
-    config_loader._last_loaded_at = None
-    config_loader._last_loaded_at_utc = None
-    config_loader._load_count = 0
+    def _reset() -> None:
+        config_loader._config = {}
+        config_loader._loaded = False
+        config_loader._last_loaded_at = None
+        config_loader._last_loaded_at_utc = None
+        config_loader._load_count = 0
+        config_loader._config_by_label.clear()
+
+    _reset()
     yield
-    config_loader._config = {}
-    config_loader._loaded = False
-    config_loader._last_loaded_at = None
-    config_loader._last_loaded_at_utc = None
-    config_loader._load_count = 0
+    _reset()
 
 
 class TestGetConfigValue:
@@ -129,6 +130,14 @@ class TestEmulatorMode:
 
         assert config_loader.load_config() == {"Site:Name": "dev.arolariu.ro"}
 
+    def test_local_emulator_is_read_under_its_single_label_whatever_the_environment(self, appconfig, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("EXP_ENVIRONMENT", "Production")
+        appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
+
+        assert config_loader.load_config() == {"Site:Name": "dev.arolariu.ro"}
+
     def test_local_without_connection_string_keeps_json_path(self, tmp_path, monkeypatch):
         import config.loader as config_loader
 
@@ -138,15 +147,13 @@ class TestEmulatorMode:
 
         assert config_loader.load_config() == {"Site:Name": "from-json"}
 
-    def test_get_config_for_label_is_label_aware_in_emulator_mode(self, appconfig, monkeypatch):
+    def test_get_config_for_label_serves_the_single_local_label_for_any_label(self, appconfig):
         import config.loader as config_loader
 
-        monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
         appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
-        appconfig.settings[("Site:Name", "PRODUCTION")] = "arolariu.ro"
-        config_loader._config_by_label.clear()
 
-        assert config_loader.get_config_for_label("production") == {"Site:Name": "arolariu.ro"}
+        # The API always asks for PRODUCTION; the local emulator only ever holds DEVELOPMENT.
+        assert config_loader.get_config_for_label("production") == {"Site:Name": "dev.arolariu.ro"}
         assert config_loader.get_config_for_label("DEVELOPMENT") == {"Site:Name": "dev.arolariu.ro"}
 
     def test_get_config_for_label_ignores_the_label_without_a_label_aware_store(self, monkeypatch):
@@ -154,9 +161,33 @@ class TestEmulatorMode:
 
         config_loader._config = {"Site:Name": "default"}
         config_loader._loaded = True
-        config_loader._config_by_label.clear()
 
         assert config_loader.get_config_for_label("PRODUCTION") == {"Site:Name": "default"}
+
+
+class TestAzureLabels:
+    def test_get_config_for_label_caches_each_label_and_reloads_when_stale(self, monkeypatch):
+        import config.loader as config_loader
+
+        loaded: list[str] = []
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "10")
+        monkeypatch.setattr(
+            config_loader,
+            "_load_azure_config",
+            lambda label=None: loaded.append(label) or {"Site:Name": f"from-{label}"},
+        )
+        clock = iter([0.0, 5.0, 20.0, 20.0])
+        monkeypatch.setattr(config_loader, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+
+        first = config_loader.get_config_for_label("PRODUCTION")
+        cached = config_loader.get_config_for_label("production")
+        stale = config_loader.get_config_for_label("PRODUCTION")
+        other = config_loader.get_config_for_label("DEVELOPMENT")
+
+        assert first == cached == stale == {"Site:Name": "from-PRODUCTION"}
+        assert other == {"Site:Name": "from-DEVELOPMENT"}
+        assert loaded == ["PRODUCTION", "PRODUCTION", "DEVELOPMENT"]
 
 
 class TestRefreshInterval:

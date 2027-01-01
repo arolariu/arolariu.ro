@@ -24,9 +24,10 @@ def get_appconfig_connection_string() -> str | None:
 
 
 def supports_label_selection() -> bool:
-    """Return whether the active configuration store can serve a specific label.
+    """Return whether requests may be routed through :func:`config.loader.get_config_for_label`.
 
-    Azure App Configuration and the local emulator are label-aware; the legacy local JSON file is not.
+    Azure App Configuration serves each label separately. The local emulator holds a single label and
+    ``get_config_for_label`` answers every requested label from it; the legacy local JSON file has no labels.
     """
 
     return get_runtime_infra_mode() == "azure" or get_appconfig_connection_string() is not None

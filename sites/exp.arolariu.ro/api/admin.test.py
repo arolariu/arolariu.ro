@@ -2,14 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture
+def clean_loader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test a pristine in-memory snapshot and restore the module state afterwards."""
+
+    import config.loader as config_loader
+
+    for name, value in (
+        ("_config", {}),
+        ("_loaded", False),
+        ("_last_loaded_at", None),
+        ("_last_loaded_at_utc", None),
+        ("_load_count", 0),
+        ("_config_by_label", {}),
+    ):
+        monkeypatch.setattr(config_loader, name, value)
+
+
 class TestAdminPutConfig:
-    def test_put_persists_to_emulator_when_connection_string_set(self, client: TestClient, appconfig, monkeypatch):
-        monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
+    def test_put_persists_to_emulator_when_connection_string_set(self, client: TestClient, appconfig):
         appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
 
         with patch("api.admin.refresh_config") as refresh:
@@ -19,36 +37,26 @@ class TestAdminPutConfig:
         assert response.json() == {
             "key": "Site:Name",
             "value": "renamed.arolariu.ro",
+            "label": "DEVELOPMENT",
             "existed": True,
             "persisted": True,
+            "refreshed": True,
         }
         assert appconfig.settings[("Site:Name", "DEVELOPMENT")] == "renamed.arolariu.ro"
         refresh.assert_called_once_with()
 
-    def test_put_is_visible_to_label_scoped_readers_immediately(self, client: TestClient, appconfig, monkeypatch):
+    def test_put_is_visible_to_label_scoped_readers_immediately(self, client: TestClient, appconfig, clean_loader):
         import config.loader as config_loader
 
-        for name, value in (
-            ("_config", {}),
-            ("_loaded", False),
-            ("_last_loaded_at", None),
-            ("_last_loaded_at_utc", None),
-            ("_load_count", 0),
-            ("_config_by_label", {}),
-        ):
-            monkeypatch.setattr(config_loader, name, value)
-        monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
         appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
-        assert config_loader.get_config_for_label("DEVELOPMENT")["Site:Name"] == "dev.arolariu.ro"
+        assert config_loader.get_config_for_label("PRODUCTION")["Site:Name"] == "dev.arolariu.ro"
 
         response = client.put("/admin/api/config/Site:Name", json={"value": "renamed.arolariu.ro"})
 
         assert response.status_code == 200
-        assert config_loader.get_config_for_label("DEVELOPMENT")["Site:Name"] == "renamed.arolariu.ro"
+        assert config_loader.get_config_for_label("PRODUCTION")["Site:Name"] == "renamed.arolariu.ro"
 
-    def test_put_creates_a_new_key_with_201(self, client: TestClient, appconfig, monkeypatch):
-        monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
-
+    def test_put_creates_a_new_key_with_201(self, client: TestClient, appconfig):
         with patch("api.admin.refresh_config"):
             response = client.put("/admin/api/config/Site:Extra", json={"value": 5})
 
@@ -56,10 +64,33 @@ class TestAdminPutConfig:
         assert response.json()["existed"] is False
         assert appconfig.settings[("Site:Extra", "DEVELOPMENT")] == "5"
 
-    def test_put_reports_a_failed_persist_instead_of_editing_memory_only(self, client: TestClient, appconfig):
+    @pytest.mark.parametrize("label", ["development", " DEVELOPMENT "])
+    def test_put_normalizes_the_local_label(self, client: TestClient, appconfig, label):
+        with patch("api.admin.refresh_config"):
+            response = client.put("/admin/api/config/Site:Name", json={"value": "x", "label": label})
+
+        assert response.status_code == 201
+        assert response.json()["label"] == "DEVELOPMENT"
+        assert appconfig.settings == {("Site:Name", "DEVELOPMENT"): "x"}
+
+    @pytest.mark.parametrize("label", ["PRODUCTION", "staging"])
+    def test_put_rejects_a_label_the_local_emulator_never_serves(self, client: TestClient, appconfig, label):
+        response = client.put("/admin/api/config/Site:Name", json={"value": "x", "label": label})
+
+        assert response.status_code == 400
+        assert "DEVELOPMENT" in response.json()["error"]
+        assert appconfig.settings == {}
+
+    def test_put_reports_a_failed_persist_without_leaking_the_provider_error(self, client: TestClient, appconfig):
         class BrokenClient:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc_info):
+                return None
+
             def add_configuration_setting(self, setting):
-                raise OSError("emulator down")
+                raise OSError("emulator down at http://internal-host:8483")
 
         import config.emulator as emulator
 
@@ -68,9 +99,40 @@ class TestAdminPutConfig:
 
         assert response.status_code == 500
         assert "Failed to persist" in response.json()["error"]
+        assert "internal-host" not in response.text
 
-    def test_put_stays_in_memory_without_a_connection_string(self, client: TestClient):
+    def test_put_reports_a_failed_refresh_after_a_committed_write(self, client: TestClient, appconfig):
+        with patch("api.admin.refresh_config", side_effect=RuntimeError("emulator went away")):
+            response = client.put("/admin/api/config/Site:Name", json={"value": "x"})
+
+        assert response.status_code == 201
+        assert response.json()["persisted"] is True
+        assert response.json()["refreshed"] is False
+        assert "emulator went away" not in response.text
+        assert appconfig.settings[("Site:Name", "DEVELOPMENT")] == "x"
+
+    def test_put_keeps_blocking_sdk_calls_off_the_event_loop(self, client: TestClient, appconfig):
+        on_event_loop: list[bool] = []
+
+        def record_thread(*_args: object) -> bool:
+            try:
+                asyncio.get_running_loop()
+                on_event_loop.append(True)
+            except RuntimeError:
+                on_event_loop.append(False)
+            return False
+
+        with (
+            patch("api.admin.write_emulator_value", side_effect=record_thread),
+            patch("api.admin.refresh_config", side_effect=lambda: record_thread()),
+        ):
+            response = client.put("/admin/api/config/Site:Name", json={"value": "x"})
+
+        assert response.status_code == 201
+        assert on_event_loop == [False, False]
+
+    def test_put_stays_in_memory_without_a_connection_string(self, client: TestClient, clean_loader):
         response = client.put("/admin/api/config/Site:Name", json={"value": "ephemeral"})
 
-        assert response.status_code in {200, 201}
-        assert "persisted" not in response.json()
+        assert response.status_code == 201
+        assert response.json() == {"key": "Site:Name", "value": "ephemeral", "existed": False}

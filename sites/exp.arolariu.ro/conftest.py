@@ -21,6 +21,15 @@ class FakeAppConfigurationClient:
 
     def __init__(self) -> None:
         self.settings: dict[tuple[str, str], str] = {}
+        self.open_clients = 0
+        self.closed_clients = 0
+
+    def __enter__(self) -> FakeAppConfigurationClient:
+        self.open_clients += 1
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.closed_clients += 1
 
     def add_configuration_setting(self, setting: ConfigurationSetting) -> ConfigurationSetting:
         identity = (setting.key, setting.label)

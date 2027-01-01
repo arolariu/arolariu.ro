@@ -23,8 +23,11 @@ logger = logging.getLogger(__name__)
 
 type SeedOverrides = dict[str, str]
 
-SEED_LABEL = "DEVELOPMENT"
+LOCAL_LABEL = "DEVELOPMENT"
+"""The one label the local emulator holds: seeding, reads, and admin edits all use it."""
+
 _OVERRIDE_PREFIX = "EXP_SEED_OVERRIDE__"
+_PLACEHOLDER_PREFIX = "<replace-"
 _CONNECTION_TIMEOUT_SECONDS = 5
 _READ_TIMEOUT_SECONDS = 10
 _RETRY_TOTAL = 2
@@ -80,29 +83,40 @@ def load_emulator_config(label: str) -> dict[str, str]:
     """Load every key stored under ``label`` from the emulator.
 
     Raises:
-        RuntimeError: The emulator is unreachable or rejected the request. exp never serves an empty snapshot.
+        RuntimeError: The emulator is unreachable, rejected the request, or holds no keys under ``label``. exp
+            never serves an empty snapshot.
     """
 
     try:
-        client = _create_client()
-        return {setting.key: setting.value or "" for setting in client.list_configuration_settings(label_filter=label)}
+        with _create_client() as client:
+            snapshot = {
+                setting.key: setting.value or "" for setting in client.list_configuration_settings(label_filter=label)
+            }
     except Exception as exception:
         raise RuntimeError(
             f"Failed to load configuration (label={label}) from the App Configuration emulator: "
             f"{type(exception).__name__}"
         ) from exception
 
+    if not snapshot:
+        raise RuntimeError(
+            f"The App Configuration emulator holds no keys under label {label}; "
+            "point EXP_SEED_FILE at a seed file (copy config.local.example.json to config.local.json) to seed it"
+        )
+
+    return snapshot
+
 
 def write_emulator_value(key: str, value: str, label: str) -> bool:
     """Persist one value and return ``True`` when the key already existed."""
 
-    client = _create_client()
     setting = ConfigurationSetting(key=key, value=value, label=label)
-    try:
-        client.add_configuration_setting(setting)
-    except ResourceExistsError:
-        client.set_configuration_setting(setting)
-        return True
+    with _create_client() as client:
+        try:
+            client.add_configuration_setting(setting)
+        except ResourceExistsError:
+            client.set_configuration_setting(setting)
+            return True
 
     return False
 
@@ -123,7 +137,10 @@ def _read_seed_file(seed_path: Path) -> dict[str, str]:
             f"Seed file {seed_path} does not exist; copy config.local.example.json to config.local.json and edit it"
         )
 
-    payload = json.loads(seed_path.read_text(encoding="utf-8"))
+    try:
+        payload = json.loads(seed_path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exception:
+        raise ValueError(f"Seed file {seed_path} is not valid JSON: {exception}") from exception
     if not isinstance(payload, dict):
         raise ValueError(f"Seed file {seed_path} must contain a JSON object, but contains {type(payload).__name__}")
 
@@ -135,31 +152,53 @@ def _canonical_key(key: str, known_keys: Iterable[str]) -> str:
     return lookup.get(key.lower(), key)
 
 
+def _unfilled_required_keys(entries: Mapping[str, str], skipped: Iterable[str]) -> list[str]:
+    """Return required keys whose seed value is still the ``<replace-...>`` placeholder from the example file."""
+
+    registry = get_config_registry()
+    overridden = set(skipped)
+    return sorted(
+        key
+        for key, value in entries.items()
+        if key not in overridden
+        and value.startswith(_PLACEHOLDER_PREFIX)
+        and key in registry
+        and registry[key].required_in_documents
+    )
+
+
 def seed_emulator(seed_path: Path, overrides: SeedOverrides, label: str) -> SeedResult:
     """Seed the emulator from a developer-owned JSON file.
 
     Developer keys are added only when missing, so values edited later through ``/admin`` survive restarts.
-    ``overrides`` carry AppHost-owned infrastructure keys that are upserted on every start.
+    ``overrides`` carry AppHost-owned infrastructure keys that are upserted on every start. A required key that still
+    holds the example file's ``<replace-...>`` placeholder stops the seeding, so a half-filled file cannot start exp.
     """
 
     entries = _read_seed_file(seed_path)
     known_keys = [*get_config_registry(), *entries]
     resolved_overrides = {_canonical_key(key, known_keys): value for key, value in overrides.items()}
-    client = _create_client()
+    unfilled = _unfilled_required_keys(entries, resolved_overrides)
+    if unfilled:
+        raise ValueError(
+            f"Seed file {seed_path}: replace the placeholder values (the '{_PLACEHOLDER_PREFIX}...' text from the "
+            f"example file) for these required keys: {', '.join(unfilled)}"
+        )
 
     added = preserved = 0
-    for key, value in entries.items():
-        if key in resolved_overrides:
-            continue
+    with _create_client() as client:
+        for key, value in entries.items():
+            if key in resolved_overrides:
+                continue
 
-        try:
-            client.add_configuration_setting(ConfigurationSetting(key=key, value=value, label=label))
-            added += 1
-        except ResourceExistsError:
-            preserved += 1
+            try:
+                client.add_configuration_setting(ConfigurationSetting(key=key, value=value, label=label))
+                added += 1
+            except ResourceExistsError:
+                preserved += 1
 
-    for key, value in resolved_overrides.items():
-        client.set_configuration_setting(ConfigurationSetting(key=key, value=value, label=label))
+        for key, value in resolved_overrides.items():
+            client.set_configuration_setting(ConfigurationSetting(key=key, value=value, label=label))
 
     return SeedResult(added=added, preserved=preserved, upserted=len(resolved_overrides))
 
@@ -171,10 +210,10 @@ def seed_emulator_from_environment() -> SeedResult | None:
     if get_runtime_infra_mode() != "local" or get_appconfig_connection_string() is None or not seed_file:
         return None
 
-    result = seed_emulator(Path(seed_file), read_seed_overrides(os.environ), SEED_LABEL)
+    result = seed_emulator(Path(seed_file), read_seed_overrides(os.environ), LOCAL_LABEL)
     logger.info(
         "Seeded the App Configuration emulator (label=%s): %d added, %d preserved, %d upserted",
-        SEED_LABEL,
+        LOCAL_LABEL,
         result.added,
         result.preserved,
         result.upserted,

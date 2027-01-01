@@ -21,10 +21,12 @@ examples, not an exhaustive inventory.
 - Tests use `*.test.py`, not `test_*.py`.
 - Feature flags use bare catalog names and the `FeatureManagement:` storage prefix.
 - `requirements-dev.txt` includes `requirements.txt`; install one, not both.
-- Local mode with `EXP_APPCONFIG_CONNECTION_STRING` reads the App Configuration emulator (label `DEVELOPMENT`); `config/emulator.py` owns
-  seeding from `config.local.json` (add-missing for developer keys, upsert for `EXP_SEED_OVERRIDE__*` keys). `config.local.example.json` is
-  the committed example; the JSON loader without a connection string is deprecated.
-- Tests reach the emulator only through the `appconfig` fixture in `conftest.py`, which fakes the SDK client at `_create_client`.
+- Local mode with `EXP_APPCONFIG_CONNECTION_STRING` reads the App Configuration emulator's single label, `LOCAL_LABEL` (`DEVELOPMENT`), for
+  every caller; `config/emulator.py` owns seeding from `config.local.json` (add-missing for developer keys, upsert for
+  `EXP_SEED_OVERRIDE__*` keys). `config.local.example.json` is the committed example; the JSON loader without a connection string is
+  deprecated.
+- Tests reach the emulator only through the `appconfig` fixture in `conftest.py`, which fakes the SDK client at `_create_client`. Blocking
+  SDK calls reached from async handlers run through `run_in_threadpool`.
 
 ## Local Verification
 

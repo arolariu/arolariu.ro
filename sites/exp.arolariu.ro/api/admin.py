@@ -9,9 +9,10 @@ import os
 
 from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
-from config.emulator import write_emulator_value
-from config.loader import get_config, refresh_config, resolve_environment_label, update_config_value
+from config.emulator import LOCAL_LABEL, write_emulator_value
+from config.loader import get_config, refresh_config, update_config_value
 from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
 
 logger = logging.getLogger(__name__)
@@ -179,9 +180,8 @@ async def admin_put_config(
 
     When ``label`` is provided in the JSON body and the service runs in Azure
     mode, writes the value directly to Azure App Configuration for that label.
-    With a local App Configuration emulator, writes to it (default label: the
-    current environment) and refreshes the snapshot. Otherwise updates only
-    the in-memory snapshot.
+    With a local App Configuration emulator, writes to its single label and
+    refreshes the snapshot. Otherwise updates only the in-memory snapshot.
     """
 
     auth_error = _require_auth(authorization)
@@ -209,22 +209,45 @@ async def admin_put_config(
             return JSONResponse({"error": f"Failed to persist: {exc}"}, status_code=500)
 
     if not _is_azure_mode() and get_appconfig_connection_string() is not None:
-        emulator_label = str(label).strip() if label else resolve_environment_label()
-        try:
-            existed = write_emulator_value(key, str(value), emulator_label)
-            refresh_config()
-        except Exception as exc:
-            logger.warning("Failed to set config key '%s' (label=%s): %s", key, emulator_label, exc)
-            return JSONResponse({"error": f"Failed to persist: {exc}"}, status_code=500)
-
-        return JSONResponse(
-            {"key": key, "value": str(value), "existed": existed, "persisted": True},
-            status_code=200 if existed else 201,
-        )
+        return await _put_emulator_value(key, str(value), label)
 
     existed = update_config_value(key, str(value))
     status = 200 if existed else 201
     return JSONResponse({"key": key, "value": str(value), "existed": existed}, status_code=status)
+
+
+async def _put_emulator_value(key: str, value: str, requested_label: object) -> Response:
+    """Persist one edit to the local emulator without blocking the event loop.
+
+    The emulator holds a single label, so an explicit label is accepted only when it names that label; anything
+    else would be stored under a label no reader ever serves.
+    """
+
+    label = str(requested_label).strip().upper() if requested_label else LOCAL_LABEL
+    if label != LOCAL_LABEL:
+        return JSONResponse(
+            {"error": f"The local emulator holds only label {LOCAL_LABEL}; cannot write label '{requested_label}'"},
+            status_code=400,
+        )
+
+    try:
+        existed = await run_in_threadpool(write_emulator_value, key, value, label)
+    except Exception:
+        logger.exception("Failed to set config key '%s' (label=%s)", key, label)
+        return JSONResponse({"error": "Failed to persist the value to the App Configuration emulator"}, status_code=500)
+
+    refreshed = True
+    try:
+        await run_in_threadpool(refresh_config)
+    except Exception:
+        # The write is committed; the next scheduled refresh publishes it.
+        logger.exception("Persisted config key '%s' (label=%s) but could not refresh the snapshot", key, label)
+        refreshed = False
+
+    return JSONResponse(
+        {"key": key, "value": value, "label": label, "existed": existed, "persisted": True, "refreshed": refreshed},
+        status_code=200 if existed else 201,
+    )
 
 
 # ---------------------------------------------------------------------------

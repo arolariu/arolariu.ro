@@ -92,6 +92,34 @@ class TestSeed:
         with pytest.raises(FileNotFoundError, match=r"config\.local\.json"):
             emulator.seed_emulator(tmp_path / "config.local.json", {}, "DEVELOPMENT")
 
+    def test_seed_reads_a_file_written_with_a_utf8_byte_order_mark(self, appconfig, tmp_path):
+        seed_path = tmp_path / "config.local.json"
+        seed_path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"Site:Name": "dev"}).encode("utf-8"))
+
+        result = emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert result.added == 1
+        assert appconfig.settings[("Site:Name", "DEVELOPMENT")] == "dev"
+
+    def test_seed_names_the_file_when_the_json_is_malformed(self, appconfig, tmp_path):
+        seed_path = tmp_path / "config.local.json"
+        seed_path.write_text("{ not json", encoding="utf-8")
+
+        with pytest.raises(ValueError, match=r"config\.local\.json"):
+            emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+    def test_seed_rejects_unfilled_placeholders_by_key_name(self, appconfig, tmp_path):
+        seed_path = _write_seed(
+            tmp_path,
+            {"Auth:Clerk:PublishableKey": "<replace-with-clerk-publishable-key>", "Site:Name": "dev"},
+        )
+
+        with pytest.raises(ValueError, match="Auth:Clerk:PublishableKey") as error:
+            emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert "<replace-with" not in str(error.value)
+        assert appconfig.settings == {}
+
 
 class TestReadSeedOverrides:
     def test_read_seed_overrides_maps_double_underscore_to_colon(self):
@@ -119,8 +147,40 @@ class TestLoadAndWrite:
 
         assert emulator.load_emulator_config("DEVELOPMENT") == {"Site:Name": "dev"}
 
+    def test_load_emulator_config_raises_when_the_label_holds_no_keys(self, appconfig):
+        appconfig.settings[("Site:Name", "PRODUCTION")] = "prod"
+
+        with pytest.raises(RuntimeError, match=r"DEVELOPMENT.*EXP_SEED_FILE"):
+            emulator.load_emulator_config("DEVELOPMENT")
+
+    def test_every_operation_closes_its_client(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Site:Name": "dev"})
+
+        emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+        emulator.load_emulator_config("DEVELOPMENT")
+        emulator.write_emulator_value("Site:Name", "renamed", "DEVELOPMENT")
+
+        assert appconfig.open_clients == 3
+        assert appconfig.closed_clients == 3
+
+    def test_create_client_requires_a_connection_string(self):
+        with pytest.raises(RuntimeError, match="EXP_APPCONFIG_CONNECTION_STRING"):
+            emulator._create_client()
+
+    def test_create_client_builds_an_sdk_client_from_the_connection_string(self, monkeypatch):
+        monkeypatch.setenv("EXP_APPCONFIG_CONNECTION_STRING", "Endpoint=http://localhost:8483;Id=a;Secret=dGVzdA==")
+
+        with emulator._create_client() as client:
+            assert client.__class__.__name__ == "AzureAppConfigurationClient"
+
     def test_load_emulator_config_raises_when_emulator_unreachable(self, monkeypatch):
         class UnreachableClient:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc_info):
+                return None
+
             def list_configuration_settings(self, *, label_filter: str):
                 raise ServiceRequestError("connection refused")
 

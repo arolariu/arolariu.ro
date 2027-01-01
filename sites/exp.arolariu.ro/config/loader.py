@@ -13,12 +13,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from config.emulator import load_emulator_config
+from config.emulator import LOCAL_LABEL, load_emulator_config
 from config.settings import (
     get_appconfig_connection_string,
     get_refresh_interval_seconds,
     get_runtime_infra_mode,
-    supports_label_selection,
 )
 from telemetry.bootstrap import (
     record_config_load_metric,
@@ -177,18 +176,15 @@ def _load_config_for_infrastructure(infra: str) -> ConfigSnapshot:
         return _load_azure_config()
 
     if get_appconfig_connection_string() is not None:
-        return load_emulator_config(resolve_environment_label())
+        return load_emulator_config(LOCAL_LABEL)
 
     return _load_local_config()
 
 
 def _load_config_for_label(label: str) -> ConfigSnapshot:
-    """Load one label from the active label-aware store."""
+    """Load one Azure App Configuration label."""
 
-    if get_runtime_infra_mode() == "azure":
-        return _load_azure_config(label=label)
-
-    return load_emulator_config(label)
+    return _load_azure_config(label=label)
 
 
 def load_config() -> ConfigSnapshot:
@@ -272,17 +268,15 @@ _ALLOWED_LABELS: frozenset[str] = frozenset({"DEVELOPMENT", "PRODUCTION"})
 def get_config_for_label(label: str) -> ConfigSnapshot:
     """Return a configuration snapshot for the given App Configuration label.
 
-    Only ``DEVELOPMENT`` and ``PRODUCTION`` labels are accepted. Unknown labels
-    fall back to the default snapshot. When the active store is not label-aware
-    (the legacy local JSON file), the label is ignored and the standard
-    :func:`get_config` snapshot is returned.
+    Only ``DEVELOPMENT`` and ``PRODUCTION`` labels are accepted. Unknown labels fall back to the default
+    snapshot. The local emulator (and the legacy local JSON file) hold a single live label
+    (:data:`config.emulator.LOCAL_LABEL`), so a local exp serves its default snapshot for every requested label:
+    callers such as the API always ask for ``PRODUCTION``, whichever environment they run in. Only Azure App
+    Configuration is label-aware.
     """
 
     label = label.strip().upper()
-    if label not in _ALLOWED_LABELS:
-        return get_config()
-
-    if not supports_label_selection():
+    if label not in _ALLOWED_LABELS or get_runtime_infra_mode() != "azure":
         return get_config()
 
     refresh_interval = get_refresh_interval_seconds(allow_zero=True)
