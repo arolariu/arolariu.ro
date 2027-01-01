@@ -85,7 +85,7 @@ function localConfigurationNextAction(issues: readonly string[]): string {
     return "Restore sites/exp.arolariu.ro/config.local.example.json with 'git restore sites/exp.arolariu.ro/config.local.example.json', then rerun setup.";
   }
   if (issues.includes(LOCAL_CONFIGURATION_MISSING_ISSUE)) {
-    return "Copy sites/exp.arolariu.ro/config.local.example.json to sites/exp.arolariu.ro/config.local.json, replace every <replace-...> value (Aspire and selfhost overwrite the endpoint keys), then rerun setup.";
+    return "Copy sites/exp.arolariu.ro/config.local.example.json to sites/exp.arolariu.ro/config.local.json only if that file is still absent (never over an existing one), replace every <replace-...> value (Aspire and selfhost overwrite the endpoint keys), then rerun setup.";
   }
   if (issues.includes(LOCAL_CONFIGURATION_UNREADABLE_ISSUE)) {
     return "Make sites/exp.arolariu.ro/config.local.json readable by the current user, then rerun setup.";
@@ -710,7 +710,7 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
     }
 
     let facts = initialOutcome.value;
-    // Local configuration does not depend on any Python mutation, so the initial observation is the verdict.
+    // A phase that stops early, or only plans its actions, has no later observation, so it reports this one.
     const initialConfigurationIssues = facts.configurationIssues;
     // A missing or incomplete seed stays missing whatever the planned actions do, so a dry run cannot report it as merely planned.
     const reportConfiguration = (result: Omit<SetupPhaseResult, "durationMs">): Omit<SetupPhaseResult, "durationMs"> =>
@@ -742,6 +742,7 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
     if ("result" in pipOutcome) {
       return reportConfiguration(pipOutcome.result);
     }
+    facts = pipOutcome.facts;
 
     if (plannedActions.length > 0) {
       return reportConfiguration({
@@ -753,14 +754,16 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
       });
     }
 
-    // exp reads its local configuration only from `config.local.json`; setup reports it but never writes it.
-    if (initialConfigurationIssues.length > 0) {
+    // exp reads its local configuration only from `config.local.json`; setup reports it but never writes it. The dependency steps can
+    // run for minutes, so the verdict is the last observation (the facts refreshed after them), not the one taken before they ran.
+    const configurationIssues = facts.configurationIssues;
+    if (configurationIssues.length > 0) {
       return {
         id: "python",
         status: "degraded",
         summary: "The Python toolchain is ready, but sites/exp.arolariu.ro/config.local.json is missing or incomplete.",
-        evidence: [...evidence, ...initialConfigurationIssues],
-        nextActions: [localConfigurationNextAction(initialConfigurationIssues)],
+        evidence: [...evidence, ...configurationIssues],
+        nextActions: [localConfigurationNextAction(configurationIssues)],
       };
     }
 

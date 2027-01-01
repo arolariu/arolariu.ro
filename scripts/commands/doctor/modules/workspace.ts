@@ -26,6 +26,7 @@ import {
   boundCommandExcerpt,
   boundEvidence,
   diagnosticResult,
+  escapeControlCharacters,
   moduleRunContext,
   normalizeErrorForReport,
   skippedDiagnostic,
@@ -916,9 +917,10 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
       }
     }
     for (const directory of directories) {
-      yield* inspectDirectory(directory, (name) => name === ".env" || name.startsWith(".env."));
+      // Windows and macOS file systems ignore letter case, so `.ENV` is loaded like `.env`.
+      yield* inspectDirectory(directory, (name) => name.toLowerCase() === ".env" || name.toLowerCase().startsWith(".env."));
     }
-    yield* inspectDirectory("sites/exp.arolariu.ro", (name) => LEGACY_EXP_CONFIG_FILES.includes(name));
+    yield* inspectDirectory("sites/exp.arolariu.ro", (name) => LEGACY_EXP_CONFIG_FILES.includes(name.toLowerCase()));
 
     if (legacy.length > 0 || inaccessible.length > 0) {
       return issueDiagnostic(context, startedAt, {
@@ -928,8 +930,9 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
         summary: "Legacy configuration files that no longer have any effect are present.",
         evidence: boundEvidence(
           [
-            ...legacy.toSorted().map((path) => `Legacy configuration file: ${path}`),
-            ...inaccessible.map((detail) => `Inaccessible: ${detail}`),
+            // A file name can hold an escape sequence, which the report rejects rather than prints.
+            ...legacy.toSorted().map((path) => `Legacy configuration file: ${escapeControlCharacters(path)}`),
+            ...inaccessible.map((detail) => `Inaccessible: ${escapeControlCharacters(detail)}`),
           ],
           context.options.verbose,
         ),

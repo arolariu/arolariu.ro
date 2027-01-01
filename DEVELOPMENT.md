@@ -84,9 +84,10 @@ Local data persists across restarts. First use initializes the four-persona scen
 confirmed **Reset local data** action is the destructive path. Review the
 [owned-store scope and recovery behavior](infra/Local/readme.md#persistent-data-and-explicit-reset) before using it.
 
-Local configuration lives only in the App Configuration emulator, served by exp. Before the first run, create the gitignored seed file once:
-`Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json`, fill in your values, and run
-`npm run setup`, which reports a missing or incomplete file; afterwards edit values through the exp admin UI at
+Local configuration lives only in the App Configuration emulator, served by exp. Before the first run, create the gitignored seed file once,
+only if it does not exist yet (`Copy-Item` overwrites an existing file):
+`if (-not (Test-Path sites/exp.arolariu.ro/config.local.json)) { Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json }`,
+fill in your values, and run `npm run setup`, which reports a missing or incomplete file; afterwards edit values through the exp admin UI at
 `http://localhost:5002/admin`.
 
 > **Pressing F5 in VS Code / Visual Studio 2026** runs the same AppHost — the only difference is the IDE attaches a debugger.
@@ -554,9 +555,10 @@ those files by hand. exp seeds only the keys its store lacks, so a key the store
 `/admin` page of the running exp service as well. `npm run setup` also reports a `config.local.json` whose required keys are missing, empty,
 or still the template's `<replace-with-…>` placeholder. Setup marks that Python phase `degraded` and still finishes ("ready with degraded
 capabilities"), because the toolchain itself is ready and setup never writes the file; `npm run doctor` fails its `python.configuration`
-check for the same file until it is complete. Aspire and selfhost overwrite the endpoint keys (`Endpoints:Database:*`,
-`Endpoints:Service:Api`, `Endpoints:Storage:Blob`, `Site:Url`), so setup and doctor accept their template placeholders; standalone
-`npm run dev:exp` sets no overrides and needs real values for them.
+check for the same file until it is complete. `npm run setup -- --dry-run` reports the same `degraded` verdict beside its planned actions,
+but it prepares nothing, so the toolchain it lists is not ready until a real run. Aspire and selfhost overwrite the endpoint keys
+(`Endpoints:Database:*`, `Endpoints:Service:Api`, `Endpoints:Storage:Blob`, `Site:Url`), so setup and doctor accept their template
+placeholders; standalone `npm run dev:exp` sets no overrides and needs real values for them.
 
 ### Required Configuration Keys
 

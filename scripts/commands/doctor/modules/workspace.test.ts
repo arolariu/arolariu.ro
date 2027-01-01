@@ -895,6 +895,26 @@ describe("workspaceDoctorModule", () => {
     expect(diagnostic.evidence.some((line) => line.startsWith("Inaccessible: sites/broken"))).toBe(true);
   });
 
+  it("legacyConfigFiles_matchesNamesInAnyLetterCase", async () => {
+    const legacy = [".ENV", ".Env.Local", "sites/arolariu.ro/.ENV", "sites/exp.arolariu.ro/Config.Docker.JSON"];
+    const fixture = await createWorkspaceFixture({extraFiles: legacy, options: {verbose: true}});
+
+    const diagnostic = resultById(await fixture.run(), "workspace.legacy-config-files");
+
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toEqual(legacy.toSorted().map((path) => `Legacy configuration file: ${path}`));
+  });
+
+  // Windows cannot create a file name with a control character, so this case runs on the Linux and macOS runners.
+  it.skipIf(process.platform === "win32")("legacyConfigFiles_showsControlCharactersInANameInsteadOfAbortingTheReport", async () => {
+    const fixture = await createWorkspaceFixture({extraFiles: ["sites/arolariu.ro/.env.\u001B[31mred"], options: {verbose: true}});
+
+    const diagnostic = resultById(await fixture.run(), "workspace.legacy-config-files");
+
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toEqual(["Legacy configuration file: sites/arolariu.ro/.env.\\x1b[31mred"]);
+  });
+
   it("legacyConfigFiles_whenAbsent_passes", async () => {
     const fixture = await createWorkspaceFixture({
       extraFiles: [

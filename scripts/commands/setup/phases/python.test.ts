@@ -711,7 +711,39 @@ describe("exp local configuration readiness", () => {
     expect(result.evidence).toContain("config.local.json is missing.");
     expect(result.nextActions.join("\n")).toContain("sites/exp.arolariu.ro/config.local.example.json");
     expect(result.nextActions.join("\n")).toContain("sites/exp.arolariu.ro/config.local.json");
+    // The file could appear between the inspection and the copy, so the advice never tells the developer to overwrite it.
+    expect(result.nextActions.join("\n")).toContain("only if that file is still absent");
     expect(harness.actionIds).toEqual(["python.pip.upgrade", "python.dependencies.install"]);
+  });
+
+  it("reports the configuration observed after the dependency steps, not the one seen before them", async () => {
+    // The dependency install runs for minutes; a seed file created meanwhile must not leave the phase degraded.
+    const harness = await createHarness({
+      pythonOutcomes: [
+        availableOutcome({configurationIssues: ["config.local.json is missing."]}),
+        availableOutcome({configurationIssues: ["config.local.json is missing."]}),
+        availableOutcome({configurationIssues: []}),
+      ],
+    });
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("succeeded");
+    expect(result.evidence).not.toContain("config.local.json is missing.");
+    expect(result.nextActions).toEqual([]);
+  });
+
+  it("reports a seed problem that appears while the dependency steps run", async () => {
+    const issue = "config.local.json is not a valid JSON object.";
+    const harness = await createHarness({
+      pythonOutcomes: [availableOutcome(), availableOutcome(), availableOutcome({configurationIssues: [issue]})],
+    });
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain(issue);
+    expect(result.nextActions.join("\n")).toContain("valid JSON object");
   });
 
   it("degrades and names the key when config.local.json lacks a required key", async () => {

@@ -180,6 +180,22 @@ export function normalizeErrorForReport(error: unknown, fallbackMessage: string)
   return isUsableErrorText(normalized) ? normalized : fallbackMessage;
 }
 
+/**
+ * Renders text that may hold control characters, such as a file name, as printable text.
+ *
+ * @param value - Raw text.
+ * @returns The text with every C0 and C1 control character (and DEL) shown as `\xNN`, so an escape sequence in it can never reach the
+ * report or a terminal.
+ */
+export function escapeControlCharacters(value: string): string {
+  return [...value]
+    .map((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code < 0x20 || (code >= 0x7f && code <= 0x9f) ? `\\x${code.toString(16).padStart(2, "0")}` : character;
+    })
+    .join("");
+}
+
 // ============================================================================
 // Diagnostic factories
 // ============================================================================
