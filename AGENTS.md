@@ -93,8 +93,8 @@ dotnet test sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/arolariu.B
 
 ### Local Development Modes
 
-**Aspire is the default.** Applications run natively with hot reload while SQL Server, the Cosmos emulator, Azurite, and Redis run through
-Rancher Desktop or Podman Desktop. The Aspire dashboard is available at `https://localhost:17080`.
+**Aspire is the default.** Applications run natively with hot reload while SQL Server, the Cosmos emulator, Azurite, Redis, and the App
+Configuration emulator run through Rancher Desktop or Podman Desktop. The Aspire dashboard is available at `https://localhost:17080`.
 
 **Selfhost is the container-parity mode.** Use it for container behavior, deployment-parity, or image audits.
 

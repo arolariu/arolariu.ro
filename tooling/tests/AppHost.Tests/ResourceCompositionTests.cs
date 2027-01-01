@@ -252,7 +252,7 @@ public sealed class ResourceCompositionTests
       .OfType<HealthCheckAnnotation>().Any(annotation => annotation.Key == "azurite-bootstrap"));
   }
 
-  /// <summary>Verifies restarts retain all four named infrastructure volumes.</summary>
+  /// <summary>Verifies restarts retain all five named infrastructure volumes.</summary>
   [TestMethod]
   public void Compose_Infrastructure_PreservesDataVolumes()
   {
@@ -260,7 +260,7 @@ public sealed class ResourceCompositionTests
     string?[] volumes = graph.Builder.Resources.SelectMany(resource => resource.Annotations
       .OfType<ContainerMountAnnotation>()).Select(mount => mount.Source).ToArray();
     foreach (string volume in new[] { "arolariu-mssql-data-16.0.4305.5", "arolariu-cosmos-data-en20261008",
-      "arolariu-azurite-data-3.35.0", "arolariu-redis-data-8.6.3" })
+      "arolariu-azurite-data-3.35.0", "arolariu-redis-data-8.6.3", "arolariu-appconfig-data-1.2.0" })
     {
       CollectionAssert.Contains(volumes, volume);
     }
@@ -275,7 +275,7 @@ public sealed class ResourceCompositionTests
   [DataRow("storage", "mcr.microsoft.com/azure-storage/azurite@sha256:647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37")]
   [DataRow("mssql", "mcr.microsoft.com/mssql/server@sha256:cf8f0ab2ebe61feec2eed2629061a07d247f791c2a8ddda74a4ac9f06a291718")]
   [DataRow("redis", "docker.io/library/redis@sha256:4d25e2fe601f7ffaeb4437cb6ced3518bc36edf34ebe98863c80836943d94529")]
-  [DataRow("appconfig", "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator@sha256:bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51")]
+  [DataRow("appconfig", "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator@sha256:f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000")]
   public void Compose_InfrastructureImages_UsesImmutableDigests(string name, string expectedImage)
   {
     var graph = CreateGraph();
@@ -306,7 +306,7 @@ public sealed class ResourceCompositionTests
 
   /// <summary>Verifies the configuration emulator keeps its data in one named volume and exposes fixed loopback port 8483.</summary>
   [TestMethod]
-  public void Compose_AppConfiguration_UsesPinnedImageAndSinglePersistedVolume()
+  public async Task Compose_AppConfiguration_UsesPinnedImageAndSinglePersistedVolume()
   {
     var graph = CreateGraph();
     IResource appConfiguration = graph.Infrastructure.Configuration.Resource;
@@ -317,10 +317,22 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual(ContainerMountType.Volume, mounts[0].Type);
     Assert.IsFalse(mounts[0].IsReadOnly);
     ContainerImageAnnotation image = appConfiguration.Annotations.OfType<ContainerImageAnnotation>().Single();
-    Assert.AreEqual("bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51", image.SHA256);
+    Assert.AreEqual("f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000", image.SHA256);
     EndpointAnnotation endpoint = appConfiguration.Annotations.OfType<EndpointAnnotation>().Single();
     Assert.AreEqual(8483, endpoint.Port);
     Assert.AreEqual("http", endpoint.UriScheme);
+    // A proxied endpoint is the loopback-only guard: without it the container publishes on every interface.
+    Assert.IsTrue(endpoint.IsProxied);
+
+    Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, appConfiguration);
+    Assert.AreEqual("true", environment["Tenant__HmacSha256Enabled"]);
+    Assert.AreEqual("arolariu-local", environment["Tenant__AccessKeys__0__Id"]);
+    string secret = (string)environment["Tenant__AccessKeys__0__Secret"];
+    Assert.AreEqual(Constants.AppConfigurationHmacSecret, secret);
+    // The emulator binds the secret as byte[], so it must be valid base64.
+    Assert.IsGreaterThan(0, Convert.FromBase64String(secret).Length);
+    Assert.AreEqual("true", environment["Tenant__AnonymousAuthEnabled"]);
+    Assert.AreEqual("Owner", environment["Authentication__Anonymous__AnonymousUserRole"]);
   }
 
   /// <summary>Verifies Cosmos ownership partition paths stay unchanged.</summary>

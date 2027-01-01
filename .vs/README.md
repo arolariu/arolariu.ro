@@ -6,7 +6,8 @@ This solution's VS 2026 setup is tuned for **Aspire-mode** full-stack developmen
 
 Open `arolariu.slnx`, then set AppHost (`tooling/src/AppHost`) as the startup project. F5 launches:
 
-1. Aspire's native infrastructure containers (SQL Server, Cosmos vNext emulator, Azurite, Redis) via `tooling/src/AppHost/Program.cs`
+1. Aspire's native infrastructure containers (SQL Server, Cosmos vNext emulator, Azurite, Redis, App Configuration emulator) via
+   `tooling/src/AppHost/Program.cs`
 2. Native processes: exp (Python uvicorn), API (.NET), Website (Next.js), CV (SvelteKit), docs (Docusaurus), status (SvelteKit),
    local-bootstrap (.NET, one-shot scenario seed), local-identities (.NET)
 3. Aspire dashboard at `https://localhost:17080`; services reachable directly at their native ports (api: 5000, website: 3000, exp: 5002,

@@ -219,14 +219,14 @@ practices. It demonstrates modern software architecture patterns including:
 Before you begin, ensure you have the following bootstrap prerequisites installed — `npm run setup` prepares everything else below and never
 installs or upgrades Git, Node.js, or npm:
 
-|                                                            Tool                                                            |              Version              | Purpose                                                                                                                             |
-| :------------------------------------------------------------------------------------------------------------------------: | :-------------------------------: | :---------------------------------------------------------------------------------------------------------------------------------- |
-|            ![Git](https://img.shields.io/badge/Git-required-F05032?style=flat-square&logo=git&logoColor=white)             |                 —                 | Version control — must be installed and on `PATH`; probed by `npm run setup` (no minimum version enforced) — bootstrap prerequisite |
-| ![Node.js](https://img.shields.io/badge/Node.js-24.15%2B_or_26%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white) |      24.15.0+ (24.x) or ≥26       | JavaScript runtime — bootstrap prerequisite                                                                                         |
-|              ![npm](https://img.shields.io/badge/npm-11%2B-CB3837?style=flat-square&logo=npm&logoColor=white)              |               ≥11.x               | Package manager — bootstrap prerequisite                                                                                            |
-|            ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square&logo=dotnet&logoColor=white)            |               10.0                | Backend runtime and Aspire AppHost — prepared by `npm run setup`                                                                    |
-|                                                      Container engine                                                      | Rancher Desktop or Podman Desktop | Local SQL, Cosmos, Azurite, and Redis containers — selected/persisted by `npm run setup` (Docker Desktop is not supported)          |
-|          ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)          |               3.12                | Required for `exp` config service (FastAPI) — prepared by `npm run setup`                                                           |
+|                                                            Tool                                                            |              Version              | Purpose                                                                                                                                       |
+| :------------------------------------------------------------------------------------------------------------------------: | :-------------------------------: | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+|            ![Git](https://img.shields.io/badge/Git-required-F05032?style=flat-square&logo=git&logoColor=white)             |                 —                 | Version control — must be installed and on `PATH`; probed by `npm run setup` (no minimum version enforced) — bootstrap prerequisite           |
+| ![Node.js](https://img.shields.io/badge/Node.js-24.15%2B_or_26%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white) |      24.15.0+ (24.x) or ≥26       | JavaScript runtime — bootstrap prerequisite                                                                                                   |
+|              ![npm](https://img.shields.io/badge/npm-11%2B-CB3837?style=flat-square&logo=npm&logoColor=white)              |               ≥11.x               | Package manager — bootstrap prerequisite                                                                                                      |
+|            ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square&logo=dotnet&logoColor=white)            |               10.0                | Backend runtime and Aspire AppHost — prepared by `npm run setup`                                                                              |
+|                                                      Container engine                                                      | Rancher Desktop or Podman Desktop | Local SQL, Cosmos, Azurite, Redis, and App Configuration containers — selected/persisted by `npm run setup` (Docker Desktop is not supported) |
+|          ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)          |               3.12                | Required for `exp` config service (FastAPI) — prepared by `npm run setup`                                                                     |
 
 ### Quick Start
 
@@ -386,8 +386,9 @@ AppHost orchestrates the entire dev stack:
   certificate tooling and install a local CA. Confirm that trust-store change before starting.
 - **Apps run native** — .NET via `dotnet run`, Next.js / SvelteKit / status via their `dev` scripts, Docusaurus via its `start` script,
   Python `exp` via `uvicorn`. Hot reload is preserved on every runtime.
-- **Infrastructure runs in containers** — SQL Server, Cosmos DB vNext emulator, Azurite (Blob/Queue/Table), and Redis are spawned as native
-  Aspire integrations through the selected Rancher Desktop or Podman Desktop engine (no Docker Compose required).
+- **Infrastructure runs in containers** — SQL Server, Cosmos DB vNext emulator, Azurite (Blob/Queue/Table), Redis, and the Azure App
+  Configuration emulator are spawned as native Aspire integrations through the selected Rancher Desktop or Podman Desktop engine (no Docker
+  Compose required).
 - **Aspire dashboard** auto-opens at `https://localhost:17080` with live OpenTelemetry traces, metrics, logs, clickable URLs, and
   per-resource health badges.
 
@@ -422,6 +423,7 @@ verification commands.
 | Cosmos emulator      | `http://localhost:8081`                                            | vNext preview emulator                                                            |
 | Azurite              | `http://localhost:10000` (Blob) · `http://localhost:10001` (Queue) | Table endpoint uses a dynamic port (see dashboard)                                |
 | Redis                | `localhost:6379`                                                   |                                                                                   |
+| App Configuration    | `http://localhost:8483`                                            | Emulator for local configuration; loopback only, development credential           |
 
 ### Selfhost Mode (Containerized)
 

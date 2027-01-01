@@ -18,9 +18,11 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   through Aspire integrations (`AddSqlServer`, `AddAzureCosmosDB().RunAsEmulator()`, `AddAzureAppConfiguration().RunAsEmulator()`, and
   related resources) on the selected Rancher Desktop or Podman Desktop engine.
 - **App Configuration emulator**: resource `appconfig` listens on `http://localhost:8483` (loopback only) with a committed, non-secret HMAC
-  development credential (`Constants.AppConfigurationHmacId`/`AppConfigurationHmacSecret`) plus anonymous Owner access for the reset
-  command's REST calls. It is the local home of the exp configuration store; nothing reads or writes it yet, so exp still uses the JSON
-  overlay below until the follow-up change moves it over.
+  development credential (`Constants.AppConfigurationHmacId`/`AppConfigurationHmacSecret`) plus anonymous Owner access, so local tooling can
+  call its REST API without signing requests. That is a deliberate development-only trade-off: any process on this machine can read and
+  write the store, so keep only local development values in it (never production secrets). It is the local home of the exp configuration
+  store; nothing reads or writes it yet, so exp still uses the JSON overlay below until the follow-up change moves it over, and the existing
+  reset command leaves its volume untouched until that change teaches the reset about it.
 - **Configuration overlay**: Aspire copies the developer-owned `sites/exp.arolariu.ro/config.docker.json` into ignored `config.aspire.json`,
   then overlays Aspire-specific endpoints and credentials. Selfhost and Aspire do not rely on identical injected values.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
@@ -86,7 +88,7 @@ All five Aspire infrastructure images are pinned by immutable digest and paired 
 | SQL Server        | 2022 CU27+GDR, `16.0.4305.5` | `cf8f0ab2ebe61feec2eed2629061a07d247f791c2a8ddda74a4ac9f06a291718` | `arolariu-mssql-data-16.0.4305.5` |
 | Azurite           | `3.35.0`                     | `647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37` | `arolariu-azurite-data-3.35.0`    |
 | Redis             | `8.6.3`                      | `4d25e2fe601f7ffaeb4437cb6ced3518bc36edf34ebe98863c80836943d94529` | `arolariu-redis-data-8.6.3`       |
-| App Configuration | `1.2.0`                      | `bbb15b87e2cf4ae3b6c05b67e5cf64f5f8d5024f36c03e3e5fe4f82d93ea2e51` | `arolariu-appconfig-data-1.2.0`   |
+| App Configuration | `1.2.0`                      | `f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000` | `arolariu-appconfig-data-1.2.0`   |
 
 The corresponding C# constants include the release in their identifiers: `CosmosDataVolumeEn20261008`, `SqlDataVolumeV16_0_4305_5`,
 `AzuriteDataVolumeV3_35_0`, `RedisDataVolumeV8_6_3`, and `AppConfigurationDataVolumeV1_2_0`. Cosmos, Azurite, and Redis retain their
