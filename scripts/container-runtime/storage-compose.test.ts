@@ -34,7 +34,7 @@ describe("selfhost exp seed overrides", () => {
   it("point_every_endpoint_at_a_service_name_instead_of_localhost", async () => {
     // Act
     const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
-    const overrides = compose.split("\n").filter((line) => line.includes(OVERRIDE_PREFIX));
+    const overrides = compose.split("\n").filter((line) => line.includes(OVERRIDE_PREFIX) && !line.includes("Site__Url"));
 
     // Assert
     expect(overrides.join("\n")).toContain("Server=mssql,1433;");
@@ -42,6 +42,16 @@ describe("selfhost exp seed overrides", () => {
     expect(overrides.join("\n")).toContain("http://azurite:10000/devstoreaccount1");
     expect(overrides.join("\n")).toContain("http://api:8080");
     expect(overrides.join("\n")).not.toMatch(/localhost|127\.0\.0\.1/u);
+  });
+
+  it("publish_the_website_url_of_the_frontend_container_not_a_service_name", async () => {
+    // Act
+    const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
+    const frontend = await repositoryFile("infra/Local/Frontend/docker-compose.yml");
+
+    // Assert
+    expect(compose).toContain("EXP_SEED_OVERRIDE__Site__Url=http://localhost:3000");
+    expect(frontend).toContain('- "3000:3000"');
   });
 
   it("take_the_sql_password_from_the_sql_containers_own_variable", async () => {
@@ -91,6 +101,22 @@ describe("local App Configuration emulator definitions", () => {
     // Assert
     expect(compose).toContain(
       `EXP_APPCONFIG_CONNECTION_STRING=Endpoint=http://appconfig:8483;Id=${constant(constants, "AppConfigurationHmacId")};Secret=${constant(constants, "AppConfigurationHmacSecret")}`,
+    );
+  });
+
+  it.each([
+    ["sites/exp.arolariu.ro/project.json", "localhost"],
+    ["scripts/container-runtime/image.ts", "host.docker.internal"],
+  ] as const)("%s_reaches_the_emulator_with_the_apphost_port_and_credential", async (file, host) => {
+    // Arrange
+    const source = await repositoryFile(file);
+    const constants = await repositoryFile("tooling/src/AppHost/Constants.cs");
+    const port = /AppConfigurationPort\s*=\s*(?<port>\d+)/u.exec(constants)?.groups?.["port"];
+
+    // Assert
+    expect(port).toBeDefined();
+    expect(source).toContain(
+      `Endpoint=http://${host}:${port};Id=${constant(constants, "AppConfigurationHmacId")};Secret=${constant(constants, "AppConfigurationHmacSecret")}`,
     );
   });
 });

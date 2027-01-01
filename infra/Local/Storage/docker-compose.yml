@@ -181,8 +181,11 @@ services:
       - EXP_SEED_FILE=/app/config.local.json
       # The seed file holds host-perspective values; the containers reach each other by service name. exp upserts these on
       # every start, as the AppHost does for Aspire, so the endpoints track the running stack. The Cosmos key is the
-      # emulator's published well-known key, and the SQL password is the SQL container's own MSSQL_SA_PASSWORD.
+      # emulator's published well-known key, and the SQL password is the SQL container's own MSSQL_SA_PASSWORD. The ":-" default
+      # keeps "down" and "config" valid when the variable is unset; "up" is always run by the wrapper that provides it.
       - EXP_SEED_OVERRIDE__Endpoints__Service__Api=http://api:8080
+      # The website is the published container, served over plain HTTP at the browser-facing origin (not a service name).
+      - EXP_SEED_OVERRIDE__Site__Url=http://localhost:3000
       - EXP_SEED_OVERRIDE__Endpoints__Storage__Blob=http://azurite:10000/devstoreaccount1
       # Kept on one line: Prettier would fold this value at the space in "User Id".
       # prettier-ignore

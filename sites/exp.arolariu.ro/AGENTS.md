@@ -41,11 +41,13 @@ python -m pytest -q
 
 Prefer the exp development command owned by root `AGENTS.md`; its Nx target sets `INFRA=local`, the emulator connection string and seed
 file, and listens on port 5002. Start the emulator first with `npm run dev:config-store`. A direct run from `sites/exp.arolariu.ro` must set
-`INFRA` and `EXP_APPCONFIG_CONNECTION_STRING` itself (see the README); `/api/v1/*` authorization returns `500` when `INFRA` is unset:
+`INFRA`, `EXP_APPCONFIG_CONNECTION_STRING` and `EXP_SEED_FILE` itself (see the README); `/api/v1/*` authorization returns `500` when `INFRA`
+is unset, and without the seed file an empty emulator serves no configuration:
 
 ```powershell
 pip install -r requirements-dev.txt
 $env:INFRA = "local"
 $env:EXP_APPCONFIG_CONNECTION_STRING = "Endpoint=http://localhost:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx"
+$env:EXP_SEED_FILE = "config.local.json"
 python -m uvicorn main:app --reload --port 5002
 ```

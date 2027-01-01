@@ -54,7 +54,7 @@ const portsByTarget: Readonly<Record<ImageTarget, readonly string[]>> = {
   frontend: ["3000:3000"],
   backend: ["5000:8080"],
   cv: ["4173:3000"],
-  exp: ["5002:8080"],
+  exp: ["127.0.0.1:5002:8080"],
 };
 
 const feedConfigsByTarget: Readonly<Record<ImageTarget, readonly [string, string]>> = {
@@ -69,7 +69,9 @@ const feedConfigsByTarget: Readonly<Record<ImageTarget, readonly [string, string
  *
  * @remarks
  * The emulator only listens on loopback and its credential is a committed, non-secret local value, so
- * it is safe to keep in source. `host.docker.internal` resolves to the host in Docker, Rancher and Podman.
+ * it is safe to keep in source. Rancher Desktop resolves `host.docker.internal` to the host; Podman documents it as a
+ * compatibility alias of `host.containers.internal`. This command does not probe the alias, so a run that cannot reach the
+ * emulator fails on the exp fetch rather than silently falling back.
  */
 const LOCAL_CONFIG_EMULATOR_CONNECTION_STRING =
   "Endpoint=http://host.docker.internal:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx";

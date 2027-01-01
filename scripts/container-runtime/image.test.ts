@@ -350,7 +350,7 @@ describe("runImage", () => {
                 "run",
                 "--rm",
                 "-p",
-                "5002:8080",
+                "127.0.0.1:5002:8080",
                 "--mount",
                 `type=bind,source=${join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.local.json")},target=/app/config.local.json,readonly`,
                 "-e",
