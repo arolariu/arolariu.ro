@@ -195,15 +195,30 @@ export function fetchWebsiteBuildEnvironment(
 
     const url = `${baseUrl}${BUILD_TIME_PATH}&label=${label}`;
     const request = HttpClientRequest.get(url, {headers: {"X-Exp-Target": "website"}});
+    // A transport failure or a timeout may pass on the next attempt.
     const unavailable = (error: {readonly message: string}): ExpUnavailable =>
       new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`, retryable: true});
     const {response, body} = yield* Effect.gen(function* () {
-      const sent = yield* client.execute(token === undefined ? request : HttpClientRequest.bearerToken(request, token));
-      return {response: sent, body: yield* readBoundedText(sent)};
+      const sent = yield* client
+        .execute(token === undefined ? request : HttpClientRequest.bearerToken(request, token))
+        .pipe(Effect.mapError(unavailable));
+      const succeeded = sent.status >= 200 && sent.status < 300;
+      // The status is classified before the body: a failure status keeps its own verdict (and retry policy) even when its
+      // body cannot be read, and only a body that is too large is final, because exp would send the same document again.
+      const text = yield* readBoundedText(sent).pipe(
+        Effect.catch((error) =>
+          !succeeded
+            ? Effect.succeed("")
+            : error._tag === "ResponseTooLarge"
+              ? Effect.fail(new ExpUnavailable({message: "exp returned a response body above the size limit", status: sent.status}))
+              : Effect.fail(unavailable(error)),
+        ),
+      );
+      return {response: sent, body: text};
     }).pipe(
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.timeout(EXP_REQUEST_TIMEOUT),
-      Effect.mapError(unavailable),
+      Effect.mapError((error) => (error instanceof ExpUnavailable ? error : unavailable(error))),
     );
 
     if (response.status < 200 || response.status >= 300) {
