@@ -264,7 +264,9 @@ describe("fetchWebsiteBuildEnvironment", () => {
 
           // Assert
           expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
-          expect(error.message).toBe("exp cannot supply the website build values: missing Auth:Clerk:PublishableKey, Site:Url.");
+          expect(error.message).toBe(
+            "exp cannot supply the website build values: missing Auth:Clerk:PublishableKey, Site:Url, 4 other required keys.",
+          );
           expect(error).toMatchObject({keys: ["Auth:Clerk:PublishableKey", "Site:Url"]});
           expect(JSON.stringify(error)).not.toContain("rm -rf");
           expect(JSON.stringify(error)).not.toContain("bareSecretLookingToken");
@@ -755,6 +757,34 @@ describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
           // Assert
           expect(error).toMatchObject({status: 503, retryable: true});
           expect(error.message).toBe("exp returned 503 for /api/v1/build-time?for=website");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    // exp lists required keys the launcher does not map (here the Clerk secret and a key of the API document): the failure is just as
+    // deterministic, so it must not be retried, and only a count of the unnamed keys may reach the output.
+    const harness = expHarness(
+      JSON.stringify({
+        error: "Missing required keys.",
+        missingRequiredKeys: ["Auth:Clerk:SecretKey", "Auth:JWT:Issuer", "Auth:Clerk:SecretKey"],
+      }),
+      {expUrl: LOCAL_EXP, status: 500},
+    );
+    effectTest(
+      "does_not_retry_an_exp_failure_that_lists_only_keys_the_launcher_does_not_map",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
+          expect(error.message).toBe("exp cannot supply the website build values: missing 2 other required keys.");
+          expect(error).toMatchObject({keys: []});
+          expect(JSON.stringify(error)).not.toContain("Auth:JWT:Issuer");
+          expect(harness.httpCalls()).toHaveLength(1);
         }),
       harness.layer,
     );

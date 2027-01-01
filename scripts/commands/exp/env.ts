@@ -108,22 +108,30 @@ function readPublicValue(config: Readonly<Record<string, unknown>>, key: string)
 /** The exp keys the website build-time document supplies; a failure body may name only these, so nothing else can reach the output. */
 const BUILD_TIME_KEYS: ReadonlySet<string> = new Set(["Site:Environment", "Site:Name", "Site:Url", "Auth:Clerk:PublishableKey"]);
 
+/** The required keys exp reports it could not resolve. */
+type MissingRequiredKeys = Readonly<{
+  /** The listed names that are build-time keys, once each in exp's order. */
+  named: readonly string[];
+  /** How many other distinct strings exp listed; their text is never kept. */
+  unnamed: number;
+}>;
+
 /**
  * Reads the key names exp lists in its `missingRequiredKeys` failure body.
  *
  * @param body - The non-2xx response body.
- * @returns The listed names that are build-time keys, once each in exp's order; nothing else from the body is kept.
+ * @returns The listed build-time keys and a count of the other listed strings; nothing else from the body is kept.
  */
-function missingRequiredKeys(body: string): readonly string[] {
+function missingRequiredKeys(body: string): MissingRequiredKeys {
   try {
     const payload: unknown = JSON.parse(body);
     const listed =
       typeof payload === "object" && payload !== null && "missingRequiredKeys" in payload ? payload.missingRequiredKeys : undefined;
-    return Array.isArray(listed)
-      ? [...new Set(listed.filter((key): key is string => typeof key === "string" && BUILD_TIME_KEYS.has(key)))]
-      : [];
+    const distinct = Array.isArray(listed) ? new Set(listed.filter((key): key is string => typeof key === "string")) : new Set<string>();
+    const named = [...distinct].filter((key) => BUILD_TIME_KEYS.has(key));
+    return {named, unnamed: distinct.size - named.length};
   } catch {
-    return [];
+    return {named: [], unnamed: 0};
   }
 }
 
@@ -240,11 +248,14 @@ export function fetchWebsiteBuildEnvironment(
     );
 
     if (response.status < 200 || response.status >= 300) {
+      // Any listed key is a deterministic configuration failure that asking again cannot fix, even one the launcher does not map.
       const missing = missingRequiredKeys(body);
-      if (missing.length > 0) {
+      if (missing.named.length > 0 || missing.unnamed > 0) {
+        const unnamed =
+          missing.unnamed === 0 ? [] : [`${String(missing.unnamed)} other required ${missing.unnamed === 1 ? "key" : "keys"}`];
         return yield* new ExpBuildConfigurationInvalid({
-          message: `exp cannot supply the website build values: missing ${missing.join(", ")}.`,
-          keys: missing,
+          message: `exp cannot supply the website build values: missing ${[...missing.named, ...unnamed].join(", ")}.`,
+          keys: missing.named,
         });
       }
       return yield* statusFailure(response.status);
