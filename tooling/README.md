@@ -29,10 +29,11 @@ tooling\
     LocalDataTestFixture.cs           fixture guard linked into AppHost.Tests and LocalDevelopment.Data.Tests
 ```
 
-AppHost is the native Aspire composition root. `Program.cs` generates the exp overlay before calling `LocalApplication.Compose`. Composition
-registers resources without starting processes or writing configuration/certificates. Its `Infrastructure`, `Applications`, and
-`LocalDevelopment` slices configure their own resources; cross-capability references, endpoint expressions, and startup waits are visible
-together in `LocalApplication`. `RepositoryLayout` anchors project/configuration locations to the host project rather than shell cwd.
+AppHost is the native Aspire composition root. `Program.cs` verifies the developer-owned exp seed file (`config.local.json`) exists before
+calling `LocalApplication.Compose`; exp itself seeds the App Configuration emulator from it. Composition registers resources without
+starting processes or writing configuration/certificates. Its `Infrastructure`, `Applications`, and `LocalDevelopment` slices configure
+their own resources; cross-capability references, endpoint expressions, and startup waits are visible together in `LocalApplication`.
+`RepositoryLayout` anchors project/configuration locations to the host project rather than shell cwd.
 
 To extend the graph, add a focused resource registration beside its capability, then wire dependencies in `LocalApplication.Compose`. Graph
 tests call that production entry point. The isolated native reset fixture shares only `WireStartupDependencies`, keeping controlled HTTP
@@ -42,7 +43,8 @@ Data owns invoice-scenario validation, materialization, initialization/write ord
 It also owns clear/restore SDK operations and application schema restoration. AppHost retains interactive reset confirmation, native-target
 authorization, repeated live-instance checks, and writer shutdown/restart ordering; Data does not authorize resets. Bootstrap owns the
 guarded command, cancellation, SDK client lifetime, and fixture packaging. AppHost and Bootstrap may reference Data. Identity owns
-loopback-only persona lookup and token creation and remains independent. The helper executables do not reference AppHost or one another.
+loopback-only persona lookup and token creation (it refuses a non-loopback bind and serves only `localhost`, `127.0.0.1`, and `[::1]` Host
+names, so a rebound hostname cannot read tokens) and remains independent. The helper executables do not reference AppHost or one another.
 They do not adopt the API's Invoices service-layer hierarchy.
 
 Provider operations have one static entry point per capability: `NoSql\NoSqlDataProvider`, `Sql\SqlDataProvider`, and
@@ -181,9 +183,9 @@ Exception breakpoints for storage/provider failures or cancellation can help dis
 a bootstrap or readiness breakpoint intentionally leaves dependents waiting; do not interpret that pause as a broken resource gate. Avoid
 inspecting/copying secret values into logs or screenshots.
 
-Configuration generation runs before the dashboard: use AppHost startup output for overlay-generation errors and resource console logs for
-app startup failures. Azurite recovery reattempts only failed idempotent provisioning on health polls; it does not rerun scenario
-initialization/reset or repeat a successful registration.
+A missing exp seed file fails AppHost startup before the dashboard: use AppHost startup output for that error and resource console logs for
+app startup failures, including exp failing to seed an unreachable or invalid emulator. Azurite recovery reattempts only failed idempotent
+provisioning on health polls; it does not rerun scenario initialization/reset or repeat a successful registration.
 
 The website's `/api/health/` probe uses the `API_URL` and `EXP_PROXY_URL` endpoints injected by Aspire. Without explicit overrides, its
 existing Azure/Docker defaults remain in effect. Follow the website's trailing-slash redirect and inspect the final status and dependency

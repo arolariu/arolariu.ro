@@ -18,13 +18,18 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   through Aspire integrations (`AddSqlServer`, `AddAzureCosmosDB().RunAsEmulator()`, `AddAzureAppConfiguration().RunAsEmulator()`, and
   related resources) on the selected Rancher Desktop or Podman Desktop engine.
 - **App Configuration emulator**: resource `appconfig` listens on `http://localhost:8483` (loopback only) with a committed, non-secret HMAC
-  development credential (`Constants.AppConfigurationHmacId`/`AppConfigurationHmacSecret`) plus anonymous Owner access, so local tooling can
-  call its REST API without signing requests. That is a deliberate development-only trade-off: any process on this machine can read and
-  write the store, so keep only local development values in it (never production secrets). It is the local home of the exp configuration
-  store; nothing reads or writes it yet, so exp still uses the JSON overlay below until the follow-up change moves it over, and the existing
-  reset command leaves its volume untouched until that change teaches the reset about it.
-- **Configuration overlay**: Aspire copies the developer-owned `sites/exp.arolariu.ro/config.docker.json` into ignored `config.aspire.json`,
-  then overlays Aspire-specific endpoints and credentials. Selfhost and Aspire do not rely on identical injected values.
+  development credential (`Constants.AppConfigurationHmacId`/`AppConfigurationHmacSecret`) plus anonymous Owner access, which lets the reset
+  command and other local tooling call its REST API unsigned. That is a deliberate development-only trade-off: any process on this machine
+  can read and write the store, so keep only local development values in it. It is the only local home of configuration: exp reads and
+  writes it, and the API, website, and local Identity read it through exp. Its data survives restarts in the `arolariu-appconfig-data-1.2.0`
+  volume.
+- **Configuration seeding**: on start, exp adds every key from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json`
+  that the emulator does not already hold (label `DEVELOPMENT`), and upserts only the Aspire-owned endpoint keys (databases, blob storage,
+  API address, website URL). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from
+  the committed example: `Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json`, or, if you
+  already have a `config.docker.json`, `Copy-Item sites/exp.arolariu.ro/config.docker.json sites/exp.arolariu.ro/config.local.json`. The
+  AppHost refuses to start without it and names the example file. Edit the real values (Clerk keys, and so on) in that file before the first
+  start; afterwards, change them through the exp admin UI.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
   download/run certificate tooling and install a local CA; confirm that trust-store change before starting. Next.js replaces
   `NODE_EXTRA_CA_CERTS` with the mkcert root in its server process, so the AppHost sets `NODE_USE_SYSTEM_CA=1`: the website's server then
@@ -103,8 +108,8 @@ not migrate data written to the newer volumes.
 
 Cosmos's physical volume name is unchanged. If it already contains a completed initialization receipt while the new Azurite volume is empty,
 ordinary startup will not recreate seed scans or copy custom blobs from the old storage volume. Plan preservation/copying separately, or use
-the confirmed **Reset local data** command only if clearing the current Cosmos/SQL/storage user data and restoring the complete scenario is
-intentional. No automatic reset or migration resolves this mixed-store state.
+the confirmed **Reset local data** command only if clearing the current Cosmos/SQL/storage user data and local configuration, and restoring
+the complete scenario, is intentional. No automatic reset or migration resolves this mixed-store state.
 
 The older initialized emulator state was readable with the May image but failed with the October image's queries and feeds
 (`500 unknown type of jsonb container`). Fresh October storage works and persists across container recreation. Rebuilding only the logical
@@ -125,21 +130,27 @@ command is local Development/run-mode only; headless invocations without interac
 | `cosmos`      | Every user database, container, document, and initialization receipt | Restore `primary`, invoice/merchant partition contracts, and the four-persona seed.                                          |
 | `storage`     | Every blob container/blob, queue/message, and table/entity           | Keep service configuration/CORS; restore invoice scans/container and the empty analysis queue.                               |
 | `mssql`       | Every non-system user database, schema, and row                      | Keep system databases/server configuration/logins; recreate `arolariu-sql` and its existing `AuthDbContext` Identity schema. |
+| `appconfig`   | Every current value under label `DEVELOPMENT`, including edits       | exp re-seeds the store from `config.local.json` and the Aspire-owned endpoints when it restarts.                             |
 
 Before stopping writers or deleting anything, reset requires the captured native containers to be running with their own allocated
 endpoints. It rechecks their physical container identities before each store/initialization/resumption phase; unavailable or replaced
 instances cannot authorize deletion through retained loopback ports. Shutdown attempts every writer even if another stop fails.
 
-The API, website, and any active/pending initializer are quiesced before deletion. Prerequisites are provisioned explicitly, then a new
-Bootstrap execution must finish successfully before the API and website restart and pass fresh health checks. Independent sites, Redis,
-selfhost resources, and the legacy Cosmos volume are not cleared. Named volumes and database-engine files are not reformatted or deleted.
-Identity schema creation is part of confirmed reset only; ordinary startup and authentication policies are unchanged, and existing stores
-are not automatically migrated.
+exp, local Identity, the API, the website, and any active/pending initializer are quiesced before deletion. Prerequisites are provisioned
+explicitly, then a new Bootstrap execution must finish successfully before exp restarts (re-seeding the configuration store), followed by
+Identity, the API, and the website, each passing fresh health checks. The `appconfig` clear uses the emulator's anonymous REST API on the
+captured loopback port and only touches label `DEVELOPMENT`; it removes the current values, not the emulator's revision history. Independent
+sites, Redis, selfhost resources, and the legacy Cosmos volume are not cleared. Named volumes and database-engine files are not reformatted
+or deleted. Identity schema creation is part of confirmed reset only; ordinary startup and authentication policies are unchanged, and
+existing stores are not automatically migrated.
 
-The five-minute operation budget starts only after confirmation succeeds; reading the dialog does not consume destructive-work time. After
-reseeding, unavailable exp and local Identity executions are recovered before the API resumes, while healthy dependency executions are
-preserved. Failures report the phase, affected resource, and safe provider type/status/error codes without exposing raw provider messages or
-credentials; a cleanup failure retains the original failure details separately.
+The five-minute operation budget starts only after confirmation succeeds; reading the dialog does not consume destructive-work time. exp and
+local Identity are restarted after the configuration is cleared so both reload the re-seeded values. Immediately before each clearing phase,
+and again before the initializer runs, the reset re-proves that no writer is Starting or Running and that none has launched since shutdown
+was confirmed, even one that already finished: a resource still `Waiting` on infrastructure can launch by itself mid-reset, and the reset
+fails rather than clear under a live writer. Local Identity reads its JWT settings from exp once at startup without retrying (it only starts
+after exp is healthy), so restart it after editing them. Failures report the phase, affected resource, and safe provider type/status/error
+codes without exposing raw provider messages or credentials; a cleanup failure retains the original failure details separately.
 
 Reset is serialized, bounded, and not transactional across stores. Cancellation or failure can leave data partially cleared; writers are not
 automatically resumed against that state. Inspect the failed phase and explicitly retry after fixing the cause. If writer shutdown could not
@@ -147,12 +158,12 @@ be confirmed, stop the AppHost before continuing. Reset is not a repair for arbi
 
 #### Tooling structure and extension points
 
-`tooling\src\AppHost\Program.cs` generates the exp overlay before calling `LocalApplication.Compose`. Composition registers native resources
-and callbacks without starting applications or writing configuration/certificates. Capability slices configure their own resources:
-`Infrastructure\Sql` owns connection settings/readiness, `Infrastructure\Storage` owns Azurite readiness/retry integration,
-`Infrastructure\Configuration` owns the App Configuration emulator, and `Applications\Exp` owns the exp resource/configuration overlay.
-Cross-capability references, endpoint expressions, and startup waits live together in `LocalApplication`; graph tests call this production
-entry point. `RepositoryLayout` anchors project/config paths to the AppHost directory, independent of shell cwd.
+`tooling\src\AppHost\Program.cs` verifies the developer-owned seed file exists before calling `LocalApplication.Compose`. Composition
+registers native resources and callbacks without starting applications or writing configuration/certificates. Capability slices configure
+their own resources: `Infrastructure\Sql` owns connection settings/readiness, `Infrastructure\Storage` owns Azurite readiness/retry
+integration, `Infrastructure\Configuration` owns the App Configuration emulator, and `Applications\Exp` owns the exp resource and its seed
+overrides. Cross-capability references, endpoint expressions, and startup waits live together in `LocalApplication`; graph tests call this
+production entry point. `RepositoryLayout` anchors project/config paths to the AppHost directory, independent of shell cwd.
 
 Extend an existing slice or add a focused native builder extension for a new capability, then wire its references/waits explicitly and add
 graph tests. The isolated native reset fixture shares only `WireStartupDependencies`, keeping its own test volumes and controlled HTTP
@@ -186,12 +197,10 @@ dotnet test tooling\tests\LocalDevelopment.Identity.Tests\LocalDevelopment.Ident
 Opt-in SDK persistence, pagination, and reset tests now run in Data.Tests. Native reset lifecycle acceptance remains in AppHost.Tests;
 follow the [isolated acceptance procedure](../../tooling/README.md#opt-in-local-data-acceptance), never developer/selfhost volumes.
 
-The exp overlay is written through an atomic replacement: generation failures leave the previous target intact and never overwrite the
-developer-owned source. Filesystem-linked source/target aliases are rejected. Temporary configuration files start with owner-only access;
-replacement preserves the existing Windows target ACL or Unix target mode. New Unix targets use mode `0600`. Bootstrap forwards
-graceful-shutdown cancellation and checks it between initialization phases. Completed writes are not rolled back; the receipt allows
-create-only recovery on the next start. Forced process termination cannot guarantee cooperative cleanup. The explicit-reset and
-certificate-trust checkpoints above still apply.
+The seed file is developer-owned and read-only to the AppHost: it never writes configuration files, and exp seeds the emulator from it.
+Bootstrap forwards graceful-shutdown cancellation and checks it between initialization phases. Completed writes are not rolled back; the
+receipt allows create-only recovery on the next start. Forced process termination cannot guarantee cooperative cleanup. The explicit-reset
+and certificate-trust checkpoints above still apply.
 
 Azurite's initial readiness event performs idempotent CORS/container/queue provisioning. If provisioning fails, native health polling
 retries only that failed work, with six attempts and the existing backoff per operation per poll. Storage remains unhealthy while recovery

@@ -1,6 +1,8 @@
 namespace AppHost.LocalDevelopment.Reset;
 
+using System.Net;
 using Aspire.Hosting.ApplicationModel;
+using AppHost.Infrastructure.Configuration;
 using Azure;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Data.SqlClient;
@@ -9,9 +11,11 @@ using Microsoft.Data.SqlClient;
 internal sealed record LocalDataResetOperations(
   Func<CancellationToken, Task> ValidateTargets,
   Func<CancellationToken, Task> StopWriters,
+  Func<CancellationToken, Task> VerifyWritersStopped,
   Func<CancellationToken, Task> ClearCosmos,
   Func<CancellationToken, Task> ClearStorage,
   Func<CancellationToken, Task> ClearSql,
+  Func<CancellationToken, Task> ClearConfiguration,
   Func<CancellationToken, Task> Provision,
   Func<CancellationToken, Task> Initialize,
   Func<CancellationToken, Task> Resume);
@@ -36,6 +40,7 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
     }
 
     bool writersAffected = false;
+    bool clearingStarted = false;
     string phase = "confirmation";
     try
     {
@@ -49,14 +54,24 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
       phase = "writer shutdown";
       writersAffected = true;
       await operations.StopWriters(operation.Token).ConfigureAwait(false);
-      phase = "Cosmos clearing";
-      await operations.ClearCosmos(operation.Token).ConfigureAwait(false);
-      phase = "storage clearing";
-      await operations.ClearStorage(operation.Token).ConfigureAwait(false);
-      phase = "SQL clearing";
-      await operations.ClearSql(operation.Token).ConfigureAwait(false);
-      phase = "prerequisite provisioning";
-      await operations.Provision(operation.Token).ConfigureAwait(false);
+      // A Waiting writer can launch by itself mid-reset, so every destructive phase re-proves that all writers are still stopped.
+      foreach ((string name, Func<CancellationToken, Task> action) in new (string, Func<CancellationToken, Task>)[]
+      {
+        ("Cosmos clearing", operations.ClearCosmos),
+        ("storage clearing", operations.ClearStorage),
+        ("SQL clearing", operations.ClearSql),
+        ("configuration clearing", operations.ClearConfiguration),
+        ("prerequisite provisioning", operations.Provision),
+      })
+      {
+        phase = "writer verification";
+        await operations.VerifyWritersStopped(operation.Token).ConfigureAwait(false);
+        phase = name;
+        clearingStarted = true;
+        await action(operation.Token).ConfigureAwait(false);
+      }
+      phase = "writer verification";
+      await operations.VerifyWritersStopped(operation.Token).ConfigureAwait(false);
       phase = "scenario initialization";
       await operations.Initialize(operation.Token).ConfigureAwait(false);
       phase = "application resumption";
@@ -74,17 +89,19 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
           : CommandResults.Failure($"Local data reset failed during {phase}; {failure}; no data was cleared.");
       }
 
+      string dataState = clearingStarted ? "data may be partially cleared" : "no data was cleared";
       using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
       try { await operations.StopWriters(cleanup.Token).ConfigureAwait(false); }
       catch (Exception cleanupException)
       {
         return CommandResults.Failure(
-          $"Local data reset failed during {phase}; {failure}; data may be partially cleared. "
+          $"Local data reset failed during {phase}; {failure}; {dataState}. "
           + $"Shutdown cleanup failed: {DescribeFailure(cleanupException)}. "
           + "Writer shutdown could not be confirmed; stop the AppHost before continuing.");
       }
       return CommandResults.Failure(
-        $"Local data reset failed during {phase}; {failure}; data may be partially cleared. Writers remain stopped.");
+        $"Local data reset failed during {phase}; {failure}; {dataState}. Writers remain stopped. "
+        + "Run Reset local data again to restore the scenario.");
     }
     finally { Volatile.Write(ref busy, 0); }
   }
@@ -94,9 +111,10 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
     "Cosmos clearing" => "cosmos",
     "storage clearing" => "storage",
     "SQL clearing" => "mssql",
+    "configuration clearing" => AppConfigurationResources.ResourceName,
     "scenario initialization" => "local-bootstrap",
     "application resumption" => "exp/local-identities/api/website",
-    "writer shutdown" => "local-bootstrap/api/website",
+    "writer shutdown" or "writer verification" => "exp/local-identities/local-bootstrap/api/website",
     _ => "local reset targets",
   };
 
@@ -104,6 +122,9 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
   {
     CosmosException cosmos => FormattableString.Invariant($"CosmosException (HTTP {cosmos.StatusCode:D}, substatus {cosmos.SubStatusCode})"),
     RequestFailedException azure => FormattableString.Invariant($"RequestFailedException (HTTP {azure.Status}, code {SafeErrorCode(azure.ErrorCode)})"),
+    HttpRequestException http => http.StatusCode is HttpStatusCode status
+      ? FormattableString.Invariant($"HttpRequestException (HTTP {status:D})")
+      : "HttpRequestException (no HTTP response)",
     SqlException sql => FormattableString.Invariant($"SqlException (number {sql.Number}, state {sql.State}, class {sql.Class})"),
     OperationCanceledException => "OperationCanceledException (cancellation or operation deadline)",
     AggregateException aggregate => string.Join(" | ", aggregate.Flatten().InnerExceptions.Take(3).Select(DescribeFailure)),

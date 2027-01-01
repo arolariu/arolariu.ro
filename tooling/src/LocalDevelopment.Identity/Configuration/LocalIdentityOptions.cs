@@ -30,29 +30,47 @@ internal sealed record LocalIdentityOptions(
     }
   }
 
-  internal static LocalIdentityOptions Load(
-    string configPath,
-    string swaggerOrigin)
+  internal static async Task<LocalIdentityOptions> LoadAsync(
+    HttpClient exp,
+    string swaggerOrigin,
+    CancellationToken cancellationToken)
   {
-    ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
+    ArgumentNullException.ThrowIfNull(exp);
     ArgumentException.ThrowIfNullOrWhiteSpace(swaggerOrigin);
 
-    using JsonDocument document = JsonDocument.Parse(
-      File.ReadAllText(configPath));
-    JsonElement root = document.RootElement;
-
     return new LocalIdentityOptions(
-      ReadRequired(root, "Auth:JWT:Issuer"),
-      ReadRequired(root, "Auth:JWT:Audience"),
-      ReadRequired(root, "Auth:JWT:Secret"),
+      await ReadRequiredAsync(exp, "Auth:JWT:Issuer", cancellationToken).ConfigureAwait(false),
+      await ReadRequiredAsync(exp, "Auth:JWT:Audience", cancellationToken).ConfigureAwait(false),
+      await ReadRequiredAsync(exp, "Auth:JWT:Secret", cancellationToken).ConfigureAwait(false),
       swaggerOrigin);
   }
 
-  private static string ReadRequired(
-    JsonElement root,
-    string key)
+  private static async Task<string> ReadRequiredAsync(
+    HttpClient exp,
+    string key,
+    CancellationToken cancellationToken)
   {
-    if (!root.TryGetProperty(key, out JsonElement value)
+    using var request = new HttpRequestMessage(
+      HttpMethod.Get,
+      $"/api/v1/config?name={Uri.EscapeDataString(key)}");
+    request.Headers.Add("X-Exp-Target", "api");
+
+    using HttpResponseMessage response = await exp
+      .SendAsync(request, cancellationToken)
+      .ConfigureAwait(false);
+    if (!response.IsSuccessStatusCode)
+    {
+      throw new InvalidOperationException(
+        $"exp could not provide local identity configuration key '{key}' (HTTP {(int)response.StatusCode}).");
+    }
+
+    await using Stream body = await response.Content
+      .ReadAsStreamAsync(cancellationToken)
+      .ConfigureAwait(false);
+    using JsonDocument document = await JsonDocument
+      .ParseAsync(body, cancellationToken: cancellationToken)
+      .ConfigureAwait(false);
+    if (!document.RootElement.TryGetProperty("value", out JsonElement value)
         || value.ValueKind != JsonValueKind.String
         || string.IsNullOrWhiteSpace(value.GetString()))
     {

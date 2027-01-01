@@ -1,78 +1,81 @@
 namespace LocalDevelopment.Identity.Tests.Configuration;
 
-using System.Text.Json;
 using global::LocalDevelopment.Identity.Configuration;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-/// <summary>Verifies local identity configuration retains its startup contract.</summary>
+/// <summary>Verifies local identity configuration is read from exp and fails loudly when it is incomplete.</summary>
 [TestClass]
 public sealed class LocalIdentityOptionsTests
 {
-  /// <summary>Verifies missing signing fields cannot produce successful startup options.</summary>
+  private static readonly Uri ExpUrl = new("http://localhost:5002");
+
+  /// <summary>Verifies the three signing values and the Swagger origin survive loading.</summary>
+  [TestMethod]
+  public async Task LoadAsync_WithAllKeys_ReturnsOptions()
+  {
+    using var handler = new StubExpHandler(StubExpHandler.ValidJwtValues);
+    using var exp = new HttpClient(handler, disposeHandler: false) { BaseAddress = ExpUrl };
+
+    LocalIdentityOptions options = await LocalIdentityOptions.LoadAsync(exp, "http://localhost:5000", CancellationToken.None);
+
+    Assert.AreEqual("issuer", options.Issuer);
+    Assert.AreEqual("audience", options.Audience);
+    Assert.AreEqual("local-test-secret-at-least-thirty-two-bytes", options.Secret);
+    Assert.AreEqual("http://localhost:5000", options.SwaggerOrigin);
+  }
+
+  /// <summary>Verifies every request targets the api document, which owns the JWT settings.</summary>
+  [TestMethod]
+  public async Task LoadAsync_SendsApiTargetHeader()
+  {
+    using var handler = new StubExpHandler(StubExpHandler.ValidJwtValues);
+    using var exp = new HttpClient(handler, disposeHandler: false) { BaseAddress = ExpUrl };
+
+    _ = await LocalIdentityOptions.LoadAsync(exp, "http://localhost:5000", CancellationToken.None);
+
+    Assert.HasCount(3, handler.Requests);
+    foreach (HttpRequestMessage request in handler.Requests)
+    {
+      Assert.AreEqual("api", request.Headers.GetValues("X-Exp-Target").Single());
+    }
+    CollectionAssert.AreEquivalent(
+      new[] { "Auth:JWT:Issuer", "Auth:JWT:Audience", "Auth:JWT:Secret" },
+      handler.Requests.Select(request => System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["name"]).ToArray());
+  }
+
+  /// <summary>Verifies a blank value is rejected and the offending key is named.</summary>
+  [TestMethod]
+  [DataRow("Auth:JWT:Issuer", "")]
+  [DataRow("Auth:JWT:Audience", " ")]
+  [DataRow("Auth:JWT:Secret", "")]
+  [DataRow("Auth:JWT:Secret", null)]
+  public async Task LoadAsync_WithEmptyValue_NamesTheKey(string key, string? value)
+  {
+    var values = new Dictionary<string, string?>(StubExpHandler.ValidJwtValues) { [key] = value };
+    using var handler = new StubExpHandler(values);
+    using var exp = new HttpClient(handler, disposeHandler: false) { BaseAddress = ExpUrl };
+
+    InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+      LocalIdentityOptions.LoadAsync(exp, "http://localhost:5000", CancellationToken.None));
+
+    StringAssert.Contains(exception.Message, key);
+  }
+
+  /// <summary>Verifies an exp error is surfaced with the key instead of producing partial options.</summary>
   [TestMethod]
   [DataRow("Auth:JWT:Issuer")]
   [DataRow("Auth:JWT:Audience")]
   [DataRow("Auth:JWT:Secret")]
-  public void Load_MissingSigningField_ThrowsInvalidOperationException(string key)
+  public async Task LoadAsync_WhenExpRejectsTheKey_NamesTheKey(string key)
   {
-    string path = Path.GetTempFileName();
-    var values = new Dictionary<string, string>
-    {
-      ["Auth:JWT:Issuer"] = "issuer",
-      ["Auth:JWT:Audience"] = "audience",
-      ["Auth:JWT:Secret"] = "secret",
-    };
+    var values = new Dictionary<string, string?>(StubExpHandler.ValidJwtValues);
     values.Remove(key);
-    File.WriteAllText(path, JsonSerializer.Serialize(values));
-    try
-    {
-      InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() =>
-        LocalIdentityOptions.Load(path, "http://localhost:5000"));
-      StringAssert.Contains(exception.Message, key);
-    }
-    finally { File.Delete(path); }
-  }
+    using var handler = new StubExpHandler(values);
+    using var exp = new HttpClient(handler, disposeHandler: false) { BaseAddress = ExpUrl };
 
-  /// <summary>Verifies each missing, blank, or wrongly typed signing field is rejected.</summary>
-  [TestMethod]
-  [DataRow("Auth:JWT:Issuer", "")]
-  [DataRow("Auth:JWT:Audience", "")]
-  [DataRow("Auth:JWT:Secret", "")]
-  [DataRow("Auth:JWT:Secret", null)]
-  public void Load_InvalidSigningField_ThrowsInvalidOperationException(string key, string? value)
-  {
-    string path = Path.GetTempFileName();
-    var values = new Dictionary<string, object?>
-    {
-      ["Auth:JWT:Issuer"] = "issuer",
-      ["Auth:JWT:Audience"] = "audience",
-      ["Auth:JWT:Secret"] = "local-test-secret-at-least-thirty-two-bytes",
-    };
-    values[key] = value is null ? 123 : value;
-    File.WriteAllText(path, JsonSerializer.Serialize(values));
-    try
-    {
-      InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() =>
-        LocalIdentityOptions.Load(path, "http://localhost:5000"));
-      StringAssert.Contains(exception.Message, key);
-    }
-    finally { File.Delete(path); }
-  }
+    InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+      LocalIdentityOptions.LoadAsync(exp, "http://localhost:5000", CancellationToken.None));
 
-  /// <summary>Verifies the configuration values and Swagger origin survive loading.</summary>
-  [TestMethod]
-  public void Load_ValidSigningFields_PreservesValues()
-  {
-    string path = Path.GetTempFileName();
-    File.WriteAllText(path, """{"Auth:JWT:Issuer":"issuer","Auth:JWT:Audience":"audience","Auth:JWT:Secret":"secret"}""");
-    try
-    {
-      LocalIdentityOptions options = LocalIdentityOptions.Load(path, "http://localhost:5000");
-      Assert.AreEqual("issuer", options.Issuer);
-      Assert.AreEqual("audience", options.Audience);
-      Assert.AreEqual("secret", options.Secret);
-      Assert.AreEqual("http://localhost:5000", options.SwaggerOrigin);
-    }
-    finally { File.Delete(path); }
+    StringAssert.Contains(exception.Message, key);
   }
 }

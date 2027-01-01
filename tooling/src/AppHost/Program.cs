@@ -1,5 +1,4 @@
 using AppHost;
-using AppHost.Applications.Exp;
 using AppHost.Repository;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -7,11 +6,8 @@ RepositoryLayout layout = RepositoryLayout.Resolve(builder.AppHostDirectory);
 string sqlPasswordValue = builder.Configuration["Parameters:sql-password"]
     ?? throw new InvalidOperationException("Parameters:sql-password is required.");
 
-// Complete the overlay before any configuration consumer starts.
-ExpConfigGenerator.GenerateAspireConfig(
-    sourcePath: layout.SourceConfigPath,
-    targetPath: layout.GeneratedConfigPath,
-    endpointOverrides: ExpResources.CreateEndpointOverrides(sqlPasswordValue));
+// exp seeds the emulator from this file; fail before any resource starts if it is missing.
+RepositoryLayout.RequireSeedFile(layout);
 
 LocalApplication.Compose(builder, layout, sqlPasswordValue);
 

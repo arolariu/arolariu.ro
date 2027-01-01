@@ -1,5 +1,7 @@
 namespace LocalDevelopment.Identity.Tests.Configuration;
 
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using global::LocalDevelopment.Identity.Configuration;
 
@@ -40,5 +42,26 @@ public sealed class LocalIdentityBindingTests
   {
     Assert.ThrowsExactly<InvalidOperationException>(
       () => LocalIdentityOptions.RequireLoopbackBinding(urls));
+  }
+
+  /// <summary>
+  /// Verifies a remote binding is refused before any secret is fetched from exp.
+  /// </summary>
+  [TestMethod]
+  public async Task BuildApplicationAsync_RemoteBinding_FailsBeforeCallingExp()
+  {
+    WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Development" });
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+      ["EXP_PROXY_URL"] = "http://localhost:5002",
+      ["LOCAL_SWAGGER_ORIGIN"] = "http://localhost:5000",
+      ["urls"] = "http://0.0.0.0:5011",
+    });
+    using var handler = new StubExpHandler(StubExpHandler.ValidJwtValues);
+
+    await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+      global::LocalDevelopment.Identity.Program.BuildApplicationAsync(builder, handler, CancellationToken.None));
+
+    Assert.IsEmpty(handler.Requests);
   }
 }

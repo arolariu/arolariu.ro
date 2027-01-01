@@ -101,9 +101,11 @@ Configuration emulator run through Rancher Desktop or Podman Desktop. The Aspire
 **Standalone service scripts are narrow fallbacks.** Use one when full-stack coordination is unnecessary.
 
 Aspire persists local data and initializes deterministic Alice, Bob, Charlie, and Dmitryi scenarios once. Ordinary restarts preserve custom
-data and seed edits/deletions. The dashboard's confirmed **Reset local data** command clears the owned Cosmos, storage, and SQL user data
-before restoring the scenario; see the [local-environment runbook](infra/Local/readme.md) for exact scope and recovery. Selfhost performs
-SQL/Cosmos/Azurite provisioning without scenario initialization or dashboard reset. No development token or signing secret is committed.
+data and seed edits/deletions. Local configuration lives only in the Aspire-owned App Configuration emulator, served through exp and seeded
+from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json` (created once from `config.local.example.json`). The
+dashboard's confirmed **Reset local data** command clears the owned Cosmos, storage, SQL, and configuration data before restoring the
+scenario; see the [local-environment runbook](infra/Local/readme.md) for exact scope and recovery. Selfhost performs SQL/Cosmos/Azurite
+provisioning without scenario initialization or dashboard reset. No development token or signing secret is committed.
 
 ## Agent Operating Contract
 

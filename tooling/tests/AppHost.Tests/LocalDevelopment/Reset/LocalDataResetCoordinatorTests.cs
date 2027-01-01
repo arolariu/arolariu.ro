@@ -1,5 +1,6 @@
 namespace AppHost.Tests.LocalDevelopment.Reset;
 
+using System.Net;
 using Aspire.Hosting.ApplicationModel;
 using Azure;
 using global::AppHost.LocalDevelopment.Reset;
@@ -24,7 +25,7 @@ public sealed class LocalDataResetCoordinatorTests
     Assert.IsFalse(coordinator.IsBusy);
   }
 
-  /// <summary>Complete target validation and writer quiescence precede every deletion.</summary>
+  /// <summary>Configuration is cleared with the other stores and before any application resumes and re-seeds it.</summary>
   [TestMethod]
   public async Task ExecuteAsync_Confirmed_UsesSafeOrder()
   {
@@ -39,7 +40,8 @@ public sealed class LocalDataResetCoordinatorTests
 
     Assert.IsTrue(result.Success);
     CollectionAssert.AreEqual(
-      new[] { "confirm", "validate", "stop", "cosmos", "storage", "sql", "provision", "new-seed", "resume" }, operations);
+      new[] { "confirm", "validate", "stop", "verify", "cosmos", "verify", "storage", "verify", "sql", "verify", "config",
+        "verify", "provision", "verify", "new-seed", "resume" }, operations);
     Assert.IsFalse(coordinator.IsBusy);
   }
 
@@ -60,6 +62,7 @@ public sealed class LocalDataResetCoordinatorTests
   [DataRow("cosmos")]
   [DataRow("storage")]
   [DataRow("sql")]
+  [DataRow("config")]
   [DataRow("provision")]
   [DataRow("new-seed")]
   [DataRow("resume")]
@@ -74,6 +77,77 @@ public sealed class LocalDataResetCoordinatorTests
     Assert.AreEqual("stop", operations[^1]);
     Assert.AreEqual(2, operations.Count(operation => operation == "stop"));
     Assert.AreEqual(phase == "resume", operations.Contains("resume", StringComparer.Ordinal));
+    StringAssert.Contains(result.Message, "partially");
+    StringAssert.Contains(result.Message, "Writers remain stopped");
+    StringAssert.Contains(result.Message, "Run Reset local data again");
+  }
+
+  /// <summary>A failure before the first clearing step must not claim that data may have been cleared.</summary>
+  [TestMethod]
+  public async Task ExecuteAsync_WriterShutdownFails_ReportsNoDataCleared()
+  {
+    var operations = new List<string>();
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator().ExecuteAsync(_ => Task.FromResult(true),
+      CreateOperations(operations, "stop"), CancellationToken.None);
+
+    Assert.IsFalse(result.Success);
+    CollectionAssert.DoesNotContain(operations, "cosmos");
+    StringAssert.Contains(result.Message, "no data was cleared");
+    Assert.DoesNotContain("partially", result.Message);
+    StringAssert.Contains(result.Message, "Shutdown cleanup failed");
+  }
+
+  /// <summary>A writer that is already running at the first verification stops the reset with no data cleared.</summary>
+  [TestMethod]
+  public async Task ExecuteAsync_FirstWriterVerificationFails_ReportsNoDataCleared()
+  {
+    var operations = new List<string>();
+    LocalDataResetOperations actions = CreateOperations(operations) with
+    {
+      VerifyWritersStopped = _ =>
+      {
+        operations.Add("verify");
+        return Task.FromException(new InvalidOperationException("A native writer is still running."));
+      },
+    };
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator()
+      .ExecuteAsync(_ => Task.FromResult(true), actions, CancellationToken.None);
+
+    Assert.IsFalse(result.Success);
+    CollectionAssert.DoesNotContain(operations, "cosmos");
+    Assert.AreEqual("stop", operations[^1]);
+    StringAssert.Contains(result.Message, "no data was cleared");
+    Assert.DoesNotContain("partially", result.Message);
+    StringAssert.Contains(result.Message, "Writers remain stopped");
+    StringAssert.Contains(result.Message, "Run Reset local data again");
+  }
+
+  /// <summary>A writer that launches itself mid-reset stops the reset before the next destructive phase.</summary>
+  [TestMethod]
+  public async Task ExecuteAsync_WriterLaunchesMidReset_StopsBeforeTheNextPhase()
+  {
+    var operations = new List<string>();
+    LocalDataResetOperations actions = CreateOperations(operations) with
+    {
+      VerifyWritersStopped = _ =>
+      {
+        operations.Add("verify");
+        return operations.Count(operation => operation == "verify") == 3
+          ? Task.FromException(new InvalidOperationException("A native writer launched during the reset."))
+          : Task.CompletedTask;
+      },
+    };
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator()
+      .ExecuteAsync(_ => Task.FromResult(true), actions, CancellationToken.None);
+
+    Assert.IsFalse(result.Success);
+    CollectionAssert.Contains(operations, "storage");
+    CollectionAssert.DoesNotContain(operations, "sql");
+    Assert.AreEqual("stop", operations[^1]);
+    StringAssert.Contains(result.Message, "writer verification");
     StringAssert.Contains(result.Message, "partially");
   }
 
@@ -204,6 +278,23 @@ public sealed class LocalDataResetCoordinatorTests
     Assert.IsFalse(result.Message.Contains("provider-secret", StringComparison.Ordinal));
   }
 
+  /// <summary>A rejected configuration request names the store and its HTTP status, never the response body.</summary>
+  [TestMethod]
+  public async Task ExecuteAsync_ConfigurationFailure_ReportsAppConfigurationAndStatus()
+  {
+    LocalDataResetOperations actions = CreateOperations([]) with
+    {
+      ClearConfiguration = _ => Task.FromException(new HttpRequestException("body=config-secret", null, HttpStatusCode.ServiceUnavailable)),
+    };
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator()
+      .ExecuteAsync(_ => Task.FromResult(true), actions, CancellationToken.None);
+
+    StringAssert.Contains(result.Message, "appconfig");
+    StringAssert.Contains(result.Message, "503");
+    Assert.IsFalse(result.Message.Contains("config-secret", StringComparison.Ordinal));
+  }
+
   /// <summary>A failed cleanup cannot erase the primary provider failure from diagnostics.</summary>
   [TestMethod]
   public async Task ExecuteAsync_CleanupFails_RetainsPrimaryAndCleanupDiagnostics()
@@ -235,9 +326,9 @@ public sealed class LocalDataResetCoordinatorTests
       if (name == failure) { throw new InvalidOperationException("Synthetic external failure."); }
       return Task.CompletedTask;
     }
-    return new(token => Step("validate", token), token => Step("stop", token),
+    return new(token => Step("validate", token), token => Step("stop", token), token => Step("verify", token),
       token => Step("cosmos", token), token => Step("storage", token), token => Step("sql", token),
-      token => Step("provision", token), token => Step("new-seed", token), token => Step("resume", token));
+      token => Step("config", token), token => Step("provision", token), token => Step("new-seed", token), token => Step("resume", token));
   }
 
   private sealed class ControlledTimeProvider : TimeProvider

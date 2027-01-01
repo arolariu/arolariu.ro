@@ -22,7 +22,8 @@ commands, layout, package policy, and debugger entry points. This guide adds onl
 
 Use the native graph and current source for resource ordering, endpoints, health, and lifecycle behavior. Preserve project/resource
 metadata, secret identifiers, local target guards, scenario order/content, and persona/token contracts when moving or extracting code.
-Composition only registers resources/callbacks. Keep overlay generation before composition in Program and certificate issuance at startup.
+Composition only registers resources/callbacks. Keep the exp seed-file check before composition in Program and certificate issuance at
+startup.
 
 ## Build and test boundaries
 

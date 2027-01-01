@@ -44,7 +44,7 @@ internal static class AzuriteBootstrap
   private const string AzuriteAccountName = "devstoreaccount1";
 
   // Azurite ships with this well-known dev key baked in — same constant as in
-  // exp's config.docker.json and the API's blob-storage health-check setup.
+  // exp's seed configuration and the API's blob-storage health-check setup.
   private const string AzuriteAccountKey =
       "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
 

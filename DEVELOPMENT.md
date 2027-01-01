@@ -75,7 +75,7 @@ npm run dev          # ← This is what you'll use every day (alias: npm run dev
 **What `npm run dev` does:**
 
 1. ✅ Runs `dotnet run --project tooling/src/AppHost` — the Aspire AppHost
-2. 🐳 Spawns Aspire-managed containers: SQL Server, Cosmos vNext emulator, Redis, Azurite, App Configuration emulator
+2. 🐳 Spawns Aspire-managed containers: SQL Server, Cosmos vNext emulator, Redis, Azurite, and the Azure App Configuration emulator
 3. ⏳ Waits for infra health, initializes schemas
 4. 🚀 Starts each app natively — npm dev scripts and uvicorn hot-reload; .NET projects run without `dotnet watch`, so .NET changes need a
    resource restart or IDE-debugger Hot Reload
@@ -84,6 +84,10 @@ npm run dev          # ← This is what you'll use every day (alias: npm run dev
 Local data persists across restarts. First use initializes the four-persona scenario (Alice, Bob, Charlie, Dmitryi); the dashboard's
 confirmed **Reset local data** action is the destructive path. Review the
 [owned-store scope and recovery behavior](infra/Local/readme.md#persistent-data-and-explicit-reset) before using it.
+
+Local configuration lives only in the App Configuration emulator, served by exp. Before the first run, create the gitignored seed file once:
+`Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json` (or copy an existing
+`config.docker.json`) and fill in your values; afterwards edit values through the exp admin UI at `http://localhost:5002/admin`.
 
 > **Pressing F5 in VS Code / Visual Studio 2026** runs the same AppHost — the only difference is the IDE attaches a debugger.
 

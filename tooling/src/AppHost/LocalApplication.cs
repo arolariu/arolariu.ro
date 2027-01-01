@@ -6,6 +6,7 @@ using AppHost.Applications.Exp;
 using AppHost.Applications.JavaScript;
 using AppHost.Applications.Website;
 using AppHost.Infrastructure;
+using AppHost.Infrastructure.Configuration;
 using AppHost.LocalDevelopment;
 using AppHost.LocalDevelopment.Reset;
 using AppHost.Repository;
@@ -27,9 +28,9 @@ internal static class LocalApplication
     IDistributedApplicationBuilder builder, RepositoryLayout layout, string sqlPassword)
   {
     LocalInfrastructure infrastructure = builder.AddInfrastructure(sqlPassword);
-    var exp = builder.AddExp(layout);
+    var exp = builder.AddExp(layout, AppConfigurationResources.CreateConnectionString(), sqlPassword);
     var bootstrap = builder.AddBootstrap(builder.Configuration["SEED_DATA_DIRECTORY"] ?? "SeedData");
-    var identity = builder.AddIdentity(layout);
+    var identity = builder.AddIdentity();
     var npmInstall = builder.AddSharedNpmInstall(layout.RootDirectory);
     var api = builder.AddApi();
     var website = builder.AddWebsite(layout);
@@ -38,6 +39,7 @@ internal static class LocalApplication
     bootstrap.WithReference(infrastructure.CosmosDatabase)
       .WithReference(infrastructure.Blobs)
       .WithReference(infrastructure.Queues);
+    identity.WithEnvironment("EXP_PROXY_URL", exp.GetEndpoint("http"));
     api.WithReference(exp)
       .WithEnvironment("EXP_PROXY_URL", exp.GetEndpoint("http"))
       .WithEnvironment("LOCAL_DEVELOPMENT_IDENTITY_URL", identity.GetEndpoint("http"));
@@ -55,7 +57,8 @@ internal static class LocalApplication
     var local = new LocalResources(bootstrap, identity);
     var applications = new LocalApplicationResources(api.Resource, website.Resource, exp.Resource);
     builder.AddLocalDataReset(new(infrastructure, local, applications,
-      new(Constants.CosmosDataVolumeEn20261008, Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5)));
+      new(Constants.CosmosDataVolumeEn20261008, Constants.AzuriteDataVolumeV3_35_0, Constants.SqlDataVolumeV16_0_4305_5,
+        Constants.AppConfigurationDataVolumeV1_2_0)));
     return new(infrastructure, exp, local, applications);
   }
 
@@ -74,6 +77,7 @@ internal static class LocalApplication
     exp.WaitFor(infrastructure.SqlDatabase)
       .WaitFor(infrastructure.Cosmos)
       .WaitFor(infrastructure.Storage)
+      .WaitFor(infrastructure.Configuration)
       .WaitForCompletion(bootstrap);
     identity.WaitFor(exp);
     api.WaitForCompletion(bootstrap).WaitFor(identity).WaitFor(exp);

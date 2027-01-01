@@ -22,26 +22,23 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 internal sealed class NativeResetFixture : IAsyncDisposable
 {
   private readonly DistributedApplication application;
-  private readonly string identityConfigPath;
   internal LocalDataResetResources Resources { get; }
   internal FixtureInteraction Confirmation { get; }
   internal ResourceCommandService Commands => application.Services.GetRequiredService<ResourceCommandService>();
   internal ResourceNotificationService Notifications => application.Services.GetRequiredService<ResourceNotificationService>();
 
-  private NativeResetFixture(DistributedApplication application, LocalDataResetResources resources, FixtureInteraction confirmation,
-    string identityConfigPath)
+  private NativeResetFixture(DistributedApplication application, LocalDataResetResources resources, FixtureInteraction confirmation)
   {
     this.application = application;
     Resources = resources;
     Confirmation = confirmation;
-    this.identityConfigPath = identityConfigPath;
   }
 
   internal static async Task<NativeResetFixture> StartAsync(string scope, string password, CancellationToken token,
     BootstrapConnectionGate? bootstrapGate = null, string? websiteHealthFile = null, bool waitForApplications = true)
   {
     Stopwatch elapsed = Stopwatch.StartNew();
-    RequireAvailablePorts(8081, 8082, 10000, 10001);
+    RequireAvailablePorts(8081, 8082, 8483, 10000, 10001);
     await RequireTrustedCertificateAsync(token);
     await RequireCachedImagesAsync(token);
     string hostDirectory = Path.GetFullPath(Path.Combine(
@@ -64,12 +61,11 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     });
     LocalInfrastructure infrastructure = builder.AddInfrastructure(password);
     builder.Resources.Remove(builder.Resources.Single(resource => resource.Name == "redis"));
-    // Nothing in this fixture reads the configuration store; keep it off the developer's volume and fixed port 8483.
-    builder.Resources.Remove(infrastructure.Configuration.Resource);
-    var volumes = new LocalDataResetVolumeNames($"{scope}-cosmos", $"{scope}-storage", $"{scope}-sql");
+    var volumes = new LocalDataResetVolumeNames($"{scope}-cosmos", $"{scope}-storage", $"{scope}-sql", $"{scope}-appconfig");
     ReplaceVolume(infrastructure.Cosmos.Resource, volumes.Cosmos);
     ReplaceVolume(infrastructure.Storage.Resource, volumes.Storage);
     ReplaceVolume(infrastructure.SqlDatabase.Resource.Parent, volumes.Sql);
+    ReplaceVolume(infrastructure.Configuration.Resource, volumes.AppConfiguration);
     string seedDirectory = Path.Combine(AppContext.BaseDirectory, "SeedData");
     var bootstrap = builder.AddProject<Projects.LocalDevelopment_Bootstrap>("local-bootstrap")
       .WithReference(infrastructure.CosmosDatabase)
@@ -91,19 +87,15 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     }
     string server = Path.Combine(AppContext.BaseDirectory, "Fixtures", "healthy-process.py");
     var exp = builder.AddExecutable("exp", "python", AppContext.BaseDirectory, "-u", server)
+      .WithEnvironment("EXP_FIXTURE_JWT_ISSUER", "https://local-fixture.invalid")
+      .WithEnvironment("EXP_FIXTURE_JWT_AUDIENCE", "https://local-fixture-api.invalid")
+      .WithEnvironment("EXP_FIXTURE_JWT_SECRET", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)))
       .WithHttpEndpoint(port: FreePort(), env: "PORT", isProxied: false).WithHttpHealthCheck("/health");
-    string identityConfig = Path.Combine(Path.GetTempPath(), $"{scope}.identity.json");
-    await File.WriteAllTextAsync(identityConfig, JsonSerializer.Serialize(new Dictionary<string, string>
-    {
-      ["Auth:JWT:Issuer"] = "https://local-fixture.invalid",
-      ["Auth:JWT:Audience"] = "https://local-fixture-api.invalid",
-      ["Auth:JWT:Secret"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
-    }), token);
     var identity = builder.AddProject<Projects.LocalDevelopment_Identity>("local-identities", launchProfileName: null)
       .WithHttpEndpoint(port: FreePort(), name: "http", isProxied: false)
       .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
       .WithEnvironment("INFRA", "local")
-      .WithEnvironment("LOCAL_CONFIG_PATH", identityConfig)
+      .WithEnvironment("EXP_PROXY_URL", exp.GetEndpoint("http"))
       .WithEnvironment("LOCAL_SWAGGER_ORIGIN", "http://localhost:5000")
       .WithHttpHealthCheck("/health");
     var api = builder.AddExecutable("api", "python", AppContext.BaseDirectory, "-u", server)
@@ -115,7 +107,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     var resources = new LocalDataResetResources(infrastructure, new LocalResources(bootstrap, identity),
       new LocalApplicationResources(api.Resource, website.Resource, exp.Resource), volumes);
     LocalDataResetSafety.ValidateResourceOwnership(resources, isDevelopment: true, isRunMode: true);
-    foreach (string volume in new[] { volumes.Cosmos, volumes.Storage, volumes.Sql })
+    foreach (string volume in new[] { volumes.Cosmos, volumes.Storage, volumes.Sql, volumes.AppConfiguration })
     {
       Assert.IsTrue(volume.StartsWith($"{scope}-", StringComparison.Ordinal));
       Assert.IsFalse(volume.StartsWith("arolariu-selfhost-", StringComparison.Ordinal));
@@ -124,10 +116,8 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     var confirmation = (FixtureInteraction)interaction;
     builder.Services.AddSingleton(interaction);
     builder.AddLocalDataReset(resources);
-    DistributedApplication app;
-    try { app = builder.Build(); }
-    catch { File.Delete(identityConfig); throw; }
-    var fixture = new NativeResetFixture(app, resources, confirmation, identityConfig);
+    DistributedApplication app = builder.Build();
+    var fixture = new NativeResetFixture(app, resources, confirmation);
     try
     {
       using var startup = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -186,11 +176,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
   {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
     try { await application.StopAsync(timeout.Token); }
-    finally
-    {
-      try { await application.DisposeAsync(); }
-      finally { File.Delete(identityConfigPath); }
-    }
+    finally { await application.DisposeAsync(); }
   }
 
   internal static async Task DeleteVolumesAsync(string scope)
@@ -206,7 +192,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     };
     start.ArgumentList.Add("volume");
     start.ArgumentList.Add("rm");
-    foreach (string service in new[] { "cosmos", "storage", "sql" }) { start.ArgumentList.Add($"{scope}-{service}"); }
+    foreach (string service in new[] { "cosmos", "storage", "sql", "appconfig" }) { start.ArgumentList.Add($"{scope}-{service}"); }
     using Process process = Process.Start(start) ?? throw new InvalidOperationException("Cannot clean up fixture volumes.");
     Task<string> output = process.StandardOutput.ReadToEndAsync();
     Task<string> errors = process.StandardError.ReadToEndAsync();
@@ -287,6 +273,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     start.ArgumentList.Add($"mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:{Constants.CosmosEmulatorImageSha256}");
     start.ArgumentList.Add($"mcr.microsoft.com/azure-storage/azurite@sha256:{Constants.AzuriteEmulatorImageSha256}");
     start.ArgumentList.Add($"mcr.microsoft.com/mssql/server@sha256:{Constants.SqlServerImageSha256}");
+    start.ArgumentList.Add($"mcr.microsoft.com/azure-app-configuration/app-configuration-emulator@sha256:{Constants.AppConfigurationEmulatorImageSha256}");
     start.ArgumentList.Add("--format");
     start.ArgumentList.Add("{{.Id}}");
     using Process process = Process.Start(start) ?? throw new InvalidOperationException("Cannot check fixture image availability.");
@@ -296,7 +283,7 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     await Task.WhenAll(output, errors);
     if (process.ExitCode != 0)
     {
-      Assert.Inconclusive("Native integration requires the three reviewed cached images; this test does not pull missing dependencies.");
+      Assert.Inconclusive("Native integration requires the four reviewed cached images; this test does not pull missing dependencies.");
     }
   }
 }

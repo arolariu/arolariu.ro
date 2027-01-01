@@ -857,7 +857,7 @@ flowchart LR
 | `EXP_CALLER_INFRA_IDS`                 | Azure only     | Comma-separated principal IDs for Infrastructure UAMI (merged into both targets). Alternative: append the infra ID to both `API_IDS` and `WEBSITE_IDS`                                                                                                                                                                                                                             |
 | `EXP_CONFIG_REFRESH_INTERVAL_SECONDS`  | Optional       | Snapshot refresh interval in seconds (default `300`; `0` disables automatic refresh; invalid or negative values fall back to `300`)                                                                                                                                                                                                                                                |
 | `EXP_LOCAL_SHARED_TOKEN`               | Optional       | Shared token for local/proxy mode                                                                                                                                                                                                                                                                                                                                                  |
-| `EXP_LOCAL_CONFIG_PATH`                | Deprecated     | Path (absolute, or relative to the working directory) to an alternate local config JSON; used only without `EXP_APPCONFIG_CONNECTION_STRING` (Aspire: `config.aspire.json`; selfhost: `/app/config.docker.json`)                                                                                                                                                                   |
+| `EXP_LOCAL_CONFIG_PATH`                | Deprecated     | Path (absolute, or relative to the working directory) to an alternate local config JSON; used only without `EXP_APPCONFIG_CONNECTION_STRING` (selfhost: `/app/config.docker.json`)                                                                                                                                                                                                 |
 | `EXP_APPCONFIG_CONNECTION_STRING`      | Local emulator | Connection string (`Endpoint=http://localhost:8483;Id=...;Secret=...`) of the local App Configuration emulator; when set, local mode reads, seeds, and writes it instead of a JSON file                                                                                                                                                                                            |
 | `EXP_SEED_FILE`                        | Local emulator | Path to the developer-owned seed JSON (`config.local.json`); read once at startup to add missing keys to the emulator                                                                                                                                                                                                                                                              |
 | `EXP_SEED_OVERRIDE__<Section>__<Name>` | Local emulator | AppHost-owned key (`__` stands for `:`) upserted into the emulator on every start, such as `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`                                                                                                                                                                                                                                           |
@@ -903,10 +903,18 @@ noted:
 ### Run with Docker Compose
 
 Aspire is the default local mode: `npm run dev -- --engine rancher` (or `--engine podman`) runs exp natively on `http://localhost:5002` with
-`INFRA=local` and a `config.aspire.json` generated from `config.docker.json`. For container parity, use
-`npm run dev:selfhost -- --engine rancher` (or `--engine podman`). See the [local-environment runbook](../../infra/Local/readme.md).
+`INFRA=local` and the Aspire-owned App Configuration emulator. See the [local-environment runbook](../../infra/Local/readme.md) for the full
+flow, including **Reset local data**, which clears the emulator and lets exp re-seed it.
 
-Both modes read the gitignored `config.docker.json`. Create it from the template and fill in your values first:
+Aspire seeds the emulator from the gitignored `config.local.json`. Create it once from the committed example (or copy an existing
+`config.docker.json`, which has the same shape) and fill in your values; afterwards edit values through `/admin`:
+
+```powershell
+Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json
+```
+
+For container parity, `npm run dev:selfhost -- --engine rancher` (or `--engine podman`) still reads the gitignored `config.docker.json`
+until selfhost moves to the emulator; create it from the template:
 
 ```powershell
 cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json

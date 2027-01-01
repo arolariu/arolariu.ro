@@ -64,24 +64,30 @@ public sealed class LocalDataResetLifecycleTests
       runtime.CreateLifecycle().RunBootstrapAsync(CancellationToken.None));
   }
 
-  /// <summary>A waiting initializer remains a potential writer until its native stop has completed.</summary>
+  /// <summary>Aspire offers no stop for a Waiting resource because nothing has launched, so a stuck start-up must not fail the reset that repairs it.</summary>
   [TestMethod]
-  public async Task StopWritersAsync_WaitingInitializer_StopsBeforeReturning()
+  public async Task StopWritersAsync_WaitingWriters_AreNotStopped()
   {
     LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
     var runtime = new NativeBoundary(resources);
-    runtime.Publish(resources.Helpers.Bootstrap.Resource, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Helpers.Bootstrap.Resource, KnownResourceStates.Finished, NextStart, 1);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    foreach (IResource waiting in new[] { resources.Helpers.Identity.Resource, resources.Applications.Api,
+      resources.Applications.Website })
+    {
+      runtime.Publish(waiting, KnownResourceStates.Waiting, null, null);
+    }
 
     await runtime.CreateLifecycle().StopWritersAsync(CancellationToken.None);
 
-    Assert.IsTrue(runtime.Commands.Contains(("local-bootstrap", KnownResourceCommands.StopCommand)));
-    Assert.AreEqual(KnownResourceStates.NotStarted, runtime.Current("local-bootstrap")?.Snapshot.State?.Text);
+    Assert.IsEmpty(runtime.Commands);
   }
 
   /// <summary>A failed stop must not prevent shutdown attempts for the other potentially active writers.</summary>
   [TestMethod]
   [DataRow("website")]
   [DataRow("api")]
+  [DataRow("exp")]
   public async Task StopWritersAsync_WriterStopFails_AttemptsEveryWriterAndAggregatesFailure(string failingWriter)
   {
     LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
@@ -106,10 +112,98 @@ public sealed class LocalDataResetLifecycleTests
     CollectionAssert.AreEquivalent(new[]
     {
       ("website", KnownResourceCommands.StopCommand), ("api", KnownResourceCommands.StopCommand),
-      ("local-bootstrap", KnownResourceCommands.StopCommand),
+      ("local-bootstrap", KnownResourceCommands.StopCommand), ("exp", KnownResourceCommands.StopCommand),
+      ("local-identities", KnownResourceCommands.StopCommand),
     }, runtime.Commands);
     Assert.IsInstanceOfType<AggregateException>(failure);
     Assert.HasCount(1, ((AggregateException)failure).InnerExceptions);
+  }
+
+  /// <summary>exp and its Identity client must be stopped before the store clears, so both reload the re-seeded values.</summary>
+  [TestMethod]
+  public async Task StopWritersAsync_RunningExpAndIdentity_AreRestartedByResume()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.OnCommand = (resource, command) =>
+    {
+      if (command == KnownResourceCommands.StartCommand)
+      {
+        runtime.Publish(resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+      }
+    };
+    LocalDataResetLifecycle lifecycle = runtime.CreateLifecycle();
+
+    await lifecycle.StopWritersAsync(CancellationToken.None);
+    runtime.Commands.Clear();
+    await lifecycle.ResumeApplicationsAsync(CancellationToken.None);
+
+    CollectionAssert.AreEqual(new[]
+    {
+      ("exp", KnownResourceCommands.StartCommand), ("local-identities", KnownResourceCommands.StartCommand),
+      ("api", KnownResourceCommands.StartCommand), ("website", KnownResourceCommands.StartCommand),
+    }, runtime.Commands);
+  }
+
+  /// <summary>A Waiting writer may launch by itself once its dependencies are ready, so a writer found running mid-reset is refused.</summary>
+  [TestMethod]
+  [DataRow("local-bootstrap")]
+  [DataRow("exp")]
+  [DataRow("local-identities")]
+  [DataRow("api")]
+  [DataRow("website")]
+  public async Task VerifyWritersStoppedAsync_WriterLaunchedAfterStop_Throws(string launchedWriter)
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    foreach (IResource writer in new[] { resources.Helpers.Bootstrap.Resource, resources.Applications.Exp,
+      resources.Helpers.Identity.Resource, resources.Applications.Api, resources.Applications.Website })
+    {
+      runtime.Publish(writer, writer.Name == launchedWriter ? KnownResourceStates.Starting : KnownResourceStates.Waiting,
+        null, null);
+    }
+
+    await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+      runtime.CreateLifecycle().VerifyWritersStoppedAsync(CancellationToken.None));
+  }
+
+  /// <summary>Stopped and still-Waiting writers have not launched, so the destructive phases may continue.</summary>
+  [TestMethod]
+  public async Task VerifyWritersStoppedAsync_StoppedOrWaitingWriters_Passes()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.Publish(resources.Helpers.Bootstrap.Resource, KnownResourceStates.Finished, NextStart, 0);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    runtime.Publish(resources.Helpers.Identity.Resource, KnownResourceStates.Exited, PreviousStart, 0);
+    runtime.Publish(resources.Applications.Api, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Applications.Website, KnownResourceStates.NotStarted, null, null);
+
+    await runtime.CreateLifecycle().VerifyWritersStoppedAsync(CancellationToken.None);
+
+    Assert.IsEmpty(runtime.Commands);
+  }
+
+  /// <summary>A writer that launched and finished between two checks leaves a stopped state behind, so the check compares executions.</summary>
+  [TestMethod]
+  [DataRow("local-bootstrap")]
+  [DataRow("exp")]
+  [DataRow("local-identities")]
+  [DataRow("api")]
+  [DataRow("website")]
+  public async Task VerifyWritersStoppedAsync_WriterRanToCompletionBetweenChecks_Throws(string writer)
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    LocalDataResetLifecycle lifecycle = runtime.CreateLifecycle();
+    await lifecycle.StopWritersAsync(CancellationToken.None);
+    await lifecycle.VerifyWritersStoppedAsync(CancellationToken.None);
+
+    runtime.Publish(new[] { resources.Helpers.Bootstrap.Resource, resources.Applications.Exp, resources.Helpers.Identity.Resource,
+      resources.Applications.Api, resources.Applications.Website }.Single(resource => resource.Name == writer),
+      KnownResourceStates.Finished, NextStart, 0);
+
+    await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => lifecycle.VerifyWritersStoppedAsync(CancellationToken.None));
   }
 
   /// <summary>Old health reports cannot report a newly started API ready or start the website early.</summary>
@@ -196,6 +290,69 @@ public sealed class LocalDataResetLifecycleTests
     }, runtime.Commands);
   }
 
+  /// <summary>After a failed seed the dependents are Waiting; they launch by themselves once exp is healthy and take no start command.</summary>
+  [TestMethod]
+  public async Task ResumeApplicationsAsync_WaitingDependents_LaunchThemselvesAfterExpRecovers()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    IResource[] dependents = [resources.Helpers.Identity.Resource, resources.Applications.Api, resources.Applications.Website];
+    foreach (IResource dependent in dependents)
+    {
+      runtime.Publish(dependent, KnownResourceStates.Waiting, null, null);
+    }
+    runtime.OnCommand = (resource, command) =>
+    {
+      if (resource.Name == "exp" && command == KnownResourceCommands.StartCommand)
+      {
+        runtime.Publish(resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        foreach (IResource dependent in dependents)
+        {
+          runtime.Publish(dependent, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        }
+      }
+    };
+
+    await runtime.CreateLifecycle().ResumeApplicationsAsync(CancellationToken.None);
+
+    CollectionAssert.AreEqual(new[] { ("exp", KnownResourceCommands.StartCommand) }, runtime.Commands);
+  }
+
+  /// <summary>A dependent that is still starting when resume reaches it is observed until its fresh probe passes.</summary>
+  [TestMethod]
+  public async Task ResumeApplicationsAsync_DependentStillStarting_WaitsForFreshProbeWithoutStartCommand()
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    runtime.Publish(resources.Applications.Exp, KnownResourceStates.FailedToStart, null, 1);
+    runtime.Publish(resources.Helpers.Identity.Resource, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Applications.Api, KnownResourceStates.Waiting, null, null);
+    runtime.Publish(resources.Applications.Website, KnownResourceStates.Waiting, null, null);
+    runtime.OnCommand = (resource, command) =>
+    {
+      if (resource.Name == "exp" && command == KnownResourceCommands.StartCommand)
+      {
+        runtime.Publish(resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        runtime.Publish(resources.Helpers.Identity.Resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+        runtime.Publish(resources.Applications.Api, KnownResourceStates.Running, NextStart, null, PreviousStart);
+        runtime.Publish(resources.Applications.Website, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+      }
+    };
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+    Task pending = runtime.CreateLifecycle().ResumeApplicationsAsync(timeout.Token);
+
+    // The API is the only dependent left: its health report predates the restart. Give a regression that accepts the
+    // stale report time to finish before asserting the resume is still waiting for a fresh probe.
+    await Task.WhenAny(pending, Task.Delay(TimeSpan.FromMilliseconds(250)));
+    Assert.IsFalse(pending.IsCompleted);
+    runtime.Publish(resources.Applications.Api, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
+    await pending;
+
+    CollectionAssert.AreEqual(new[] { ("exp", KnownResourceCommands.StartCommand) }, runtime.Commands);
+  }
+
   /// <summary>A failed prerequisite recovery must not start writers against an unavailable dependency.</summary>
   [TestMethod]
   public async Task ResumeApplicationsAsync_DependencyRecoveryFails_DoesNotStartApi()
@@ -271,6 +428,14 @@ public sealed class LocalDataResetLifecycleTests
     {
       token.ThrowIfCancellationRequested();
       Commands.Add((resource.Name, command));
+      string? state = Current(resource.Name)?.Snapshot.State?.Text;
+      // Aspire offers no stop for a Waiting resource and no start for a resource that is already launching.
+      if ((command == KnownResourceCommands.StopCommand && state == KnownResourceStates.Waiting)
+        || (command == KnownResourceCommands.StartCommand
+          && (state == KnownResourceStates.Waiting || state == KnownResourceStates.Starting || state == KnownResourceStates.Running)))
+      {
+        return Task.FromResult(CommandResults.Failure($"'{command}' is not available while the resource is {state}."));
+      }
       OnCommand?.Invoke(resource, command);
       if (command == KnownResourceCommands.StopCommand)
       {

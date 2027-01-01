@@ -6,6 +6,7 @@ using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.JavaScript;
 using Aspire.Hosting.Python;
 using global::AppHost.Infrastructure;
+using global::AppHost.Infrastructure.Configuration;
 using global::AppHost.Infrastructure.Storage;
 using global::AppHost.LocalDevelopment;
 using global::AppHost.LocalDevelopment.Reset;
@@ -21,7 +22,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 [TestClass]
 public sealed class ResourceCompositionTests
 {
-  /// <summary>Registering the graph does not generate overlays or issue website certificates.</summary>
+  /// <summary>Registering the graph generates no configuration overlay and issues no website certificates.</summary>
   [TestMethod]
   public void Compose_WithoutStart_DoesNotWriteConfigurationOrCertificates()
   {
@@ -35,7 +36,6 @@ public sealed class ResourceCompositionTests
         Directory.CreateDirectory(directory);
       }
       File.WriteAllText(layout.SourceConfigPath, "source sentinel");
-      File.WriteAllText(layout.GeneratedConfigPath, "target sentinel");
       var builder = DistributedApplication.CreateBuilder(new DistributedApplicationOptions
       {
         ProjectDirectory = HostDirectory(),
@@ -46,10 +46,20 @@ public sealed class ResourceCompositionTests
       _ = LocalApplication.Compose(builder, layout, "local-test-password");
 
       Assert.AreEqual("source sentinel", File.ReadAllText(layout.SourceConfigPath));
-      Assert.AreEqual("target sentinel", File.ReadAllText(layout.GeneratedConfigPath));
+      CollectionAssert.AreEquivalent(new[] { "config.local.json" },
+        Directory.GetFiles(layout.ExpDirectory).Select(Path.GetFileName).ToArray());
       Assert.IsFalse(Directory.Exists(Path.Combine(layout.WebsiteDirectory, "certificates")));
     }
     finally { temporary.Delete(recursive: true); }
+  }
+
+  /// <summary>Verifies exp starts only after the configuration store it reads and seeds is healthy.</summary>
+  [TestMethod]
+  public void Compose_Exp_WaitsForAppConfiguration()
+  {
+    var graph = CreateGraph();
+
+    AssertWaits(graph.Exp.Resource, graph.Infrastructure.Configuration.Resource);
   }
 
   /// <summary>Verifies the real registration resolves a cycle-free, recovery-capable health check.</summary>
@@ -461,11 +471,17 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual("Development", identity["DOTNET_ENVIRONMENT"]);
     Assert.AreEqual("local", identity["INFRA"]);
     Assert.AreEqual("https://localhost:5000", identity["LOCAL_SWAGGER_ORIGIN"]);
-    StringAssert.EndsWith((string)identity["LOCAL_CONFIG_PATH"], "config.aspire.json");
+    var identityProxy = (EndpointReference)identity["EXP_PROXY_URL"];
+    Assert.AreSame(graph.Exp.Resource, identityProxy.Resource);
+    Assert.AreEqual("http", identityProxy.EndpointName);
+    Assert.IsFalse(identity.ContainsKey("LOCAL_CONFIG_PATH"));
     var exp = await ResolveEnvironmentAsync(graph.Builder, graph.Exp.Resource);
     Assert.AreEqual("http/protobuf", exp["OTEL_EXPORTER_OTLP_PROTOCOL"]);
     Assert.AreEqual("https://localhost:21031", exp["OTEL_EXPORTER_OTLP_ENDPOINT"]);
-    Assert.AreEqual("config.aspire.json", exp["EXP_LOCAL_CONFIG_PATH"]);
+    Assert.AreEqual("Development", exp["EXP_ENVIRONMENT"]);
+    Assert.AreEqual(AppConfigurationResources.CreateConnectionString(), exp["EXP_APPCONFIG_CONNECTION_STRING"]);
+    StringAssert.EndsWith((string)exp["EXP_SEED_FILE"], "config.local.json");
+    Assert.IsFalse(exp.ContainsKey("EXP_LOCAL_CONFIG_PATH"));
   }
 
   /// <summary>A host directory override reaches the real registered Bootstrap environment.</summary>
