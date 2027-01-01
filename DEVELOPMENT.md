@@ -551,7 +551,9 @@ Docker Compose load any `.env` they find, and it would shadow exp. `npm run doct
 `.env.*` in the repository root, a site, or a local compose stack (`infra/Local` and its subdirectories), or an exp `config.json` /
 `config.docker.json` / `config.aspire.json` file. Move any value you still need into `sites/exp.arolariu.ro/config.local.json`, then delete
 those files by hand. `npm run setup` also reports a `config.local.json` whose required keys are missing, empty, or still the template's
-`<replace-with-…>` placeholder.
+`<replace-with-…>` placeholder. Setup marks that Python phase `degraded` and still finishes ("ready with degraded capabilities"), because
+the toolchain itself is ready and setup never writes the file; `npm run doctor` fails its `python.configuration` check for the same file
+until it is complete.
 
 ### Required Configuration Keys
 
