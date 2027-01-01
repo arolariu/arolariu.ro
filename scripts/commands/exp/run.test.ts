@@ -76,6 +76,46 @@ describe("runWithBuildEnvironment", () => {
   }
 
   {
+    const harness = makeTestLayer({
+      environment: {
+        variables: {
+          EXP_PROXY_URL: "http://localhost:5002",
+          COMMIT_SHA: "abc123",
+          SITE_NAME: "parent.example",
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_parent",
+          TIMESTAMP: "parent-timestamp",
+        },
+      },
+      http: [
+        {
+          match: (request) => request.url.includes("/api/v1/build-time?for=website"),
+          respond: {status: 200, body: JSON.stringify({config: publicConfig})},
+        },
+      ],
+      processes: [{match: isNext, respond: succeeded}],
+    });
+    effectTest(
+      "supplies_exp_values_for_variables_the_parent_environment_already_defines",
+      () =>
+        Effect.gen(function* () {
+          // Arrange
+          yield* TestClock.setTime(FIXED_NOW);
+
+          // Act
+          yield* runWithBuildEnvironment("DEVELOPMENT", ["next", "build"]);
+
+          // Assert
+          expect(harness.processCalls()[0]?.options.env).toMatchObject({
+            SITE_NAME: "dev.arolariu.ro",
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_exp",
+            TIMESTAMP: "2025-01-01T00:00:00.000Z",
+          });
+        }),
+      harness.layer,
+    );
+  }
+
+  {
     const failure = new ProcessExited({
       command: "next dev",
       stdout: "",
