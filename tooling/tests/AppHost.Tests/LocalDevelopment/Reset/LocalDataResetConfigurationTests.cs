@@ -30,7 +30,20 @@ public sealed class LocalDataResetConfigurationTests
     Assert.IsTrue(handler.Requests.All(request => request.Contains("label=DEVELOPMENT", StringComparison.Ordinal)));
   }
 
-  /// <summary>A listing that spans several pages cannot leave later pages behind.</summary>
+  /// <summary>Listing asks for key names only, so secret values never cross the wire just to be deleted.</summary>
+  [TestMethod]
+  public async Task ClearAsync_Listing_RequestsKeyNamesOnly()
+  {
+    var handler = new RecordingHandler(_ => Respond(HttpStatusCode.OK, """{"items":[]}"""));
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await LocalDataResetConfiguration.ClearAsync(client, CancellationToken.None);
+
+    Assert.HasCount(1, handler.Requests);
+    Assert.AreEqual("GET /kv?label=DEVELOPMENT&$select=key&api-version=2023-11-01", handler.Requests[0]);
+  }
+
+  /// <summary>A listing that spans several pages, continued by a relative link without a leading slash, cannot leave later pages behind.</summary>
   [TestMethod]
   public async Task ClearAsync_PagedListing_DeletesEveryPage()
   {
@@ -68,7 +81,7 @@ public sealed class LocalDataResetConfigurationTests
     Assert.IsTrue(handler.Hosts.All(host => host == "127.0.0.1:8483"));
   }
 
-  /// <summary>A relative continuation without a leading slash still resolves against the emulator's own path.</summary>
+  /// <summary>A root-relative continuation ("/kv?...") is followed on the emulator's own host.</summary>
   [TestMethod]
   public async Task ClearAsync_RelativeNextLink_DeletesEveryPage()
   {

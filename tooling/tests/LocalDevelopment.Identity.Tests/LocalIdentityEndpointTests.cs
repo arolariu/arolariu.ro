@@ -92,6 +92,30 @@ public sealed class LocalIdentityEndpointTests
     Assert.IsFalse(policy.AllowAnyOrigin);
   }
 
+  /// <summary>Verifies a hostname rebound to loopback by a web page cannot read persona tokens: only loopback names are served.</summary>
+  [TestMethod]
+  [DataRow("evil.example", true)]
+  [DataRow("evil.example:5011", true)]
+  [DataRow("localhost.evil.example", true)]
+  [DataRow("10.0.0.5:5011", true)]
+  [DataRow("localhost:5011", false)]
+  [DataRow("127.0.0.1:5011", false)]
+  [DataRow("[::1]:5011", false)]
+  public async Task Requests_WithAHostHeader_AreServedOnlyForLoopbackNames(string host, bool rejected)
+  {
+    await using IdentityApplication fixture = await IdentityApplication.CreateAsync();
+    RequestDelegate pipeline = ((IApplicationBuilder)fixture.Application).Build();
+    var context = new DefaultHttpContext { RequestServices = fixture.Application.Services };
+    context.Request.Method = "GET";
+    context.Request.Path = "/personas/alice/token";
+    context.Request.Host = new HostString(host);
+    context.Response.Body = new MemoryStream();
+
+    await pipeline(context);
+
+    Assert.AreEqual(rejected, context.Response.StatusCode == 400);
+  }
+
   private static JsonDocument ReadBody(DefaultHttpContext context)
   {
     context.Response.Body.Position = 0;

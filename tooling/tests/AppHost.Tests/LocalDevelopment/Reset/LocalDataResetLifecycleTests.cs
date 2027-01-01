@@ -336,15 +336,18 @@ public sealed class LocalDataResetLifecycleTests
         runtime.Publish(resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
         runtime.Publish(resources.Helpers.Identity.Resource, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
         runtime.Publish(resources.Applications.Api, KnownResourceStates.Running, NextStart, null, PreviousStart);
+        runtime.Publish(resources.Applications.Website, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
       }
     };
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
     Task pending = runtime.CreateLifecycle().ResumeApplicationsAsync(timeout.Token);
 
+    // The API is the only dependent left: its health report predates the restart. Give a regression that accepts the
+    // stale report time to finish before asserting the resume is still waiting for a fresh probe.
+    await Task.WhenAny(pending, Task.Delay(TimeSpan.FromMilliseconds(250)));
     Assert.IsFalse(pending.IsCompleted);
     runtime.Publish(resources.Applications.Api, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
-    runtime.Publish(resources.Applications.Website, KnownResourceStates.Running, NextStart, null, NextStart.AddSeconds(1));
     await pending;
 
     CollectionAssert.AreEqual(new[] { ("exp", KnownResourceCommands.StartCommand) }, runtime.Commands);

@@ -5,6 +5,7 @@ using LocalDevelopment.Identity.Personas;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -51,11 +52,16 @@ internal static class Program
           .WithOrigins(options.SwaggerOrigin)
           .WithMethods("GET")
           .AllowAnyHeader()));
+    // A page on another origin can rebind its own hostname to 127.0.0.1 and then read /personas/{key}/token as
+    // same-origin; serving only loopback names makes that rebound request fail before a token is minted.
+    builder.Services.Configure<HostFilteringOptions>(filtering =>
+      filtering.AllowedHosts = ["localhost", "127.0.0.1", "[::1]"]);
     builder.Services.AddSingleton(options);
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<DevelopmentTokenFactory>();
 
     WebApplication app = builder.Build();
+    app.UseHostFiltering();
     app.UseCors();
     app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
     app.MapGet(

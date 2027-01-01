@@ -43,7 +43,8 @@ Data owns invoice-scenario validation, materialization, initialization/write ord
 It also owns clear/restore SDK operations and application schema restoration. AppHost retains interactive reset confirmation, native-target
 authorization, repeated live-instance checks, and writer shutdown/restart ordering; Data does not authorize resets. Bootstrap owns the
 guarded command, cancellation, SDK client lifetime, and fixture packaging. AppHost and Bootstrap may reference Data. Identity owns
-loopback-only persona lookup and token creation and remains independent. The helper executables do not reference AppHost or one another.
+loopback-only persona lookup and token creation (it refuses a non-loopback bind and serves only `localhost`, `127.0.0.1`, and `[::1]` Host
+names, so a rebound hostname cannot read tokens) and remains independent. The helper executables do not reference AppHost or one another.
 They do not adopt the API's Invoices service-layer hierarchy.
 
 Provider operations have one static entry point per capability: `NoSql\NoSqlDataProvider`, `Sql\SqlDataProvider`, and

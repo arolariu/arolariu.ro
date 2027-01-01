@@ -15,7 +15,8 @@ internal static class LocalDataResetConfiguration
     ArgumentNullException.ThrowIfNull(client);
     // Collect first: deleting while paging would shift the continuation.
     List<string> keys = [];
-    string? next = $"/kv?label={Label}&api-version={ApiVersion}";
+    // Key names only: the values can be secrets and are never needed to delete a key.
+    string? next = $"/kv?label={Label}&$select=key&api-version={ApiVersion}";
     while (next is not null)
     {
       using HttpResponseMessage page = await client.GetAsync(new Uri(next, UriKind.Relative), cancellationToken)
