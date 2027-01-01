@@ -75,7 +75,7 @@ internal static class WebApplicationBuilderExtensions
   /// <para>
   /// <strong>Startup sequence</strong> (sync-over-async is safe here — composition root, no SynchronizationContext):
   /// <list type="number">
-  ///   <item><description>Fetch each of the 11 config keys individually via <c>GET /api/v1/config?name={key}</c>.</description></item>
+  ///   <item><description>Fetch each of the <see cref="ConfigRefreshHostedService.ConfigKeys"/> individually via <c>GET /api/v1/config?name={key}</c>.</description></item>
   ///   <item><description>Seed <see cref="FeatureSnapshotCache"/> (empty — no feature flags for API currently) and <see cref="AzureOptions"/>.</description></item>
   ///   <item><description>Register <see cref="ConfigRefreshHostedService"/> to keep config values current.</description></item>
   /// </list>
@@ -117,22 +117,11 @@ internal static class WebApplicationBuilderExtensions
     using var tempProvider = services.BuildServiceProvider();
     var proxyClient = tempProvider.GetRequiredService<IConfigProxyClient>();
 
-    // Config key names to fetch at startup (same set used by ConfigRefreshHostedService).
-    string[] configKeys = [
-      "Auth:JWT:Secret",
-      "Auth:JWT:Issuer",
-      "Auth:JWT:Audience",
-      "Identity:Tenant:Id",
-      "Endpoints:Database:SQL",
-      "Endpoints:Database:NoSQL",
-      "Endpoints:Storage:Blob",
-      "Endpoints:Observability:Telemetry",
-      "Endpoints:AI:OCR",
-      "Endpoints:AI:OCR:Key",
-    ];
+    // The refresh service keeps exactly these keys current, so startup reads the same list.
+    var configKeys = ConfigRefreshHostedService.ConfigKeys;
 
     // Retry up to 3 times with exponential backoff in case exp is still starting.
-    var configValues = new Dictionary<string, string>(configKeys.Length);
+    var configValues = new Dictionary<string, string>(configKeys.Count);
     const int maxRetries = 3;
     for (int attempt = 1; attempt <= maxRetries; attempt++)
     {
@@ -165,7 +154,7 @@ internal static class WebApplicationBuilderExtensions
             "(3) the API's managed identity is in EXP_CALLER_API_IDS on the exp service.");
     }
 
-    Console.WriteLine($"[exp] Loaded {configValues.Count}/{configKeys.Length} config keys from {baseUrl}.");
+    Console.WriteLine($"[exp] Loaded {configValues.Count}/{configKeys.Count} config keys from {baseUrl}.");
 
     services.AddSingleton<IOptionsManager, CloudOptionsManager>();
     services.AddSingleton(new FeatureSnapshotCache(

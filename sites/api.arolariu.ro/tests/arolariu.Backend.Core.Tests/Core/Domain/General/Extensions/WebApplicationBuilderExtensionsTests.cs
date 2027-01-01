@@ -1,10 +1,12 @@
 namespace arolariu.Backend.Core.Tests.Core.Domain.General.Extensions;
 
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
+using arolariu.Backend.Common.Configuration;
 using arolariu.Backend.Core.Domain.General.Extensions;
 
 using Microsoft.AspNetCore.Builder;
@@ -46,6 +48,49 @@ public sealed class WebApplicationBuilderExtensionsTests
     {
       Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", previousEnvironment);
       Environment.SetEnvironmentVariable("INFRA", previousInfra);
+      Directory.Delete(contentRoot, recursive: true);
+    }
+  }
+
+  /// <summary>
+  /// Startup and the refresh service read one shared key list, so a key added for one cannot be missing from the other.
+  /// </summary>
+  [TestMethod]
+  public async Task AddProxyConfiguration_RequestsExactlyTheKeysTheRefreshServiceKeepsCurrent()
+  {
+    var contentRoot = Directory.CreateTempSubdirectory("arolariu-api-config-").FullName;
+    var variables = new[] { "EXP_PROXY_URL", "AZURE_CLIENT_ID" };
+    var previous = variables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+    var requested = new ConcurrentBag<string>();
+
+    var stubBuilder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = contentRoot });
+    stubBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+    await using var exp = stubBuilder.Build();
+    exp.MapGet("/api/v1/config", (string name) =>
+    {
+      requested.Add(name);
+      return Results.Json(new { name, value = $"from-exp-{name}" });
+    });
+    await exp.StartAsync().ConfigureAwait(false);
+
+    try
+    {
+      Environment.SetEnvironmentVariable("EXP_PROXY_URL", exp.Urls.First());
+      Environment.SetEnvironmentVariable("AZURE_CLIENT_ID", null);
+      var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = contentRoot });
+
+      WebApplicationBuilderExtensions.AddProxyConfiguration(builder);
+
+      CollectionAssert.AreEquivalent(ConfigRefreshHostedService.ConfigKeys.ToArray(), requested.ToArray());
+    }
+    finally
+    {
+      foreach (var (name, value) in previous)
+      {
+        Environment.SetEnvironmentVariable(name, value);
+      }
+
+      await exp.StopAsync().ConfigureAwait(false);
       Directory.Delete(contentRoot, recursive: true);
     }
   }

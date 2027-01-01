@@ -44,8 +44,8 @@ public sealed class ConfigRefreshHostedService(
   /// <summary>Default refresh interval in seconds.</summary>
   private const int DefaultRefreshIntervalSeconds = 300;
 
-  /// <summary>The canonical config key names fetched on each refresh cycle.</summary>
-  private static readonly string[] ConfigKeys = [
+  /// <summary>The canonical config key names fetched at startup and on each refresh cycle.</summary>
+  public static IReadOnlyList<string> ConfigKeys { get; } = [
     "Auth:JWT:Secret",
     "Auth:JWT:Issuer",
     "Auth:JWT:Audience",
@@ -77,10 +77,10 @@ public sealed class ConfigRefreshHostedService(
       try
       {
         using var activity = ActivityGenerators.CommonPackageTracing.StartActivity("exp.config.refresh-cycle");
-        activity?.SetTag("config.keys.count", ConfigKeys.Length);
+        activity?.SetTag("config.keys.count", ConfigKeys.Count);
 
         // Fetch each config key individually and collect results.
-        var configValues = new Dictionary<string, string>(ConfigKeys.Length);
+        var configValues = new Dictionary<string, string>(ConfigKeys.Count);
         foreach (var key in ConfigKeys)
         {
           var response = await proxyClient.GetConfigValueAsync(key, label: "PRODUCTION", stoppingToken).ConfigureAwait(false);
