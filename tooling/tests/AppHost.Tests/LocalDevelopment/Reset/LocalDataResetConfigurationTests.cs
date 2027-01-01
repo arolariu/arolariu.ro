@@ -142,6 +142,31 @@ public sealed class LocalDataResetConfigurationTests
     Assert.AreEqual(HttpStatusCode.ServiceUnavailable, failure.StatusCode);
   }
 
+  /// <summary>Cancelling mid-clear stops the listing and the deletions, so a cancelled reset never keeps hitting the store.</summary>
+  [TestMethod]
+  [DataRow("GET")]
+  [DataRow("DELETE")]
+  public async Task ClearAsync_CancelledAfterTheFirstRequestOfAKind_IssuesNoFurtherRequests(string cancelAfter)
+  {
+    using var cancellation = new CancellationTokenSource();
+    var handler = new RecordingHandler(request =>
+    {
+      if (request.Method.Method == cancelAfter) { cancellation.Cancel(); }
+      if (request.Method != HttpMethod.Get) { return Respond(HttpStatusCode.OK, "{}"); }
+      return request.RequestUri!.Query.Contains("after=page2", StringComparison.Ordinal)
+        ? Respond(HttpStatusCode.OK, """{"items":[{"key":"C"}]}""")
+        : Respond(HttpStatusCode.OK,
+          """{"items":[{"key":"A"},{"key":"B"}],"@nextLink":"/kv?label=DEVELOPMENT&after=page2&api-version=2023-11-01"}""");
+    });
+    using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
+
+    await Assert.ThrowsAsync<OperationCanceledException>(() =>
+      LocalDataResetConfiguration.ClearAsync(client, cancellation.Token));
+
+    // Cancelled during the first listing request: no second page. Cancelled during the first deletion: no second deletion.
+    Assert.HasCount(cancelAfter == "GET" ? 1 : 3, handler.Requests);
+  }
+
   private static HttpResponseMessage Respond(HttpStatusCode status, string body) =>
     new(status) { Content = new StringContent(body, Encoding.UTF8, Json) };
 
@@ -155,6 +180,8 @@ public sealed class LocalDataResetConfigurationTests
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+      // A real network stack refuses to start a request whose token is already cancelled.
+      cancellationToken.ThrowIfCancellationRequested();
       Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
       Hosts.Add(request.RequestUri.Authority);
       if (request.Method == HttpMethod.Delete)

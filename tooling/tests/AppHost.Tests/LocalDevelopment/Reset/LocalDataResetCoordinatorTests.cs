@@ -78,6 +78,8 @@ public sealed class LocalDataResetCoordinatorTests
     Assert.AreEqual(2, operations.Count(operation => operation == "stop"));
     Assert.AreEqual(phase == "resume", operations.Contains("resume", StringComparer.Ordinal));
     StringAssert.Contains(result.Message, "partially");
+    StringAssert.Contains(result.Message, "Writers remain stopped");
+    StringAssert.Contains(result.Message, "Run Reset local data again");
   }
 
   /// <summary>A writer that launches itself mid-reset stops the reset before the next destructive phase.</summary>

@@ -97,7 +97,8 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
           + "Writer shutdown could not be confirmed; stop the AppHost before continuing.");
       }
       return CommandResults.Failure(
-        $"Local data reset failed during {phase}; {failure}; data may be partially cleared. Writers remain stopped.");
+        $"Local data reset failed during {phase}; {failure}; data may be partially cleared. Writers remain stopped. "
+        + "Run Reset local data again to restore the scenario.");
     }
     finally { Volatile.Write(ref busy, 0); }
   }
