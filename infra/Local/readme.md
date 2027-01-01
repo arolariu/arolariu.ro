@@ -440,6 +440,17 @@ hardcode OS-specific install paths.
 
 Docker Desktop is not a supported runtime for this repository.
 
+Rancher Desktop and a running Podman machine cannot be active together on Windows: the Podman machine registers the Docker-compatible pipe
+that Rancher's socket proxy needs, and Rancher's engine then fails to start (its log shows the socket proxy exiting in a loop). Stop the
+Podman machine with `podman machine stop` before starting Rancher.
+
+Selfhost builds a missing image while it starts the stack, and that build cannot receive a feed-policy secret. On a network that only allows
+your organization's package feeds, build the image first with the repository's builder, which accepts `AROLARIU_CONTAINER_NPM_CONFIG`,
+`AROLARIU_CONTAINER_PIP_CONFIG` and `AROLARIU_CONTAINER_NUGET_CONFIG` (see [infra/containers/README.md](../containers/README.md)), and tag
+it with the name Docker Compose expects (`arolariu-storage-exp`, `arolariu-backend-api`, `frontend-website`); `up` then reuses it. For
+example: `npm run containers:build -- --engine rancher --target exp`, then `docker tag arolariu-exp:latest arolariu-storage-exp:latest`. The
+API and website images take the arguments in their Compose `build.args`.
+
 ### Podman Desktop engine
 
 Podman Desktop is a supported Docker Desktop replacement for local development.
