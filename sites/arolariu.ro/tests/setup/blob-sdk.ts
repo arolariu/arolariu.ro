@@ -1,4 +1,3 @@
-import {invalidateConfigCache} from "@/lib/config/configProxy";
 import {beforeEach, vi} from "vitest";
 import {fetchAtHttp} from "./server-http";
 
@@ -21,8 +20,8 @@ export const getContainerClientAtSdk = storage.getContainerClient;
 export const connectAtSdk = storage.connect;
 export const storageUrl = "http://storage.example.test";
 
+// server-http seeds the exp values each test needs and clears the config cache after it, so the storage endpoint is always fetched fresh.
 beforeEach(() => {
-  invalidateConfigCache();
   vi.stubEnv("AZURE_CLIENT_ID", "");
 });
 
