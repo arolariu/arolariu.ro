@@ -13,13 +13,14 @@ public sealed class ExpResourcesTests
 {
   private const string ConnectionString = "Endpoint=http://localhost:8483;Id=test;Secret=dGVzdA==";
 
-  /// <summary>Verifies all four AppHost-owned keys and the SQL application database.</summary>
+  /// <summary>Verifies all five AppHost-owned keys and the SQL application database.</summary>
   [TestMethod]
-  public void CreateSeedOverrideEnvironment_Always_MapsFourInfrastructureKeys()
+  public void CreateSeedOverrideEnvironment_Always_MapsTheInfrastructureKeys()
   {
     IReadOnlyDictionary<string, string> values = ExpResources.CreateSeedOverrideEnvironment("local;password");
 
-    Assert.HasCount(4, values);
+    Assert.HasCount(5, values);
+    Assert.AreEqual("https://localhost:3000", values["EXP_SEED_OVERRIDE__Site__Url"]);
     Assert.AreEqual("http://localhost:10000/devstoreaccount1", values["EXP_SEED_OVERRIDE__Endpoints__Storage__Blob"]);
     Assert.AreEqual("https://localhost:5000", values["EXP_SEED_OVERRIDE__Endpoints__Service__Api"]);
     StringAssert.StartsWith(values["EXP_SEED_OVERRIDE__Endpoints__Database__NoSQL"], "AccountEndpoint=https://localhost:8081/;");

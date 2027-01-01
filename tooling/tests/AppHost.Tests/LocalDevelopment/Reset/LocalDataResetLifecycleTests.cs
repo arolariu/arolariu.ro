@@ -183,6 +183,29 @@ public sealed class LocalDataResetLifecycleTests
 
     Assert.IsEmpty(runtime.Commands);
   }
+
+  /// <summary>A writer that launched and finished between two checks leaves a stopped state behind, so the check compares executions.</summary>
+  [TestMethod]
+  [DataRow("local-bootstrap")]
+  [DataRow("exp")]
+  [DataRow("local-identities")]
+  [DataRow("api")]
+  [DataRow("website")]
+  public async Task VerifyWritersStoppedAsync_WriterRanToCompletionBetweenChecks_Throws(string writer)
+  {
+    LocalDataResetResources resources = LocalDataResetSafetyTests.CreateResources();
+    var runtime = new NativeBoundary(resources);
+    LocalDataResetLifecycle lifecycle = runtime.CreateLifecycle();
+    await lifecycle.StopWritersAsync(CancellationToken.None);
+    await lifecycle.VerifyWritersStoppedAsync(CancellationToken.None);
+
+    runtime.Publish(new[] { resources.Helpers.Bootstrap.Resource, resources.Applications.Exp, resources.Helpers.Identity.Resource,
+      resources.Applications.Api, resources.Applications.Website }.Single(resource => resource.Name == writer),
+      KnownResourceStates.Finished, NextStart, 0);
+
+    await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => lifecycle.VerifyWritersStoppedAsync(CancellationToken.None));
+  }
+
   /// <summary>Old health reports cannot report a newly started API ready or start the website early.</summary>
   [TestMethod]
   public async Task ResumeApplicationsAsync_StaleHealth_WaitsForFreshProbe()

@@ -107,7 +107,8 @@ public sealed class LocalDataResetCoordinatorTests
     StringAssert.Contains(result.Message, "partially");
   }
 
-  /// <summary>The operation gate is acquired before a slow confirmation prompt.</summary>  [TestMethod]
+  /// <summary>The operation gate is acquired before a slow confirmation prompt.</summary>
+  [TestMethod]
   public async Task ExecuteAsync_ConcurrentRequest_IsRejectedBeforePrompt()
   {
     var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

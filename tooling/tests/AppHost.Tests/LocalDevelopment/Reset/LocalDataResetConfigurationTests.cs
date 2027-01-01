@@ -39,7 +39,7 @@ public sealed class LocalDataResetConfigurationTests
       if (request.Method != HttpMethod.Get) { return Respond(HttpStatusCode.OK, "{}"); }
       return request.RequestUri!.Query.Contains("after=page2", StringComparison.Ordinal)
         ? Respond(HttpStatusCode.OK, """{"items":[{"key":"B"}]}""")
-        : Respond(HttpStatusCode.OK, """{"items":[{"key":"A"}],"@nextLink":"/kv?label=DEVELOPMENT&after=page2&api-version=2023-11-01"}""");
+        : Respond(HttpStatusCode.OK, """{"items":[{"key":"A"}],"@nextLink":"kv?label=DEVELOPMENT&after=page2&api-version=2023-11-01"}""");
     });
     using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8483/") };
 

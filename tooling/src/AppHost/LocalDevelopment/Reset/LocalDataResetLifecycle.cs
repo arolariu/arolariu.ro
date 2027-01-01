@@ -11,19 +11,31 @@ internal sealed class LocalDataResetLifecycle(
   Func<string, Func<ResourceEvent, bool>, CancellationToken, Task<ResourceEvent>> waitForState,
   Func<IResource, CancellationToken, Task> waitForDependencies)
 {
+  // The execution each writer had when shutdown was confirmed. A writer that launched and already finished leaves a stopped
+  // state, so the check compares executions, not only states.
+  private Dictionary<string, (DateTime? Start, string? ResourceId)>? confirmedStopped;
+
+  private IEnumerable<IResource> Writers => new[] { resources.Applications.Website, resources.Applications.Api,
+    resources.Helpers.Bootstrap.Resource, resources.Applications.Exp, resources.Helpers.Identity.Resource };
+
   internal async Task StopWritersAsync(CancellationToken cancellationToken)
   {
     // exp owns the configuration store and Identity reads its JWT settings from exp; both restart after the store is cleared and re-seeded.
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     timeout.CancelAfter(TimeSpan.FromSeconds(30));
-    Task stopped = Task.WhenAll(new[] { resources.Applications.Website, resources.Applications.Api,
-      resources.Helpers.Bootstrap.Resource, resources.Applications.Exp, resources.Helpers.Identity.Resource }
-      .Select(resource => StopWriterAsync(resource, timeout.Token)));
+    Task stopped = Task.WhenAll(Writers.Select(resource => StopWriterAsync(resource, timeout.Token)));
     try { await stopped.ConfigureAwait(false); }
     catch (Exception) when (stopped.Exception is not null)
     {
       throw new AggregateException("Shutdown could not be confirmed for every native writer.", stopped.Exception.InnerExceptions);
     }
+
+    confirmedStopped = Writers.ToDictionary(writer => writer.Name, writer =>
+    {
+      ResourceEvent current = currentState(writer.Name)
+        ?? throw new InvalidOperationException("Cannot prove the current state of a local writer.");
+      return (current.Snapshot.StartTimeStamp, (string?)current.ResourceId);
+    }, StringComparer.Ordinal);
   }
 
   private async Task StopWriterAsync(IResource resource, CancellationToken cancellationToken)
@@ -43,17 +55,22 @@ internal sealed class LocalDataResetLifecycle(
       .ConfigureAwait(false);
   }
 
-  /// <summary>Refuses to continue when a writer launched itself after <see cref="StopWritersAsync"/> confirmed shutdown.</summary>
+  /// <summary>
+  /// Refuses to continue when a writer launched itself after <see cref="StopWritersAsync"/> confirmed shutdown, whether it is
+  /// still running or has already finished.
+  /// </summary>
   internal Task VerifyWritersStoppedAsync(CancellationToken cancellationToken)
   {
-    foreach (IResource writer in new[] { resources.Applications.Website, resources.Applications.Api,
-      resources.Helpers.Bootstrap.Resource, resources.Applications.Exp, resources.Helpers.Identity.Resource })
+    foreach (IResource writer in Writers)
     {
       cancellationToken.ThrowIfCancellationRequested();
       ResourceEvent current = currentState(writer.Name)
         ?? throw new InvalidOperationException("Cannot prove the current state of a local writer.");
       string? state = current.Snapshot.State?.Text;
-      if (!IsStopped(state) && state != KnownResourceStates.Waiting)
+      bool launched = confirmedStopped is not null
+        && (!confirmedStopped.TryGetValue(writer.Name, out var baseline)
+          || baseline.Start != current.Snapshot.StartTimeStamp || baseline.ResourceId != current.ResourceId);
+      if ((!IsStopped(state) && state != KnownResourceStates.Waiting) || launched)
       {
         throw new InvalidOperationException("A native writer launched while the reset was clearing data.");
       }

@@ -49,5 +49,6 @@ internal static class ExpResources
         SqlResources.CreateConnectionString(sqlPassword, LocalDataContract.SqlDatabaseName),
       ["EXP_SEED_OVERRIDE__Endpoints__Storage__Blob"] = $"http://localhost:{Constants.AzuriteBlobPort}/devstoreaccount1",
       ["EXP_SEED_OVERRIDE__Endpoints__Service__Api"] = $"https://localhost:{Constants.ApiPort}",
+      ["EXP_SEED_OVERRIDE__Site__Url"] = $"https://localhost:{Constants.WebsitePort}",
     };
 }

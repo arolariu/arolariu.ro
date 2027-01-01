@@ -30,6 +30,12 @@ internal static class Program
     string swaggerOrigin = builder.Configuration["LOCAL_SWAGGER_ORIGIN"]
       ?? throw new InvalidOperationException("LOCAL_SWAGGER_ORIGIN is required.");
 
+    // Refuse a non-loopback binding before any secret is fetched from exp.
+    string? configuredUrls =
+      builder.Configuration[WebHostDefaults.ServerUrlsKey]
+      ?? builder.Configuration["ASPNETCORE_URLS"];
+    LocalIdentityOptions.RequireLoopbackBinding(configuredUrls);
+
     using HttpClient exp = expHandler is null
       ? new HttpClient()
       : new HttpClient(expHandler, disposeHandler: false);
@@ -38,11 +44,6 @@ internal static class Program
     LocalIdentityOptions options = await LocalIdentityOptions
       .LoadAsync(exp, swaggerOrigin, cancellationToken)
       .ConfigureAwait(false);
-
-    string? configuredUrls =
-      builder.Configuration[WebHostDefaults.ServerUrlsKey]
-      ?? builder.Configuration["ASPNETCORE_URLS"];
-    LocalIdentityOptions.RequireLoopbackBinding(configuredUrls);
 
     builder.Services.AddCors(cors =>
       cors.AddDefaultPolicy(policy =>

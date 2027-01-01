@@ -25,11 +25,11 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   volume.
 - **Configuration seeding**: on start, exp adds every key from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json`
   that the emulator does not already hold (label `DEVELOPMENT`), and upserts only the Aspire-owned endpoint keys (databases, blob storage,
-  API address). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from the committed
-  example: `Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json`, or, if you already have a
-  `config.docker.json`, `Copy-Item sites/exp.arolariu.ro/config.docker.json sites/exp.arolariu.ro/config.local.json`. The AppHost refuses to
-  start without it and names the example file. Edit the real values (Clerk keys, and so on) in that file before the first start; afterwards,
-  change them through the exp admin UI.
+  API address, website URL). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from
+  the committed example: `Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json`, or, if you
+  already have a `config.docker.json`, `Copy-Item sites/exp.arolariu.ro/config.docker.json sites/exp.arolariu.ro/config.local.json`. The
+  AppHost refuses to start without it and names the example file. Edit the real values (Clerk keys, and so on) in that file before the first
+  start; afterwards, change them through the exp admin UI.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
   download/run certificate tooling and install a local CA; confirm that trust-store change before starting. Next.js replaces
   `NODE_EXTRA_CA_CERTS` with the mkcert root in its server process, so the AppHost sets `NODE_USE_SYSTEM_CA=1`: the website's server then
@@ -130,7 +130,7 @@ command is local Development/run-mode only; headless invocations without interac
 | `cosmos`      | Every user database, container, document, and initialization receipt | Restore `primary`, invoice/merchant partition contracts, and the four-persona seed.                                          |
 | `storage`     | Every blob container/blob, queue/message, and table/entity           | Keep service configuration/CORS; restore invoice scans/container and the empty analysis queue.                               |
 | `mssql`       | Every non-system user database, schema, and row                      | Keep system databases/server configuration/logins; recreate `arolariu-sql` and its existing `AuthDbContext` Identity schema. |
-| `appconfig`   | Every configuration value under label `DEVELOPMENT`, including edits | exp re-seeds the store from `config.local.json` and the Aspire-owned endpoints when it restarts.                             |
+| `appconfig`   | Every current value under label `DEVELOPMENT`, including edits       | exp re-seeds the store from `config.local.json` and the Aspire-owned endpoints when it restarts.                             |
 
 Before stopping writers or deleting anything, reset requires the captured native containers to be running with their own allocated
 endpoints. It rechecks their physical container identities before each store/initialization/resumption phase; unavailable or replaced
@@ -139,17 +139,18 @@ instances cannot authorize deletion through retained loopback ports. Shutdown at
 exp, local Identity, the API, the website, and any active/pending initializer are quiesced before deletion. Prerequisites are provisioned
 explicitly, then a new Bootstrap execution must finish successfully before exp restarts (re-seeding the configuration store), followed by
 Identity, the API, and the website, each passing fresh health checks. The `appconfig` clear uses the emulator's anonymous REST API on the
-captured loopback port and only touches label `DEVELOPMENT`. Independent sites, Redis, selfhost resources, and the legacy Cosmos volume are
-not cleared. Named volumes and database-engine files are not reformatted or deleted. Identity schema creation is part of confirmed reset
-only; ordinary startup and authentication policies are unchanged, and existing stores are not automatically migrated.
+captured loopback port and only touches label `DEVELOPMENT`; it removes the current values, not the emulator's revision history. Independent
+sites, Redis, selfhost resources, and the legacy Cosmos volume are not cleared. Named volumes and database-engine files are not reformatted
+or deleted. Identity schema creation is part of confirmed reset only; ordinary startup and authentication policies are unchanged, and
+existing stores are not automatically migrated.
 
 The five-minute operation budget starts only after confirmation succeeds; reading the dialog does not consume destructive-work time. exp and
 local Identity are restarted after the configuration is cleared so both reload the re-seeded values. Immediately before each clearing phase,
-and again before the initializer runs, the reset re-proves that no writer is Starting or Running: a resource still `Waiting` on
-infrastructure can launch by itself mid-reset, and the reset fails rather than clear under a live writer. Local Identity reads its JWT
-settings from exp once at startup without retrying (it only starts after exp is healthy), so restart it after editing them. Failures report
-the phase, affected resource, and safe provider type/status/error codes without exposing raw provider messages or credentials; a cleanup
-failure retains the original failure details separately.
+and again before the initializer runs, the reset re-proves that no writer is Starting or Running and that none has launched since shutdown
+was confirmed, even one that already finished: a resource still `Waiting` on infrastructure can launch by itself mid-reset, and the reset
+fails rather than clear under a live writer. Local Identity reads its JWT settings from exp once at startup without retrying (it only starts
+after exp is healthy), so restart it after editing them. Failures report the phase, affected resource, and safe provider type/status/error
+codes without exposing raw provider messages or credentials; a cleanup failure retains the original failure details separately.
 
 Reset is serialized, bounded, and not transactional across stores. Cancellation or failure can leave data partially cleared; writers are not
 automatically resumed against that state. Inspect the failed phase and explicitly retry after fixing the cause. If writer shutdown could not
