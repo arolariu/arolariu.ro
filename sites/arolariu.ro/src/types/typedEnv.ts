@@ -76,17 +76,6 @@ type SiteEnvironmentVariables<TEnvironment extends "production" | "development">
 }>;
 
 /**
- * Optional API base URL bridged from exp at startup.
- *
- * @remarks
- * Runtime API endpoint and auth secret resolution come from exp. `API_URL` is
- * modeled as an optional value because it only exists after exp initialization.
- */
-type ApiEnvironmentVariables = Readonly<{
-  readonly API_URL?: string;
-}>;
-
-/**
  * Accepted authentication-related deployment inputs.
  *
  * @remarks
@@ -95,10 +84,11 @@ type ApiEnvironmentVariables = Readonly<{
  * remains server-only.
  *
  * Runtime private values are initialized from exp by `instrumentation.register()`;
- * the website does not start without them.
+ * the website does not start without them. Only `CLERK_SECRET_KEY` is mirrored into `process.env`, because the Clerk
+ * SDK reads it there; every other private value is read through the `configProxy` helpers.
  *
  * **Secret Management**:
- * - **Every environment**: Stored in exp (backed by Azure App Configuration) and applied to the process at startup; no `.env` file is read
+ * - **Every environment**: Stored in exp (backed by Azure App Configuration); no `.env` file is read
  * - **CI/CD**: Public values come from exp's build-time document; private values are never build inputs
  *
  * @example
@@ -112,10 +102,6 @@ type ApiEnvironmentVariables = Readonly<{
 type AuthEnvironmentVariables = Readonly<{
   readonly NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: string;
   readonly CLERK_SECRET_KEY: string;
-  readonly API_JWT?: string;
-  readonly API_JWT_ISSUER?: string;
-  readonly API_JWT_AUDIENCE?: string;
-  readonly RESEND_API_KEY?: string;
 }>;
 
 /**
@@ -130,15 +116,6 @@ type AzureRuntimeEnvironmentVariables = Readonly<
     readonly AZURE_CLIENT_ID: string;
     readonly AZURE_TENANT_ID: string;
     readonly AZURE_SUBSCRIPTION_ID: string;
-  }>
->;
-
-/**
- * Optional runtime inputs bridged from exp at startup.
- */
-type ExpBridgedRuntimeEnvironmentVariables = Readonly<
-  Partial<{
-    readonly STORAGE_BLOB_ENDPOINT: string;
   }>
 >;
 
@@ -168,7 +145,7 @@ type MetadataEnvironmentVariables = Readonly<{
  * - optional Azure managed-identity identifiers
  *
  * API endpoint, auth secret, Resend key, and storage endpoint come from exp at
- * runtime and are applied to the process at startup; nothing falls back to a file.
+ * runtime through the `configProxy` helpers and are not environment variables; nothing falls back to a file.
  *
  * @template SiteEnv - The site environment ("production" | "development")
  *
@@ -183,17 +160,11 @@ type MetadataEnvironmentVariables = Readonly<{
  * ```
  *
  * @see {@link SiteEnvironmentVariables}
- * @see {@link ApiEnvironmentVariables}
  * @see {@link AuthEnvironmentVariables}
  * @see {@link MetadataEnvironmentVariables}
  */
 export type TypedEnvironment<SiteEnv extends "production" | "development"> = Readonly<
-  SiteEnvironmentVariables<SiteEnv>
-    & ApiEnvironmentVariables
-    & AuthEnvironmentVariables
-    & AzureRuntimeEnvironmentVariables
-    & ExpBridgedRuntimeEnvironmentVariables
-    & MetadataEnvironmentVariables
+  SiteEnvironmentVariables<SiteEnv> & AuthEnvironmentVariables & AzureRuntimeEnvironmentVariables & MetadataEnvironmentVariables
 >;
 
 /**
@@ -221,5 +192,5 @@ export type TypedDevelopmentEnvironmentVariablesType = TypedEnvironment<"develop
  */
 export type SecretEnvironmentVariablesType = Extract<
   keyof (TypedProductionEnvironmentVariablesType | TypedDevelopmentEnvironmentVariablesType),
-  "CLERK_SECRET_KEY" | "API_JWT" | "RESEND_API_KEY"
+  "CLERK_SECRET_KEY"
 >;

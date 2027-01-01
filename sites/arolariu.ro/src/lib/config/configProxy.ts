@@ -159,15 +159,19 @@ const USE_AZURE_AUTH = URL.canParse(EXP_BASE_URL) && new URL(EXP_BASE_URL).origi
 
 const WEBSITE_TARGET = "website" as const;
 
-const RUNTIME_ENVIRONMENT_KEYS = {
-  "Auth:Clerk:SecretKey": "CLERK_SECRET_KEY",
-  "Auth:JWT:Secret": "API_JWT",
-  "Auth:JWT:Issuer": "API_JWT_ISSUER",
-  "Auth:JWT:Audience": "API_JWT_AUDIENCE",
-  "Communication:Email:ApiKey": "RESEND_API_KEY",
-  "Endpoints:Service:Api": "API_URL",
-  "Endpoints:Storage:Blob": "STORAGE_BLOB_ENDPOINT",
-} as const;
+/** The private keys the startup document must carry. Each is kept in the snapshot, which the typed readers serve. */
+const RUNTIME_REQUIRED_KEYS = [
+  "Auth:Clerk:SecretKey",
+  "Auth:JWT:Secret",
+  "Auth:JWT:Issuer",
+  "Auth:JWT:Audience",
+  "Communication:Email:ApiKey",
+  "Endpoints:Service:Api",
+  "Endpoints:Storage:Blob",
+] as const;
+
+/** Clerk's SDK reads its secret from the process environment, so this is the only snapshot value mirrored there. */
+const RUNTIME_ENVIRONMENT_BRIDGE = {"Auth:Clerk:SecretKey": "CLERK_SECRET_KEY"} as const;
 
 /**
  * The startup snapshot lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer
@@ -473,7 +477,10 @@ async function fetchRuntimeConfigurationDocument(
  *
  * @remarks
  * Called by the existing Node.js instrumentation hook. Fetches the complete exp
- * runtime document and retains it for server-side reads. Cloud HTTP deadlines,
+ * runtime document and retains it for server-side reads. The snapshot is taken once per process and nothing
+ * refreshes it, so a runtime value rotated in exp is picked up only after the website restarts. Only the Clerk
+ * secret is mirrored into `process.env`, because the Clerk SDK reads it there; every other value is read through
+ * the typed helpers. Cloud HTTP deadlines,
  * which cover both the response headers and body, allow up to three attempts
  * with fresh 30-second budgets before startup fails. Local deployments use one
  * two-second attempt.
@@ -537,18 +544,23 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
   if (config["Site:Environment"]?.trim().toUpperCase() !== environment) {
     throw new Error(`Runtime configuration environment does not match ${environment}. Check the exp configuration label.`);
   }
-  const resolved = Object.entries(RUNTIME_ENVIRONMENT_KEYS).map(([key, variable]) => {
+  for (const key of RUNTIME_REQUIRED_KEYS) {
     const value = config[key];
     if (value === undefined || (key !== "Communication:Email:ApiKey" && !value.trim())) {
       throw new Error(`Missing private runtime configuration: ${key}. Configure the ${environment} label in exp.`);
     }
-    return {variable, value};
-  });
-  for (const {variable, value} of resolved) {
-    process.env[variable] = value;
+  }
+  for (const [key, variable] of Object.entries(RUNTIME_ENVIRONMENT_BRIDGE)) {
+    const value = config[key];
+    if (value !== undefined) process.env[variable] = value;
   }
   Object.defineProperty(globalThis, RUNTIME_SNAPSHOT_KEY, {value: config, configurable: true, writable: true});
-  logWithTrace("info", "Private runtime environment configuration initialized", {count: resolved.length, environment}, "server");
+  logWithTrace(
+    "info",
+    "Private runtime environment configuration initialized",
+    {count: RUNTIME_REQUIRED_KEYS.length, environment},
+    "server",
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

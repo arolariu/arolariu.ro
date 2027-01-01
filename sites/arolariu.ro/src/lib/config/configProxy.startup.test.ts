@@ -101,7 +101,7 @@ describe("runtime configuration startup deadlines", () => {
 
     expect(await result).toBeUndefined();
     expect(process.env["CLERK_SECRET_KEY"]).toBe("test-clerk");
-    expect(process.env["API_URL"]).toBe("https://api.example.test");
+    expect(process.env["API_URL"]).toBe("");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

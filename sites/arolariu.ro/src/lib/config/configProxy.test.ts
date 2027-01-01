@@ -271,17 +271,18 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
   it("loads private cloud values without overriding public CI configuration", async () => {
     const fetchMock = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument()));
     vi.stubGlobal("fetch", fetchMock);
-    const {initializeRuntimeEnvironmentConfiguration} = await import("./configProxy");
+    const {initializeRuntimeEnvironmentConfiguration, fetchApiUrl, fetchApiJwtSecret, fetchResendApiKey} = await import("./configProxy");
 
     await initializeRuntimeEnvironmentConfiguration();
 
+    // Only the Clerk SDK reads its secret from the process environment; every other value is served from the snapshot.
     expect(process.env["CLERK_SECRET_KEY"]).toBe("private-clerk");
-    expect(process.env["API_JWT"]).toBe("private-jwt");
-    expect(process.env["RESEND_API_KEY"]).toBe("private-email");
-    expect(process.env["API_URL"]).toBe("https://api.example.test");
-    expect(process.env["API_JWT_ISSUER"]).toBe("https://issuer.example.test");
-    expect(process.env["API_JWT_AUDIENCE"]).toBe("test-audience");
-    expect(process.env["STORAGE_BLOB_ENDPOINT"]).toBe("https://storage.example.test");
+    for (const variable of ["API_JWT", "RESEND_API_KEY", "API_URL", "API_JWT_ISSUER", "API_JWT_AUDIENCE", "STORAGE_BLOB_ENDPOINT"]) {
+      expect(process.env[variable]).toBe("");
+    }
+    await expect(fetchApiUrl()).resolves.toBe("https://api.example.test");
+    await expect(fetchApiJwtSecret()).resolves.toBe("private-jwt");
+    await expect(fetchResendApiKey()).resolves.toBe("private-email");
     expect(process.env["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"]).toBe("public-from-ci");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/v1/run-time?for=website&label=DEVELOPMENT");
@@ -299,6 +300,18 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
 
     await expect(second.fetchConfigValue("Auth:JWT:Secret")).resolves.toBe("private-jwt");
     expect(laterFetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps serving the startup value after exp rotates it, until the process restarts", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchApiJwtSecret} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+
+    const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Auth:JWT:Secret": "rotated-jwt"})));
+    vi.stubGlobal("fetch", rotated);
+
+    await expect(fetchApiJwtSecret()).resolves.toBe("private-jwt");
+    expect(rotated).not.toHaveBeenCalled();
   });
 
   it("local_expUnreachable_throwsInsteadOfFallingBackToDotenv", async () => {
