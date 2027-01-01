@@ -26,8 +26,9 @@ export type PublicBuildEnvironment = Readonly<Record<(typeof SITE_VARIABLES)[num
 export function assertPublicBuildEnvironment(env: Readonly<Record<string, string | undefined>>): void {
   const missing = REQUIRED_PUBLIC_BUILD_VARIABLES.filter((name) => (env[name] ?? "").trim() === "");
   const malformed: string[] = [];
-  const siteEnvironment = (env["SITE_ENV"] ?? "").trim();
-  if (siteEnvironment !== "" && siteEnvironment !== "DEVELOPMENT" && siteEnvironment !== "PRODUCTION") {
+  // The site compares SITE_ENV exactly, so a padded label is malformed, not merely untidy.
+  const siteEnvironment = env["SITE_ENV"] ?? "";
+  if (siteEnvironment.trim() !== "" && siteEnvironment !== "DEVELOPMENT" && siteEnvironment !== "PRODUCTION") {
     malformed.push("SITE_ENV (must be DEVELOPMENT or PRODUCTION)");
   }
   const publishableKey = (env["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"] ?? "").trim();

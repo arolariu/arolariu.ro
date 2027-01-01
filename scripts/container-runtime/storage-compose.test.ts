@@ -32,8 +32,8 @@ describe("selfhost exp seed overrides", () => {
     const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
     const appHost = await repositoryFile("tooling/src/AppHost/Applications/Exp/ExpResources.cs");
 
-    // Assert: selfhost adds the override of its own website URL, which Aspire's seed value already matches.
-    const expected = [...overrideKeys(appHost).filter((key) => key.startsWith(OVERRIDE_PREFIX)), `${OVERRIDE_PREFIX}Site__Url`].sort();
+    // Assert
+    const expected = overrideKeys(appHost).filter((key) => key.startsWith(OVERRIDE_PREFIX));
     expect(expected.length).toBeGreaterThan(1);
     expect(overrideKeys(compose)).toEqual(expected);
   });

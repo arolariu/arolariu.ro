@@ -141,12 +141,12 @@ describe("fetchWebsiteBuildEnvironment", () => {
           const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
 
           // Assert
-          expect(error).toEqual(
-            new ExpBuildConfigurationInvalid({
-              message: "The exp build-time document has missing, empty, or multi-line values for: Site:Name, Site:Url.",
-              keys: ["Site:Name", "Site:Url"],
-            }),
+          // Error equality does not compare the message, so the message and keys are asserted explicitly.
+          expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
+          expect(error.message).toBe(
+            "The exp build-time document has missing, empty, multi-line, or malformed values for: Site:Name, Site:Url.",
           );
+          expect(error).toMatchObject({keys: ["Site:Name", "Site:Url"]});
           expect(harness.output()).toEqual([]);
         }),
       harness.layer,
@@ -233,7 +233,12 @@ describe("fetchWebsiteBuildEnvironment", () => {
     const harness = expHarness(
       JSON.stringify({
         error: "Missing required keys.",
-        missingRequiredKeys: ["Auth:Clerk:PublishableKey", "Site:Url", "not a key; rm -rf /"],
+        missingRequiredKeys: [
+          "Auth:Clerk:PublishableKey",
+          "Site:Url",
+          "not a key; rm -rf /",
+          "bareSecretLookingTokenWithoutColon0123456789",
+        ],
       }),
       {expUrl: LOCAL_EXP, status: 500},
     );
@@ -249,6 +254,7 @@ describe("fetchWebsiteBuildEnvironment", () => {
           expect(error.message).toBe("exp cannot supply the website build values: missing Auth:Clerk:PublishableKey, Site:Url.");
           expect(error).toMatchObject({keys: ["Auth:Clerk:PublishableKey", "Site:Url"]});
           expect(JSON.stringify(error)).not.toContain("rm -rf");
+          expect(JSON.stringify(error)).not.toContain("bareSecretLookingToken");
         }),
       harness.layer,
     );
@@ -381,6 +387,14 @@ describe("formatBuildEnvironment", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  it("keeps_a_value_with_spaces_unquoted_on_its_own_line_for_line_oriented_consumers", () => {
+    // Act
+    const rendered = formatBuildEnvironment({...expectedEnvironment, SITE_NAME: "Dev Site (staging)"}, "build-args");
+
+    // Assert
+    expect(rendered.split("\n")).toContain("--build-arg SITE_NAME=Dev Site (staging)");
   });
 });
 

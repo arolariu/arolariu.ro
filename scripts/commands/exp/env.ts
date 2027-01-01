@@ -72,7 +72,8 @@ export function defaultExpLabel(variables: Readonly<Record<string, string | unde
  *
  * @param environment - The public build environment.
  * @param format - `json` (pretty JSON), `github-env` (`NAME=value` lines for `$GITHUB_ENV`), or
- * `build-args` (`--build-arg NAME=value` lines).
+ * `build-args` (`--build-arg NAME=value` lines). Both line formats are unquoted and line-oriented: a value may hold spaces,
+ * so read one line at a time and never word-split the output; values never contain a line break (see {@link readPublicValue}).
  * @returns The rendered text, ending with a newline.
  */
 export function formatBuildEnvironment(environment: WebsiteBuildEnvironment, format: BuildEnvironmentFormat): string {
@@ -103,8 +104,8 @@ function readPublicValue(config: Readonly<Record<string, unknown>>, key: string)
   return [...value].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f) ? undefined : value;
 }
 
-/** A configuration key name: exp catalog keys are colon-separated identifiers. */
-const CONFIGURATION_KEY_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/u;
+/** A configuration key name: exp catalog keys are colon-separated segments, so a bare token (such as a secret) never matches. */
+const CONFIGURATION_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,64}(?::[A-Za-z0-9_.-]{1,64}){1,7}$/u;
 
 /**
  * Reads the key names exp lists in its `missingRequiredKeys` failure body.

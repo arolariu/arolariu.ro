@@ -469,7 +469,8 @@ The exp service is the only source of configuration, so builds receive their pub
   `ExpBuildConfigurationInvalid`, naming the keys and never echoing a value, so output appended to `$GITHUB_ENV` cannot inject lines. An
   unreachable exp, a missing `EXP_PROXY_URL`, or a non-success status fails with `ExpUnavailable`.
 - **`exp env`.** Writes only the selected format to stdout (`json`; `github-env` as `NAME=value` lines; `build-args` as
-  `--build-arg NAME=value` lines) and no log lines.
+  `--build-arg NAME=value` lines; both are unquoted and line-oriented, so a value may hold spaces and a consumer must read one line at a
+  time) and no log lines.
 - **`exp run -- <command…>`.** Runs the command with the build environment plus `COMMIT_SHA` (`COMMIT_SHA`, else `GITHUB_SHA`, else
   `git rev-parse HEAD`, else `N/A`) and `TIMESTAMP`. The command is not started when exp fails; a non-zero child exit fails with exit `1`
   and names the child's exit code.

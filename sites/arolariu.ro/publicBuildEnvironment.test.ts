@@ -77,6 +77,11 @@ describe("assertPublicBuildEnvironment", () => {
     expect(() => assertPublicBuildEnvironment({...completeEnvironment, SITE_ENV: "staging"})).toThrow(/SITE_ENV/u);
   });
 
+  it("assertPublicBuildEnvironment_withAPaddedSiteEnvironment_throwsBecauseTheSiteComparesItExactly", () => {
+    // Act & Assert
+    expect(() => assertPublicBuildEnvironment({...completeEnvironment, SITE_ENV: " PRODUCTION "})).toThrow(/SITE_ENV/u);
+  });
+
   it("readPublicBuildEnvironment_withAllValues_returnsOnlyTheSiteValues", () => {
     // Act
     const values = readPublicBuildEnvironment(completeEnvironment);
