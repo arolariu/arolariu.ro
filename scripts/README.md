@@ -472,8 +472,12 @@ The exp service is the only source of configuration, so builds receive their pub
   `--build-arg NAME=value` lines; both are unquoted and line-oriented, so a value may hold spaces and a consumer must read one line at a
   time) and no log lines.
 - **`exp run -- <command…>`.** Runs the command with the build environment plus `COMMIT_SHA` (`COMMIT_SHA`, else `GITHUB_SHA`, else
-  `git rev-parse HEAD`, else `N/A`) and `TIMESTAMP`. The command is not started when exp fails; a non-zero child exit fails with exit `1`
-  and names the child's exit code.
+  `git rev-parse HEAD`, else `N/A`) and `TIMESTAMP`. The command is not started when exp fails; a non-zero child exit, or a child stopped by
+  a signal, fails with exit `1` (as `containers` does) and names the child's exit code, so a caller that needs the child's own code must run
+  it directly.
+- **Where it is used.** The website `build`, `build:debug`, `build:storybook`, and `test:storybook` scripts run under `exp run`, and so does
+  `start`, because `next.config.ts` validates the same values when it loads. The client bundle keeps the values it was built with, so
+  rebuild after the exp build-time values change; the Nx `build` and `test` targets are uncached for the same reason.
 - **Cloud authentication.** Only `https://exp.arolariu.ro` obtains a token (`@azure/identity`, `AzureCliCredential` in CI, otherwise
   `DefaultAzureCredential`); loopback exp instances are called anonymously.
 

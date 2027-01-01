@@ -50,14 +50,14 @@ describe("website entry points", () => {
     expect(unwrapped).toEqual([]);
   });
 
-  it("the_nx_website_build_is_not_cached_because_exp_values_are_not_an_input", async () => {
-    // Act
+  it.each(["build", "test"])("the_nx_website_%s_target_is_not_cached_because_exp_values_are_not_an_input", async (name) => {
+    // Act: `test` runs the Storybook build under the launcher, so a replayed pass could hide a changed Site URL or Clerk key.
     const project: unknown = JSON.parse(await repositoryFile("sites/arolariu.ro/project.json"));
     const targets = typeof project === "object" && project !== null && "targets" in project ? project.targets : {};
-    const build = (targets as Record<string, {cache?: boolean}>)["build"];
+    const target = (targets as Record<string, {cache?: boolean}>)[name];
 
     // Assert
-    expect(build?.cache).toBe(false);
+    expect(target?.cache).toBe(false);
   });
 
   it("build_next_is_the_launcher_free_build", async () => {

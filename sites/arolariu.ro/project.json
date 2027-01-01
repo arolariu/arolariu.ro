@@ -42,6 +42,7 @@
         "command": "npm run test",
         "cwd": "sites/arolariu.ro"
       },
+      "cache": false,
       "configurations": {
         "unit": {
           "command": "npm run test:unit"
