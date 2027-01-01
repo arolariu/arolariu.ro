@@ -31,10 +31,20 @@ deterministic guest and authenticated coverage.
 - `sites/arolariu.ro/src/app/domains/invoices/view-invoice/[id]/page.tsx`
 - `sites/arolariu.ro/src/app/domains/invoices/view-invoice/[id]/island.tsx`
 - `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/fetchInvoice.ts`
+- `sites/api.arolariu.ro/src/Invoices/Endpoints/InvoiceEndpoints.Handlers.cs`
+- `sites/api.arolariu.ro/src/Invoices/Brokers/DatabaseBroker/CosmosDatabaseBroker.Invoices.cs`
+- `sites/api.arolariu.ro/src/Common/Http/ExceptionToHttpResultMapper.cs`
 
-The server page permits public invoices (`sharedWith` contains `LAST_GUID`), or authenticated owners and explicitly shared users, and shows
-the forbidden screen to other actors. A missing or soft-deleted invoice goes to the route's `not-found.tsx`. The API answers first: for a
-signed-in visitor who does not own the invoice, it returns `404` before it looks for a shared or public one, so that visitor sees not-found.
+After a successful API read, the server page permits public invoices (`sharedWith` contains `LAST_GUID`), or authenticated owners and
+explicitly shared users, and shows the forbidden screen to other actors. Fetch status and the returned soft-delete flag take different
+paths:
+
+- A `404` API result goes to the route's `not-found.tsx`. A signed-in non-owner can receive `404` during the initial partition read, before
+  the API looks for a shared or public invoice.
+- An owner reading their soft-deleted invoice receives `InvoiceLockedException` from the database Broker, mapped to HTTP `423`.
+  `fetchInvoice` preserves that status, and the page renders the forbidden screen for non-`404` failures.
+- If a successfully returned invoice has `isSoftDeleted` set, the page's explicit guard calls `notFound()`.
+
 The island uses owner state for presentation; it is not the access boundary. `fetchInvoice` is a public Server Action and its documented
 owner/shared behavior must be independently verified rather than inferred from the page.
 
