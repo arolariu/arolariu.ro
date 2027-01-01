@@ -57,17 +57,17 @@ and deletes the homegrown kernel.
 
 Every user-facing command is a subcommand of `scripts/cli.ts`:
 
-| Family            | Command path                                                                  | Family module                                                        |
-| ----------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Setup             | `setup`                                                                       | `scripts/commands/setup/`                                            |
-| Health            | `doctor`, `status`                                                            | `scripts/commands/doctor/`, `scripts/commands/status/`               |
-| Generation        | `generate [env] [i18n] [gql] [artifacts]`, `generate --website-licenses-only` | `scripts/commands/generate/`                                         |
-| Documentation     | `docs assemble`, `docs prepare-site`                                          | `scripts/commands/docs/`                                             |
-| Data maintenance  | `rates update`                                                                | `scripts/commands/rates/`                                            |
-| Local development | `dev aspire`, `dev selfhost`                                                  | `scripts/commands/dev/`, `scripts/container-runtime/`                |
-| Containers        | `containers build`, `containers run`, `containers compose`                    | `scripts/commands/containers/`, `scripts/container-runtime/`         |
-| Testing           | `test e2e`                                                                    | `scripts/commands/e2e/`                                              |
-| Quality           | `format`, `lint`                                                              | `scripts/commands/quality/` (spawns the frozen closure, section 3.2) |
+| Family            | Command path                                                            | Family module                                                        |
+| ----------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Setup             | `setup`                                                                 | `scripts/commands/setup/`                                            |
+| Health            | `doctor`, `status`                                                      | `scripts/commands/doctor/`, `scripts/commands/status/`               |
+| Generation        | `generate [i18n] [gql] [artifacts]`, `generate --website-licenses-only` | `scripts/commands/generate/`                                         |
+| Documentation     | `docs assemble`, `docs prepare-site`                                    | `scripts/commands/docs/`                                             |
+| Data maintenance  | `rates update`                                                          | `scripts/commands/rates/`                                            |
+| Local development | `dev aspire`, `dev selfhost`                                            | `scripts/commands/dev/`, `scripts/container-runtime/`                |
+| Containers        | `containers build`, `containers run`, `containers compose`              | `scripts/commands/containers/`, `scripts/container-runtime/`         |
+| Testing           | `test e2e`                                                              | `scripts/commands/e2e/`                                              |
+| Quality           | `format`, `lint`                                                        | `scripts/commands/quality/` (spawns the frozen closure, section 3.2) |
 
 The service boundary also applies to supporting production modules under `scripts/**`, including the inspection providers and the two
 inspection worker entrypoints. The exclusions are defined in section 3.
@@ -252,7 +252,7 @@ version, and shell completions, and starts the program once with `NodeRuntime.ru
 arolariu setup [--dry-run] [--yes] [--engine <rancher|podman>]
 arolariu doctor [--quick]
 arolariu status
-arolariu generate [env] [i18n] [gql] [artifacts]
+arolariu generate [i18n] [gql] [artifacts]
 arolariu generate --website-licenses-only
 arolariu docs assemble
 arolariu docs prepare-site

@@ -61,8 +61,8 @@ const REQUIRED_CONFIG_PATHS = [
   join(".github", "scripts", "package-lock.json"),
 ] as const;
 
-/** Directories outside `sites/` whose retired `.env` and `.env.*` files doctor reports. */
-const LEGACY_ENVIRONMENT_EXTRA_DIRECTORIES = ["infra/Local/Frontend"] as const;
+/** Directories whose own and immediate subdirectories' retired `.env` and `.env.*` files doctor reports (every site and every local compose stack). */
+const LEGACY_ENVIRONMENT_PARENT_DIRECTORIES = ["sites", "infra/Local"] as const;
 /** exp JSON configuration files that nothing reads now that exp reads configuration from its store. */
 const LEGACY_EXP_CONFIG_FILES: readonly string[] = ["config.json", "config.docker.json", "config.aspire.json"];
 
@@ -861,6 +861,21 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
         ),
       );
 
+    const listChildDirectories = (relativeDirectory: string): Effect.Effect<readonly string[], PlatformError.PlatformError> =>
+      Effect.gen(function* () {
+        const directories: string[] = [];
+        for (const name of yield* listNames(relativeDirectory)) {
+          const info = yield* files.stat(resolve(context.paths.root, relativeDirectory, name)).pipe(
+            Effect.catchIf(
+              (error) => hasPlatformReason(error, "NotFound"),
+              () => Effect.succeed(undefined),
+            ),
+          );
+          if (info?.type === "Directory") directories.push(name);
+        }
+        return directories;
+      });
+
     const legacy: string[] = [];
     const inaccessible: string[] = [];
     const inspectDirectory = (relativeDirectory: string, matches: (name: string) => boolean): Effect.Effect<void, never, ReadOnlyFiles> =>
@@ -881,15 +896,16 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
         }
       });
 
-    const siteDirectories = yield* Effect.result(listNames("sites"));
-    if (siteDirectories._tag === "Failure") {
-      inaccessible.push(`sites: ${normalizeErrorForReport(siteDirectories.failure, "directory access failed.")}`);
+    const directories: string[] = [".", ...LEGACY_ENVIRONMENT_PARENT_DIRECTORIES];
+    for (const parent of LEGACY_ENVIRONMENT_PARENT_DIRECTORIES) {
+      // A file beside the directories (for example `sites/.DS_Store`) is not a place to sweep, and is not a failure.
+      const children = yield* Effect.result(listChildDirectories(parent));
+      if (children._tag === "Failure") {
+        inaccessible.push(`${parent}: ${normalizeErrorForReport(children.failure, "directory access failed.")}`);
+      } else {
+        directories.push(...children.success.map((name) => `${parent}/${name}`));
+      }
     }
-    const directories = [
-      ".",
-      ...LEGACY_ENVIRONMENT_EXTRA_DIRECTORIES,
-      ...(siteDirectories._tag === "Success" ? siteDirectories.success.map((name) => `sites/${name}`) : []),
-    ];
     for (const directory of directories) {
       yield* inspectDirectory(directory, (name) => name === ".env" || name.startsWith(".env."));
     }
@@ -908,7 +924,8 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
           ],
           context.options.verbose,
         ),
-        rootCause: "Configuration now lives only in the exp configuration service; dotenv and exp JSON files are no longer read.",
+        rootCause:
+          "Configuration now lives only in the exp configuration service. Repository tooling no longer reads dotenv or exp JSON files, but frameworks such as Next.js and Docker Compose still load a .env they find and it would shadow exp.",
         fixes: [
           {
             description:
@@ -923,7 +940,7 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
       startedAt,
       "workspace.legacy-config-files",
       "Legacy configuration files",
-      "No legacy dotenv or exp JSON configuration files are present.",
+      "No legacy dotenv or exp JSON configuration files are present in the repository root, sites, or local compose stacks.",
       ["Configuration is read only from the exp configuration service."],
     );
   });

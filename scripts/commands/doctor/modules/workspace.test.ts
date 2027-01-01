@@ -844,6 +844,27 @@ describe("workspaceDoctorModule", () => {
     }
   });
 
+  it("legacyConfigFiles_sweepsEveryLocalComposeStack", async () => {
+    const legacy = ["infra/Local/.env", "infra/Local/Storage/.env", "infra/Local/ConfigStore/.env.local"];
+    const fixture = await createWorkspaceFixture({extraFiles: legacy, options: {verbose: true}});
+
+    const results = await fixture.run();
+
+    expect(resultById(results, "workspace.legacy-config-files").evidence).toEqual(
+      legacy.toSorted().map((path) => `Legacy configuration file: ${path}`),
+    );
+  });
+
+  it("legacyConfigFiles_ignoresFilesBesideSitesAndDotenvDirectories", async () => {
+    const fixture = await createWorkspaceFixture({
+      extraFiles: ["sites/.DS_Store", "sites/README.md", "infra/Local/readme.md", "sites/arolariu.ro/.env/notes.txt"],
+    });
+
+    const results = await fixture.run();
+
+    expect(resultById(results, "workspace.legacy-config-files").status).toBe("pass");
+  });
+
   it("legacyConfigFiles_whenAbsent_passes", async () => {
     const fixture = await createWorkspaceFixture({
       extraFiles: [

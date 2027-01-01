@@ -31,9 +31,10 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   API address, website URL). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from
   the committed example, only when the file does not exist yet (an existing file holds your values, and `Copy-Item` overwrites it):
   `if (-not (Test-Path sites/exp.arolariu.ro/config.local.json)) { Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json }`,
-  or, if you already have a `config.docker.json`, copy that file instead of the example. The AppHost refuses to start without it and names
-  the example file. Edit the real values (Clerk keys, and so on) in that file before the first start; afterwards, change them through the
-  exp admin UI.
+  or, if you already have a `config.docker.json`, move it instead
+  (`Move-Item sites/exp.arolariu.ro/config.docker.json sites/exp.arolariu.ro/config.local.json`, which refuses to replace an existing file;
+  `npm run doctor` fails while a leftover `config.docker.json` remains). The AppHost refuses to start without it and names the example file.
+  Edit the real values (Clerk keys, and so on) in that file before the first start; afterwards, change them through the exp admin UI.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
   download/run certificate tooling and install a local CA; confirm that trust-store change before starting. Next.js replaces
   `NODE_EXTRA_CA_CERTS` with the mkcert root in its server process, so the AppHost sets `NODE_USE_SYSTEM_CA=1`: the website's server then
@@ -310,8 +311,8 @@ cp -n config.local.example.json config.local.json
 # Edit config.local.json with your real values (Clerk keys, etc.)
 ```
 
-If you already have a `config.docker.json` from an earlier setup, copy it instead: `cp -n config.docker.json config.local.json`. It is the
-same shape, and nothing reads `config.docker.json` any more.
+If you already have a `config.docker.json` from an earlier setup, move it instead: `mv -n config.docker.json config.local.json`. It is the
+same shape, nothing reads `config.docker.json` any more, and `npm run doctor` flags a leftover copy.
 
 The frontend needs no Clerk file for Docker Compose. The Clerk publishable key comes from exp's build-time document and the Clerk secret
 from its run-time document, so keep both in `config.local.json` (`Auth:Clerk:PublishableKey` and `Auth:Clerk:SecretKey`). A leftover

@@ -1067,6 +1067,39 @@ describe("createPythonProvider", () => {
     expect(JSON.stringify(outcome)).not.toMatch(/example-secret-marker|example-site-marker|local-site-marker/iu);
   });
 
+  it("names required keys whose seed value is empty or still the template placeholder, never the value", async () => {
+    const fixture = await createPythonFixture({
+      exampleConfig: JSON.stringify({
+        "Auth:Clerk:SecretKey": "<replace-with-clerk-secret-key>",
+        "Auth:JWT:Secret": "<replace-with-jwt-secret>",
+        "Communication:Email:ApiKey": "",
+        "Site:Name": "dev.arolariu.ro",
+        "Site:Url": "https://localhost:3000",
+      }),
+      localConfig: JSON.stringify({
+        "Auth:Clerk:SecretKey": "",
+        "Auth:JWT:Secret": "<replace-with-jwt-secret>",
+        "Communication:Email:ApiKey": "",
+        "Site:Name": "  ",
+        "Site:Url": "https://my-real-host-marker.example",
+      }),
+    });
+
+    const outcome = await fixture.provider();
+
+    expect(outcome).toMatchObject({
+      kind: "available",
+      value: {
+        configurationIssues: [
+          "config.local.json key 'Auth:Clerk:SecretKey' is empty or still a placeholder.",
+          "config.local.json key 'Auth:JWT:Secret' is empty or still a placeholder.",
+          "config.local.json key 'Site:Name' is empty or still a placeholder.",
+        ],
+      },
+    });
+    expect(JSON.stringify(outcome)).not.toContain("my-real-host-marker");
+  });
+
   it("reports an unparsable seed file without retaining its contents", async () => {
     const fixture = await createPythonFixture({localConfig: '{"Site:Name":"local-secret-marker"'});
 

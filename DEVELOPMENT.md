@@ -546,9 +546,12 @@ environment, naming the missing ones, so a plain `npx next dev` fails instead of
 `sites/arolariu.ro/.env` still supplies them, because Next loads that file itself (`npm run doctor` flags it; delete it). `Site:Environment`
 in the store must match the requested label.
 
-Nothing reads a `.env` file: `npm run setup` does not create one, and `npm run doctor` fails when it finds a leftover `.env`, `.env.*`, or
-exp `config.json` / `config.docker.json` / `config.aspire.json` file. Move any value you still need into
-`sites/exp.arolariu.ro/config.local.json`, then delete those files by hand.
+The repository's own tooling never reads a `.env` file, and `npm run setup` does not create one. Frameworks still do, though: Next.js and
+Docker Compose load any `.env` they find, and it would shadow exp. `npm run doctor` therefore fails when it finds a leftover `.env` or
+`.env.*` in the repository root, a site, or a local compose stack (`infra/Local` and its subdirectories), or an exp `config.json` /
+`config.docker.json` / `config.aspire.json` file. Move any value you still need into `sites/exp.arolariu.ro/config.local.json`, then delete
+those files by hand. `npm run setup` also reports a `config.local.json` whose required keys are missing, empty, or still the template's
+`<replace-with-…>` placeholder.
 
 ### Required Configuration Keys
 

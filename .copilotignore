@@ -47,7 +47,6 @@ __pycache__/
 # --- Secrets & environment files ---
 .env
 .env.*
-!.env.example
 *.key
 *.pem
 *.p12
