@@ -82,6 +82,48 @@ public sealed class LocalDataResetCoordinatorTests
     StringAssert.Contains(result.Message, "Run Reset local data again");
   }
 
+  /// <summary>A failure before the first clearing step must not claim that data may have been cleared.</summary>
+  [TestMethod]
+  public async Task ExecuteAsync_WriterShutdownFails_ReportsNoDataCleared()
+  {
+    var operations = new List<string>();
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator().ExecuteAsync(_ => Task.FromResult(true),
+      CreateOperations(operations, "stop"), CancellationToken.None);
+
+    Assert.IsFalse(result.Success);
+    CollectionAssert.DoesNotContain(operations, "cosmos");
+    StringAssert.Contains(result.Message, "no data was cleared");
+    Assert.DoesNotContain("partially", result.Message);
+    StringAssert.Contains(result.Message, "Shutdown cleanup failed");
+  }
+
+  /// <summary>A writer that is already running at the first verification stops the reset with no data cleared.</summary>
+  [TestMethod]
+  public async Task ExecuteAsync_FirstWriterVerificationFails_ReportsNoDataCleared()
+  {
+    var operations = new List<string>();
+    LocalDataResetOperations actions = CreateOperations(operations) with
+    {
+      VerifyWritersStopped = _ =>
+      {
+        operations.Add("verify");
+        return Task.FromException(new InvalidOperationException("A native writer is still running."));
+      },
+    };
+
+    ExecuteCommandResult result = await new LocalDataResetCoordinator()
+      .ExecuteAsync(_ => Task.FromResult(true), actions, CancellationToken.None);
+
+    Assert.IsFalse(result.Success);
+    CollectionAssert.DoesNotContain(operations, "cosmos");
+    Assert.AreEqual("stop", operations[^1]);
+    StringAssert.Contains(result.Message, "no data was cleared");
+    Assert.DoesNotContain("partially", result.Message);
+    StringAssert.Contains(result.Message, "Writers remain stopped");
+    StringAssert.Contains(result.Message, "Run Reset local data again");
+  }
+
   /// <summary>A writer that launches itself mid-reset stops the reset before the next destructive phase.</summary>
   [TestMethod]
   public async Task ExecuteAsync_WriterLaunchesMidReset_StopsBeforeTheNextPhase()

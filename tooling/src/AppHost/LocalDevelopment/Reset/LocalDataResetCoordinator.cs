@@ -40,6 +40,7 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
     }
 
     bool writersAffected = false;
+    bool clearingStarted = false;
     string phase = "confirmation";
     try
     {
@@ -66,6 +67,7 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
         phase = "writer verification";
         await operations.VerifyWritersStopped(operation.Token).ConfigureAwait(false);
         phase = name;
+        clearingStarted = true;
         await action(operation.Token).ConfigureAwait(false);
       }
       phase = "writer verification";
@@ -87,17 +89,18 @@ internal sealed class LocalDataResetCoordinator(TimeProvider? timeProvider = nul
           : CommandResults.Failure($"Local data reset failed during {phase}; {failure}; no data was cleared.");
       }
 
+      string dataState = clearingStarted ? "data may be partially cleared" : "no data was cleared";
       using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
       try { await operations.StopWriters(cleanup.Token).ConfigureAwait(false); }
       catch (Exception cleanupException)
       {
         return CommandResults.Failure(
-          $"Local data reset failed during {phase}; {failure}; data may be partially cleared. "
+          $"Local data reset failed during {phase}; {failure}; {dataState}. "
           + $"Shutdown cleanup failed: {DescribeFailure(cleanupException)}. "
           + "Writer shutdown could not be confirmed; stop the AppHost before continuing.");
       }
       return CommandResults.Failure(
-        $"Local data reset failed during {phase}; {failure}; data may be partially cleared. Writers remain stopped. "
+        $"Local data reset failed during {phase}; {failure}; {dataState}. Writers remain stopped. "
         + "Run Reset local data again to restore the scenario.");
     }
     finally { Volatile.Write(ref busy, 0); }
