@@ -46,13 +46,24 @@ page.tsx / layout.tsx
 - [JSDoc/TSDoc](./jsdoc-guide.md)
 - [Frontend OpenTelemetry](./opentelemetry-guide.md)
 
+Guides that live next to the code they describe:
+
+- [Debugging the website](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/DEBUGGING.md)
+- [Unit and browser tests](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/tests/README.md)
+- [Web Workers](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/src/workers/README.md)
+- [Email templates](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/emails/readme.md)
+- [Create-invoice wizard](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/src/app/domains/invoices/create-invoice/README.md)
+
 Generated TypeScript reference is published by the documentation site under `/reference/typescript/website/`. It is generated from live
-source comments and must not be edited directly.
+source comments and must not be edited directly. It covers the shared modules under `src/`; `tsconfig.typedoc.json` leaves out `src/app/`
+and a few client components.
 
 ## Testing
 
 Website unit/component/hook tests use Vitest and Testing Library. Playwright owns browser navigation and critical user journeys. The root
-Newman frontend suite is a separate HTTP contract surface.
+Newman frontend suite is a separate HTTP contract surface. The
+[test guide](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/tests/README.md) explains the three Vitest projects and the
+Playwright setup.
 
 Tests should:
 

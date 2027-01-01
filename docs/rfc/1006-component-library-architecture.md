@@ -2,8 +2,11 @@
 
 - **Status**: Implemented
 - **Date**: 2025-12-25
+- **Last Updated**: 2026-12-31
 - **Authors**: Alexandru-Razvan Olariu
 - **Related Components**: `packages/components/`, `@arolariu/components`
+- **Related RFCs**: [RFC 0001](./0001-github-actions-workflows.md) (release workflow),
+  [RFC 1002](./1002-comprehensive-jsdoc-documentation-standard.md) (JSDoc), [RFC 1008](./1008-scss-system-architecture.md) (website styles)
 
 ---
 
@@ -57,8 +60,10 @@ packages/components/
 │   ├── hooks/
 │   ├── lib/
 │   ├── motion/
+│   ├── stories/                # Storybook introduction and foundations
 │   ├── index.ts
 │   └── index.css
+├── scripts/                    # build, export generation and contract checks
 ├── rslib.config.ts
 └── package.json
 ```
@@ -105,18 +110,29 @@ generator must not advertise them. Retained nested wildcard routes must also blo
 real modules and declaration symbols, never replacement repository or primitive implementations.
 
 A new public component includes implementation, focused tests, Storybook story, intentional barrel/package exposure, and a CSS Module when
-it owns visual styling. A style-free composition primitive may intentionally omit one.
+it owns visual styling. A style-free composition primitive may intentionally omit one. The new module also joins the lists in
+`src/index.test.ts`, which are maintained by hand; a module that is missing there skips the export and packed-archive checks.
 
 ## Styling
 
 Components that own visual presentation use a colocated CSS Module. Style-free composition primitives may rely entirely on their children.
 Shared package tokens live in `src/index.css` under the `--ac-*` namespace.
 
-- Use classes, data attributes, and CSS variables rather than inline style objects.
+- Use classes, data attributes, and CSS variables rather than inline style objects; the runtime exceptions are listed below.
 - Preserve focus-visible, disabled, open/closed, selected/checked, reduced motion, forced-colors, and theme behavior.
 - Use the package `cn()` helper for class composition.
 - Keep website/domain styles outside the package.
 - Mark CSS as a package side effect so bundlers retain imported component styles.
+
+The `style` prop may carry only values that exist at run time:
+
+1. `--ac-*` custom properties that a component calculates from its props and its CSS Module then reads, such as the ratio of AspectRatio,
+   the size of Scratcher and the colors of GradientText, BubbleBackground and the chart indicators;
+2. Motion values that follow the pointer, as in BubbleBackground;
+3. the caller's own `style`, passed through.
+
+Every other declaration belongs in the CSS Module. Chart also writes its validated series colors as custom properties into a scoped
+`<style>` element.
 
 Storybook-only layouts and demo rules belong in the corresponding excluded `.stories.tsx` module, not the production component CSS Module.
 Stories mount their own namespaced style elements without a layout wrapper or application style objects. Shared component rules remain CSS
@@ -136,14 +152,15 @@ Accessibility is observable behavior:
 
 Base UI provides primitives, not proof. Tests and stories must exercise the wrapper's actual public behavior.
 
-The target is applicable WCAG 2.2 Level A and AA. `packages/components/ACCESSIBILITY.md` owns the criterion/evidence matrix and the consumer
-responsibilities. Automated emulated semantics and opaque-token calculations do not prove native focus/inert, composited contrast, assistive
-announcements or complete-page conformance.
+The target is applicable WCAG 2.2 Level A and AA.
+[`packages/components/ACCESSIBILITY.md`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/ACCESSIBILITY.md) owns the
+criterion/evidence matrix and the consumer responsibilities. Automated emulated semantics and opaque-token calculations do not prove native
+focus/inert, composited contrast, assistive announcements or complete-page conformance.
 
 ## Client and server compatibility
 
-Components without Hooks, handlers, browser APIs, or client Context can remain server-compatible. Add `"use client"` only to the smallest
-module that requires client execution.
+Components without Hooks, handlers, browser APIs, client Context, or Base UI client primitives can remain server-compatible. Add
+`"use client"` only to the smallest module that requires client execution.
 
 Public pure helpers exported beside client components, such as class-name builders, live in directive-free private modules that the root
 re-exports, so Server Components can call them from the package root; the component subpath re-exports them as client references.
@@ -164,7 +181,8 @@ must not import `server-only` code or application configuration.
 Do not copy those values into this RFC. Dependency/version changes use the approved dependency-update workflow and must preserve React/Base
 UI peer compatibility.
 
-The publishing workflow builds, tests, and publishes with provenance through the repository's approved GitHub Actions/OIDC path.
+The publishing workflow builds, packs and tests one npm tarball, then publishes that same digest-verified file with provenance through the
+repository's approved GitHub Actions/OIDC path. [RFC 0001](./0001-github-actions-workflows.md) covers the repository's workflows.
 
 ### Website consumption boundary
 
@@ -197,10 +215,22 @@ Colocated Vitest and Testing Library tests should cover the public interaction:
 Do not replace the component or Base UI behavior being asserted with a repository mock. Storybook stories provide interactive documentation
 and visual/a11y scenarios but do not replace focused tests.
 
+Package-level tests enforce the contracts of this RFC:
+
+| Contract                                                      | Check                                                |
+| ------------------------------------------------------------- | ---------------------------------------------------- |
+| Explicit exports, private modules and server-callable helpers | `src/index.test.ts`                                  |
+| Public types, including uses that must not compile            | `src/type-contracts.test.ts`                         |
+| Documentation of the public API                               | `src/jsdoc-contracts.test.ts`                        |
+| Caller props applied after the presets                        | `src/props-precedence.test.tsx`                      |
+| Contrast of the default tokens                                | `src/styles.test.ts`                                 |
+| The package as applications receive it                        | `npm test`, which runs the suite on a packed tarball |
+
 ## Migration boundary
 
-The current architecture uses Base UI rather than Radix packages and CSS Modules rather than Tailwind-based component implementation. The
-former `sonner` wrapper is not a current public component; use the live toast surface.
+The current architecture uses Base UI rather than Radix packages and CSS Modules rather than Tailwind-based component implementation. Before
+1.0, the package needed Tailwind CSS as a peer dependency, and each primitive came from its own `@radix-ui/*` package. The former `sonner`
+wrapper is not a current public component; use the live toast surface.
 
 Removed compatibility such as `asChild` and deprecated aliases must not be reintroduced, and legacy adapters must not be added. Toast is the
 Base UI manager/compound surface. CommandDialog is a modal shell requiring one explicit native Command root. AlertDialogAction does not
@@ -217,14 +247,22 @@ screen-reader limits separate from emulated passing tests. Source React-floor ev
 - CSS Modules avoid runtime styling dependencies but make class/data-state contracts part of component implementation.
 - A broad component inventory increases maintenance; domain independence and complete colocated assets are required to justify new public
   surface.
+- Supporting only `render` avoids a second composition contract to type, test and document, but removing `asChild` was a breaking change for
+  applications.
+- Consuming the published artifact keeps unreleased code out of the website, but a library fix reaches it only after a release and an
+  upgrade.
 
 ## References
 
-- `packages/components/AGENTS.md`
-- `packages/components/src/index.ts`
-- `packages/components/src/index.css`
-- `packages/components/src/components/ui/`
-- `packages/components/src/lib/utilities.ts`
-- `packages/components/package.json`
-- `packages/components/rslib.config.ts`
+- [`packages/components/AGENTS.md`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/AGENTS.md)
+- [`packages/components/src/index.ts`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/src/index.ts)
+- [`packages/components/src/index.css`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/src/index.css)
+- [`packages/components/src/components/ui/`](https://github.com/arolariu/arolariu.ro/tree/main/packages/components/src/components/ui)
+- [`packages/components/src/lib/utilities.ts`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/src/lib/utilities.ts)
+- [`packages/components/package.json`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/package.json)
+- [`packages/components/rslib.config.ts`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/rslib.config.ts)
+- [`packages/components/CONTRIBUTING.md`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/CONTRIBUTING.md): authoring,
+  tests and releases
+- [`packages/components/MIGRATION.md`](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/MIGRATION.md): breaking changes
+  for applications
 - [Base UI](https://base-ui.com/)

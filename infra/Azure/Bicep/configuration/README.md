@@ -49,9 +49,9 @@ graph TB
         MI_BACKEND[Backend Identity]
     end
 
-    WA_PROD ==>|Reads Configuration| AC
-    WA_DEV ==>|Reads Configuration| AC
-    WA_API ==>|Reads Configuration| AC
+    WA_PROD ==>|Asks for values| WA_EXP
+    WA_DEV ==>|Asks for values| WA_EXP
+    WA_API ==>|Asks for values| WA_EXP
     WA_EXP ==>|Reads Configuration| AC
 
     AC --> CONFIG
@@ -87,13 +87,14 @@ The Key Vault serves as the secure secrets store for all sensitive configuration
 
 - **SKU**: Standard
 - **Soft Delete**: Enabled (90 days retention)
-- **Purge Protection**: Enabled
+- **Purge Protection**: Enabled; a deleted vault stays soft-deleted for 90 days, and nobody can purge it earlier
 - **Access Model**: Azure RBAC (`enableRbacAuthorization: true`; no access policies) — role assignments in `rbac/key-vault-rbac.bicep`
 
 #### Stored Secrets
 
 The template creates 20 secrets from [`keyVault.json`](keyVault.json). Each base name below exists as `DEVELOPMENT-<name>` and
-`PRODUCTION-<name>`, is seeded with a placeholder value, and must be replaced after deployment.
+`PRODUCTION-<name>`, is seeded with a placeholder value, and must be replaced after deployment. No application reads these secrets until an
+App Configuration value refers to them (see [Key Vault References](#key-vault-references)).
 
 | Group          | Secret base names                                                                                                                          |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -107,7 +108,8 @@ The App Configuration service provides centralized configuration management with
 
 #### Specifications
 
-- **SKU**: Free (1000 requests/day, 10MB storage)
+- **SKU**: Free (1000 requests/day, 10MB storage), without soft delete, purge protection or private endpoints; the options that
+  `appConfiguration.bicep` turns off are tier limits, not oversights
 - **Authentication**: Local authentication disabled (`disableLocalAuth: true`); Entra ID / managed identity only
 
 #### Configuration Types
@@ -118,10 +120,26 @@ App Configuration is seeded with 21 plain key-values × `DEVELOPMENT`/`PRODUCTIO
 [`appConfiguration.json`](appConfiguration.json) (some intentionally empty), under the `Identity:`, `Site:`, `Auth:`, `Endpoints:`,
 `Communication:` and `FeatureManagement:` key prefixes.
 
+Site metadata, the JWT issuer and audience, the API URL and the feature flags are ready to use. Fill in the empty values after the first
+deployment:
+
+| Key                                        | Value                                                                  |
+| ------------------------------------------ | ---------------------------------------------------------------------- |
+| `Endpoints:Database:SQL`                   | SQL connection string                                                  |
+| `Endpoints:Database:NoSQL`                 | Cosmos DB account URL, not a connection string with a key              |
+| `Endpoints:Storage:Blob`                   | Blob endpoint of the storage account                                   |
+| `Endpoints:AI:OCR`, `Endpoints:AI:OCR:Key` | AI Foundry endpoint and account key, for documents and language models |
+| `Endpoints:Observability:Telemetry`        | Application Insights connection string for the API                     |
+| `Auth:JWT:Secret`, `Auth:Clerk:*`          | Signing secret and Clerk keys                                          |
+| `Identity:Tenant:Id`                       | Entra ID tenant                                                        |
+| `Communication:Email:ApiKey`               | Resend key; leave it empty to turn email off                           |
+
+`Identity:Subscription:Id` is seeded as well, but no application reads it.
+
 ##### Key Vault References
 
-The template creates no Key Vault references. Key Vault references, if added post-deployment, are resolved client-side by the App
-Configuration provider using the caller's managed identity.
+The template creates no Key Vault references. If they are added post-deployment, exp's App Configuration provider resolves them with the
+backend managed identity.
 
 ### Managed Identities
 
@@ -130,9 +148,9 @@ Three managed identities provide secure, passwordless access. Their role assignm
 
 #### Infrastructure Identity
 
-- **Purpose**: Deployment and infrastructure management
+- **Purpose**: GitHub Actions CI/CD
 - **Access**: Key Vault Secrets User + Key Vault Reader; App Configuration Data Reader
-- **Usage**: CI/CD pipelines, infrastructure provisioning
+- **Usage**: Image pushes and App Service deployments; it holds no role that can deploy these templates
 
 #### Frontend Identity
 
@@ -153,30 +171,33 @@ Three managed identities provide secure, passwordless access. Their role assignm
 
 1. **Scoped Key Vault access**: Only the backend identity (used by api and exp) and the infrastructure identity can read secrets; the
    frontend identity has no Key Vault role
-2. **Managed Identity authentication**: No passwords or keys in code
-3. **Least privilege**: Each identity has minimal required permissions
-4. **Network restrictions**: Can be configured for private endpoint access
+2. **Managed Identity authentication**: exp reads both stores with a managed identity; no store password or key is needed
+3. **Scoped roles**: Roles are assigned on the individual vault and store, not on the resource group
+4. **Network restrictions**: None; both resources allow public network access. Private endpoints for App Configuration need a paid tier
 
 ### Secret Rotation
 
-- Secrets can be rotated in Key Vault without application changes
-- New secret versions are picked up when the client provider refreshes
-- Zero-downtime secret rotation capability
+- Rotating a Key Vault secret reaches the applications only if App Configuration references it; otherwise update the App Configuration value
+- exp reloads its configuration on the first request after 300 seconds (`EXP_CONFIG_REFRESH_INTERVAL_SECONDS`), and the API polls exp every
+  300 seconds; API clients created once, such as the Azure OpenAI client, keep the old value until the API restarts
+- The website reads its runtime configuration once at startup, so restart `www-arolariu-ro` and `dev-arolariu-ro` after rotating a value
+  they use
 
 ## Configuration Flow
 
 1. **Secret Storage**: Secrets are created in Key Vault with placeholder values and replaced after deployment
 2. **Configuration Seeding**: App Configuration is seeded with plain key-values for the `DEVELOPMENT` and `PRODUCTION` labels
-3. **Application Request**: The consumer loads configuration from App Configuration with its managed identity
-4. **Secret Resolution**: Key Vault references, if added post-deployment, are resolved client-side by the App Configuration provider using
-   the caller's managed identity
+3. **Application Request**: exp loads App Configuration with the backend managed identity; the website, dev site and API request their
+   values from exp with their own identities. The API always asks for the `PRODUCTION` label, and the website asks for the label that
+   matches its `SITE_ENV`
+4. **Secret Resolution**: exp resolves Key Vault references, if any were added post-deployment
 
 ## Best Practices
 
 1. **Environment Separation**: Use `DEVELOPMENT-`/`PRODUCTION-` secret-name prefixes in Key Vault and `DEVELOPMENT`/`PRODUCTION` labels in
    App Configuration
 2. **Secret Rotation**: Regularly rotate secrets and API keys
-3. **Access Auditing**: Monitor Key Vault access logs
+3. **Access Auditing**: Add a diagnostic setting to collect Key Vault access logs (Bicep deploys none)
 4. **Minimal Permissions**: Grant only required permissions to each identity
 
 ## 🔧 Parameters
@@ -215,7 +236,7 @@ module configurationDeployment 'configuration/deploymentFile.bicep' = {
 
 ### **Dependent Modules**
 
-- **All application modules**: Rely on configuration services for settings and secrets
+- **Sites** (App Configuration name for exp), **RBAC** (both resource names) and **Observability** (ordering only)
 
 ## 📊 Deployment Flow
 
@@ -225,18 +246,21 @@ module configurationDeployment 'configuration/deploymentFile.bicep' = {
 
 ## 🚨 Troubleshooting
 
-| Issue                       | Symptoms                     | Solution                                                                          |
-| --------------------------- | ---------------------------- | --------------------------------------------------------------------------------- |
-| **Key Vault access denied** | Configuration load failures  | Check the identity's Key Vault RBAC role assignment (`rbac/key-vault-rbac.bicep`) |
-| **App Config not found**    | Service discovery failures   | Verify App Configuration deployment                                               |
-| **Secret not found**        | Application startup failures | Check secret exists in Key Vault                                                  |
-| **Permission errors**       | RBAC assignment failures     | Verify identity permissions and principal IDs                                     |
+| Issue                       | Symptoms                                               | Solution                                                                          |
+| --------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| **Key Vault access denied** | Configuration load failures                            | Check the identity's Key Vault RBAC role assignment (`rbac/key-vault-rbac.bicep`) |
+| **App Config not found**    | Service discovery failures                             | Verify App Configuration deployment                                               |
+| **Secret not found**        | Application startup failures                           | Check secret exists in Key Vault                                                  |
+| **Empty required value**    | The website stops at startup and names the missing key | Fill in the value under the label that matches `SITE_ENV`, then restart the site  |
+| **Permission errors**       | RBAC assignment failures                               | Verify identity permissions and principal IDs                                     |
 
 ## Deployment Considerations
 
 - RBAC role assignments (`rbac/key-vault-rbac.bicep`, `rbac/app-configuration-rbac.bicep`) are created after both identities and
   configuration exist
-- Configuration values should be loaded after infrastructure deployment
+- Load the real secrets and configuration values after each deployment: a deployment that reuses the same resource names writes the values
+  checked into `keyVault.json` and `appConfiguration.json` again.
+  [Save the live values](../DEPLOYMENT_GUIDE.md#5-save-the-live-values-existing-environments) before you deploy
 - Deployment slots (for zero-downtime configuration updates) require Standard (S1+) plans; the current plans are Basic
 
 ## 📚 References
@@ -249,5 +273,5 @@ module configurationDeployment 'configuration/deploymentFile.bicep' = {
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

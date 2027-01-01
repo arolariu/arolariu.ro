@@ -44,6 +44,10 @@ describe("workflow context", () => {
     expect(Object.isFrozen(context)).toBe(true);
   });
 
+  it("identifies the checked-out commit even when the event reports another SHA", () => {
+    expect(build({...variables, GITHUB_SHA: "b".repeat(40)}).commitSha).toBe("a".repeat(40));
+  });
+
   it("honors the existing workflow variable aliases", () => {
     const context = build({...variables, RUN_ID: "456", WORKFLOW: "Live tests", SERVER_URL: "https://github.example/"});
     expect(context.workflowRunId).toBe("456");
@@ -57,6 +61,10 @@ describe("workflow context", () => {
 
   it.each(["0", "2x", "1.5", "9007199254740992"])("rejects invalid run attempt %s", (attempt) => {
     expect(() => build({...variables, GITHUB_RUN_ATTEMPT: attempt})).toThrow(/ATTEMPT|attempt/);
+  });
+
+  it("rejects a pull request number that is not an integer", () => {
+    expect(() => build({...variables, PR_NUMBER: "not-an-integer"})).toThrow(/PR_NUMBER/);
   });
 
   it("rejects malformed repository identity", () => {

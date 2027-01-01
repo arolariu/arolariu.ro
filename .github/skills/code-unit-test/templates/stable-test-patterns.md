@@ -147,6 +147,7 @@ Select exactly one current shape; invalidate the template if the target method u
 | Path                                                             | Inject into the direct dependency                          | Required identity proof                                                                                                                    |
 | ---------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Foundation `Classify`                                            | A Broker exception such as `InvoiceFailedStorageException` | The outer `InnerException` is the same injected Broker exception.                                                                          |
+| Orchestration `Classify`                                         | A Foundation outer containing a raw cause                  | The Orchestration outer `InnerException` is the same raw cause; it is not the injected Foundation outer.                                   |
 | Processing `Classify` used by CRUD and merchant-visibility reads | An Orchestration outer containing a raw cause              | The Processing outer `InnerException` is the same raw cause; it is not the injected Orchestration outer.                                   |
 | Processing `ClassifyAnalysis`                                    | An Analysis Orchestration outer containing a raw cause     | The Processing outer `InnerException` is the same injected Orchestration outer, whose `InnerException` is the same raw cause.              |
 | Management `Classify`                                            | A Processing outer whose chain contains the marker/cause   | The Management outer `InnerException` is the same injected Processing outer; the retained cause remains at the corresponding nested depth. |
@@ -205,7 +206,8 @@ Assert.AreSame(expectedRetainedCause, exception.InnerException.InnerException);
 Do not use when the behavior belongs to a real HTTP mapper, DI container, architecture reflection, persistence/provider contract, Activity
 listener, or when substituting the dependency would remove the behavior under test. Also invalidate it when the method uses another
 classifier, rethrows an existing same-layer exception, or the exception chain has no retained cause at the depth shown. Cancellation
-propagation requires its own test because all three live TryCatch layers rethrow `OperationCanceledException` before classification.
+propagation requires its own test because every service layer's TryCatch rethrows `OperationCanceledException` before classification; only
+`AnalysisFoundationService` turns a cancellation its caller did not request into a dependency `TimeoutException`.
 
 ```csharp
 /// <summary>Verifies <c>{{Method}}</c> behavior.</summary>

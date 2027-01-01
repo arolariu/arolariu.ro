@@ -58,13 +58,6 @@
           "command": "npm run test:unit"
         }
       }
-    },
-    "format": {
-      "executor": "nx:run-commands",
-      "options": {
-        "command": "npm run format",
-        "cwd": "sites/cv.arolariu.ro"
-      }
     }
   },
   "tags": ["domain:frontend", "scope:cv", "type:app"]

@@ -17,7 +17,8 @@ Its `IconType` function prop is local to that client graph; it is not serialized
 ### Inspect
 
 Trace every consumer before declaring a component server-owned. A directive-free module can remain server-compatible while being
-client-bundled by an importing client entry. Do not pass function props like `IconType` across an actual RSC serialization boundary.
+client-bundled by an importing client entry; the [React server catalog](../../../instructions/references/react-server.md) separates these
+cases. Do not pass function props like `IconType` across an actual RSC serialization boundary.
 
 ## Server shell with a small island
 
@@ -46,6 +47,7 @@ the same split. Do not copy its animation or page-wide client boundary into a st
 - `sites/arolariu.ro/src/app/about/page.tsx`
 - `sites/arolariu.ro/src/app/about/page.spec.tsx`
 - `sites/arolariu.ro/src/metadata.ts`
+- `sites/arolariu.ro/src/metadata.test.ts`
 - `sites/arolariu.ro/messages/en.json`
 - `sites/arolariu.ro/messages/ro.json`
 - `sites/arolariu.ro/messages/fr.json`
@@ -57,9 +59,10 @@ interactive island.
 
 ### Inspect
 
-Derive the exact typed `metadata` selector branch from the neighboring route and verify all locales. `about/page.spec.tsx` is the current
-colocated route test; the privacy-policy route has no colocated spec, so do not claim that example proves route behavior beyond its live
-source.
+Derive the exact typed `metadata` selector branch from the neighboring route and verify all locales. The privacy policy reads
+`pages.legal.privacyPolicy.metadata`. The About hub still reads `shared.legacy.about.metadata`, which is drift and not the place for new
+copy. `about/page.spec.tsx` is the current colocated route test; `(privacy-and-terms)/legal.spec.tsx` covers the privacy-policy page's load,
+structure, accessibility, and viewports. Neither asserts metadata; `metadata.test.ts` covers the `createMetadata` helper.
 
 ## Server data with streaming client interaction
 
@@ -67,6 +70,7 @@ source.
 
 - `sites/arolariu.ro/src/app/domains/invoices/view-invoices/page.tsx`
 - `sites/arolariu.ro/src/app/domains/invoices/view-invoices/island.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/view-invoices/_components/InvoicesLoadError.tsx`
 - `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.tsx`
 - `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.test.tsx`
 
@@ -78,9 +82,10 @@ loading, and interaction to the island.
 ### Inspect
 
 Check which data is actually fetched on the server versus hydrated/fetched by the hook, how the fallback matches the island, and whether all
-success/error/empty states are complete. The page's server read, `fetchAaaSUserFromAuthService` (also used by
-`sites/arolariu.ro/src/app/auth/page.tsx`), is a `"use server"` export in `sites/arolariu.ro/src/lib/actions/user/fetchUser.ts`, not a
-private `server-only` helper. Do not repeat this dual data strategy without a specific stale-while-revalidate requirement.
+success/error/empty states are complete. A failed fetch renders `InvoicesLoadError`, whose retry calls `refetch`. The page's server read,
+`fetchAaaSUserFromAuthService` (also used by `sites/arolariu.ro/src/app/auth/page.tsx`), is a `"use server"` export in
+`sites/arolariu.ro/src/lib/actions/user/fetchUser.ts`, not a private `server-only` helper. Do not repeat this dual data strategy without a
+specific stale-while-revalidate requirement.
 
 ## Dynamic route, transport validation, access, and not-found
 
@@ -95,8 +100,8 @@ private `server-only` helper. Do not repeat this dual data strategy without a sp
 
 ### Why representative
 
-This chain awaits typed route params, validates unknown API data, maps absence to `notFound()`, preserves forbidden/public/owner rules, and
-passes normalized domain data to a client island.
+This chain awaits typed route params, validates unknown API data, maps a missing or soft-deleted invoice to `notFound()`, preserves
+forbidden/public/owner rules, and passes normalized domain data to a client island.
 
 ### Inspect
 
@@ -116,14 +121,14 @@ security behavior; inspect them for ownership only and never copy or change them
 
 ### Why representative
 
-Together they show the difference between the live Clerk matcher, a server-side redirect for an already authenticated visitor, and an
-interactive auth screen. The current route spec covers structure/accessibility but does not directly assert the authenticated redirect
-branch; treat that as a coverage gap rather than evidence the redirect is tested.
+Together they show the difference between the live Clerk middleware's admin-path check, a server-side redirect for an already authenticated
+visitor, and an interactive auth screen. The current route spec covers structure/accessibility but does not directly assert the
+authenticated redirect branch; treat that as a coverage gap rather than evidence the redirect is tested.
 
 ### Inspect
 
-Verify whether the requested route is actually matched by middleware and which guest behavior already exists. Choose another sibling and
-stop for approval if the task changes route visibility or authentication.
+Verify whether the middleware's admin-path check actually covers the requested route and which guest behavior already exists. Choose another
+sibling and stop for approval if the task changes route visibility or authentication.
 
 ## Segment loading and recovery
 

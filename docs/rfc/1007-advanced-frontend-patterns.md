@@ -37,9 +37,9 @@ Action.
 | `useScansStore`       | Deliberately specialized               |
 | `usePreferencesStore` | Separate preference/key-value contract |
 
-Scans own status, naming, blob URL, metadata, archive, invoice-use, selection, cache, and transient sync-state transitions that the generic
-factory does not express. Extending the factory for that lifecycle is an architecture change requiring characterization, not an automatic
-DRY refactor.
+Scans own status, naming, blob URL, metadata, archive, invoice-use, selection, and transient sync-state transitions that the generic factory
+does not express. Extending the factory for that lifecycle is an architecture change requiring characterization, not an automatic DRY
+refactor.
 
 ### Factory usage
 
@@ -51,7 +51,8 @@ export const useInvoicesStore = createEntityStore<Invoice>({
 });
 ```
 
-Consumers use exact selectors and `useShallow` for object results. UI must distinguish pre-hydration from a settled empty collection.
+Consumers should use exact selectors, and `useShallow` for object results; a few still subscribe to a whole store. UI must distinguish
+pre-hydration from a settled empty collection.
 
 RFC 1005 owns persistence, IndexedDB, and state-placement detail.
 
@@ -60,29 +61,30 @@ RFC 1005 owns persistence, IndexedDB, and state-placement detail.
 `src/lib/utils.server.ts` owns a promise-based discriminated result:
 
 ```typescript
-export type ServerActionResult<T> = Promise<
-  | Readonly<{success: true; data: T; error?: never}>
-  | Readonly<{
-      success: false;
-      data?: never;
-      error: {
-        code: ServerActionErrorCode;
-        message: string;
-        status?: number;
-      };
-    }>
->;
+type ServerActionFailure = Readonly<{
+  success: false;
+  data?: never;
+  error: {code: ServerActionErrorCode; message: string; status?: number};
+}>;
+
+export type ServerActionResult<T> = Promise<Readonly<{success: true; data: T; error?: never}> | ServerActionFailure>;
 ```
 
-Consumers narrow on `success`; they do not inspect ad hoc response shapes.
+Consumers narrow on `success`; they do not inspect ad hoc response shapes. `createInvoiceFromScans` and `sendEmail` have result types of
+their own, so read those types before you call them.
 
 ### Error ownership
 
-- HTTP status mapping uses the shared `ServerActionErrorCode` policy.
+- HTTP status mapping uses the shared `ServerActionErrorCode` policy. `createHttpErrorResult(status, publicMessage)` maps `401` and `403` to
+  `AUTH_ERROR`, `404` to `NOT_FOUND`, `400` and `422` to `VALIDATION_ERROR`, `5xx` to `SERVER_ERROR`, and every other status to
+  `UNKNOWN_ERROR`. The result keeps the original `status`.
 - `TransportValidationError` maps to `SERVER_ERROR` because a malformed successful API payload is server/client contract drift, not user
   validation.
-- timeout, network, auth, not-found, validation, server, and unknown failures remain distinguishable.
-- backend error parsing uses safe `ProblemDetails`/detail content and special handling for established status contracts.
+- timeout, network, auth, not-found, validation, server, and unknown failures remain distinguishable. `createErrorResult` handles thrown
+  values: a timeout becomes `TIMEOUT_ERROR`, every other `Error` becomes `NETWORK_ERROR`, and anything else becomes `UNKNOWN_ERROR`.
+  `NETWORK_ERROR` therefore also covers errors raised inside an action, such as a failed GUID check.
+- backend error text belongs in the log, and the action returns a message of its own. `createErrorResult` passes on the message of the
+  `Error` it receives, so throw only text that a visitor may read.
 
 ### Transport ownership
 
@@ -110,8 +112,8 @@ public boundary:
 
 Do not accept a caller-supplied JWT merely because the function executes on the server.
 
-Private server reads used only by Server Components or Route Handlers import `"server-only"` and do not carry `"use server"`. Directory
-names such as `lib/actions` do not decide RPC exposure.
+Private server reads used only by Server Components or Route Handlers should import `"server-only"` and not carry `"use server"`. Directory
+names such as `lib/actions` do not decide RPC exposure: that folder holds both kinds.
 
 ## 4. Dialog context
 
@@ -125,12 +127,19 @@ The provider uses separate state and actions contexts:
 - the split preserves a future action-only seam but does not currently avoid rerenders for public hook consumers.
 
 `useDialog` binds one dialog type/mode and keeps `open` stable while a ref is updated after each render so the callback dispatches the
-latest payload. Removing the ref can dispatch stale data; adding the payload as a dependency changes callback identity.
+latest payload. Removing the ref can dispatch stale data; adding the payload as a dependency changes callback identity. `useDialogs` suits
+callers that learn the payload on click, such as table rows.
+
+`DialogContainer.tsx` renders the active dialog. It loads each dialog on demand with `next/dynamic` and mounts only the active one, so a
+dialog always reads its own payload. To add a dialog, extend `DialogType` and `DialogPayloads`, then add the dynamic import and the `case`
+in `DialogContainer`.
 
 ### Guard behavior
 
 The provider preserves the established "do not replace an already open dialog" guard inside its functional state update. Changing that
 behavior is a UX decision, not a context refactor.
+
+The payload argument is optional in the type, so disable or hide the trigger until the data that the dialog needs is there.
 
 ## 5. Client/server composition
 
@@ -155,6 +164,8 @@ control, and do not turn a private server helper into a Server Action for server
 - assert exact discriminated results, request shape, and forbidden calls;
 - cover malformed successful responses.
 
+The [test guide](https://github.com/arolariu/arolariu.ro/blob/main/sites/arolariu.ro/tests/README.md) shows the setup.
+
 ### Dialog context
 
 - render the real provider;
@@ -178,4 +189,5 @@ control, and do not turn a private server helper into a Server Action for server
 - `sites/arolariu.ro/src/lib/utils.server.ts`
 - `sites/arolariu.ro/src/types/invoices/transport.ts`
 - `sites/arolariu.ro/src/app/domains/invoices/_contexts/DialogContext.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/_contexts/DialogContainer.tsx`
 - [RFC 1005](./1005-state-management-zustand.md)

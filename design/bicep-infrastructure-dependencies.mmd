@@ -5,10 +5,10 @@ graph LR
     subgraph Level1["Level 1 - Foundation"]
         ID[identitiesDeployment]
         CFG[configurationDeployment]
+        AI[aiDeployment]
     end
 
     subgraph Level2["Level 2 - Core Services"]
-        RBAC[rbacDeployment]
         OBS[observabilityDeployment]
         STR[storageDeployment]
         CMP[computeDeployment]
@@ -16,20 +16,19 @@ graph LR
 
     subgraph Level3["Level 3 - Applications"]
         SITES[websiteDeployment]
-        AI[aiDeployment]
     end
 
-    subgraph Level4["Level 4 - Edge"]
+    subgraph Level4["Level 4 - Edge & Access"]
         NET[networkDeployment]
         BIND[bindingsDeployment]
+        RBAC["RBAC modules<br/>(rbac/*.bicep)"]
     end
 
     %% Dependencies
-    ID --> RBAC
     ID --> OBS
     ID --> STR
     ID --> CMP
-    ID --> AI
+    ID --> SITES
     CFG --> OBS
     CFG --> SITES
 
@@ -41,6 +40,13 @@ graph LR
     SITES --> NET
     SITES --> BIND
     NET --> BIND
+
+    ID --> RBAC
+    CFG --> RBAC
+    OBS --> RBAC
+    STR --> RBAC
+    SITES --> RBAC
+    AI --> RBAC
 
     style ID fill:#ef4444,color:#fff
     style CFG fill:#f97316,color:#fff

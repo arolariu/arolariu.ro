@@ -367,7 +367,7 @@ function retryWhileStarting<A, E, R>(
  *
  * @remarks
  * The password is unwrapped only into the `SQLCMDPASSWORD` variable of the spawned engine client
- * (spec §7: secrets travel through `env`, not arguments), so it never appears in an argument
+ * (RFC 0002 section 12.3: secrets travel through `env`, not arguments), so it never appears in an argument
  * vector, the host process list, the echoed `$ …` line, or a `--verbose` echo (the run sets
  * `echo: false`). A non-zero `sqlcmd` exit is retried while SQL Server may still be starting (the
  * idempotent schema script makes every attempt safe), each attempt echoed again. A failure is

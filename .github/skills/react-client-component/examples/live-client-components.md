@@ -1,24 +1,31 @@
 # Live Client Component Examples
 
-These pointers are dynamic. Inspect the current consumer and test before using one as a sibling.
+These pointers are dynamic. Inspect the current consumer and test before using one as a sibling. Take the module extension, import depth and
+class access from that sibling: `.module.scss` in the website, `.module.css` with `cn()` in the library.
 
 ## Route-local accessible combobox
 
 ### Live source
 
-- `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.tsx`
-- `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.module.scss`
-- `sites/arolariu.ro/src/app/domains/invoices/_components/classification/ClassificationPicker.test.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.tsx`
+- `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.module.scss`
+- `sites/arolariu.ro/src/app/domains/invoices/_components/category/CategoryPicker.test.tsx`
 
 ### Why representative
 
-It is a route-owned Client Component with readonly controlled props, typed server-action results, localized copy, keyboard and pointer
-interaction, debouncing, stale-response invalidation, and timer cleanup.
+It is a route-owned Client Component with readonly controlled props typed per category domain, localized options from the bundled category
+catalog, and keyboard, pointer, clear, and no-result behavior delegated to the shared `Combobox`.
 
 ### Inspect
 
-Trace the combobox/listbox relationship, active option, clear/disabled states, and overlapping request tests. Choose a simpler native/shared
-control when the requested behavior is not a combobox.
+Trace the label association, option source, and clear/disabled states; the shared `Combobox` owns the listbox relationship and active
+option. For timer cleanup and stale-result invalidation, inspect
+`sites/arolariu.ro/src/app/domains/invoices/_hooks/analysis/useAnalysisSubmission.tsx` instead. Choose a simpler native/shared control when
+the requested behavior is not a combobox.
+
+For confirmation state that ends with its dialog, inspect `sites/arolariu.ro/src/app/domains/invoices/_dialogs/DeleteInvoiceDialog.tsx`. For
+failed and late results, inspect `sites/arolariu.ro/src/app/domains/invoices/create-invoice/island.test.tsx`: it covers the cached fallback
+after a failed fetch, and a fetch that settles after the screen unmounted.
 
 ## Scoped feature Context
 
@@ -79,7 +86,8 @@ Module composition, tests, story, and export.
 ### Inspect
 
 Use only for explicitly requested library work. Verify rendered element, disabled keyboard/pointer behavior, ref target, public prop
-compatibility, and barrel exports. Route components should consume it rather than reproduce it.
+compatibility, and barrel exports. Route components should consume it rather than reproduce it. For server-compatible presentation,
+`packages/components/src/components/ui/card.tsx` shows a typed `ref` prop and `data-slot` without `forwardRef`.
 
 ## Dialog and tooltip accessibility primitives
 

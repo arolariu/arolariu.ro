@@ -48,7 +48,8 @@ framework could provide them.
 - Record timeout, abort, cancellation, retry, and cleanup behavior only when implemented.
 - Trace each documented error from the throw site through catch/translation layers to the caller. Name the caller-visible result, not a
   swallowed cause.
-- For discriminated result objects, document each public branch instead of saying the function “throws” when it returns failure data.
+- For discriminated result objects, such as the `ServerActionResult` of the invoice Server Actions, document each public branch instead of
+  saying the function “throws” when it returns failure data.
 - For hooks, document loading/error/empty state and stale-response or unmount behavior when those are part of the returned contract.
 
 ## Meaningful Examples
@@ -94,5 +95,6 @@ The second form is valid only if live behavior proves those statements.
 - Rendering and async claims match directives, effects, cleanup, and call sites.
 - Errors match observable throws or result branches.
 - Examples use current imports, types, providers, and safe values.
-- Cross-links resolve under the current TypeDoc configuration.
+- Cross-links resolve under the current TypeDoc configuration. The documentation site also publishes `_`-prefixed modules, such as the
+  component library's `_button-variants.ts`, so a public page may link to one.
 - The comment adds intent or constraints rather than narrating syntax.

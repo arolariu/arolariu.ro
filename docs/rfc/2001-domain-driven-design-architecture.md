@@ -83,6 +83,7 @@ BoundedContext/
 ├── Brokers/               # Thin external-system adapters
 ├── Endpoints/             # Protocol adapters
 ├── Modules/               # DI registration, endpoint mapping, metrics, logging
+├── Categories/            # Loader for the embedded category catalogs
 ├── Resources/Categories/  # Embedded flat category catalogs
 ├── Serialization/         # JSON converters
 └── Workers/               # Background host adapters
@@ -93,10 +94,15 @@ explicit example, not a layer violation.
 
 ### 2.2 Domain model
 
-- **Aggregates** define consistency boundaries and protect domain invariants.
-- **Entities** have stable identity and lifecycle within the domain.
-- **Value objects** express immutable concepts through value equality.
-- **Domain contracts** carry provider-neutral inputs and results between approved layers.
+- **Aggregates** define consistency boundaries and protect domain invariants. Invoices has one aggregate root, `Invoice`.
+- **Entities** have stable identity and lifecycle within the domain. `Merchant` is an entity that invoices reference by identifier.
+- **Value objects** express immutable concepts through value equality, for example `AllergenAssessment` and `RecipeSuggestion`. Invoice
+  `Product` (a mutable class) and `PaymentInformation` (a record with settable properties) do not follow this today.
+- **Domain contracts** carry provider-neutral inputs and results between approved layers, for example `QueueAnalysisMessage`,
+  `ReceiptExtraction`, and the analysis options.
+
+Aggregates and entities derive from `NamedEntity<T>` or `BaseEntity<T>` in Common, which carry the identifier, the audit fields, and the
+soft-delete flag.
 
 Cross-aggregate sequencing belongs above aggregate-local behavior. Provider SDK types must not become domain contracts.
 
@@ -120,7 +126,8 @@ and Management does not bypass Processing.
 Persistence Brokers expose only the regions and primitive operations required by their bounded context. Partition selection, provider calls,
 and provider record mapping belong in the Broker. Error translation follows the live Broker contract; when a raw provider exception is
 explicitly exposed, the direct Foundation classifies it and it must not escape above that boundary. Validation, authorization, aggregate
-coordination, and workflow policy belong in higher layers.
+coordination, and workflow policy belong in higher layers. Ownership and partition values travel unchanged from the adapter to the Broker;
+no layer drops or replaces them.
 
 The current Invoices persistence boundary contains invoice and merchant regions. Analysis durability is not stored in that database
 boundary.
@@ -147,7 +154,8 @@ Protocol adapter
 ```
 
 Invoices adapters own transport validation, authorization context, request cancellation, DTO mapping, and response construction. They
-resolve the Invoices Management contract rather than lower-layer contracts.
+resolve the Invoices Management contract rather than lower-layer contracts. `UpdateProductRequestDto`, `InvoiceAnalysisRequestDto`, and
+`MerchantAnalysisRequestDto` are exceptions to adapter-side mapping: they pass through Management and are mapped in Processing.
 
 ### 3.2 Durable analysis workflow
 
@@ -217,6 +225,9 @@ Invoices architecture tests should verify:
 - durable work covers enqueue, visibility renewal, retry, terminal deletion, and cancellation behavior;
 - exception markers and cancellation propagate through every layer.
 
+`InvoiceStandardLayeringArchitectureTests` and `InvoiceUnifiedLayeringArchitectureTests` enforce the graph.
+[RFC 2003](./2003-the-standard-implementation.md#testing-approach) names the suites for the other boundaries.
+
 The backend coverage target remains 85% or higher for domain and application code.
 
 ---
@@ -231,4 +242,4 @@ The backend coverage target remains 85% or higher for domain and application cod
 
 ---
 
-**Document Version**: 1.3.0 **Last Updated**: 2026-11-17 **Reviewed By**: Alexandru-Razvan Olariu **Status**: ✅ Implemented
+**Document Version**: 1.3.0 **Last Updated**: 2026-12-31 **Reviewed By**: Alexandru-Razvan Olariu **Status**: ✅ Implemented

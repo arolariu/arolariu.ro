@@ -128,7 +128,8 @@ Do not preload all ecosystem resources.
   Actions declarations use the approved exact ref consistently within the intended workflow family.
 - Lockless owners match the recorded resolution evidence within an explicitly documented reproducibility limit; evidence alone is not called
   a lock.
-- Runtime/toolchain constraints match live configuration and official target documentation.
+- Runtime/toolchain constraints match live configuration and official target documentation, and a changed runtime or framework version is
+  also updated in the version table of root `AGENTS.md`.
 - Every affected import, API, config, generated artifact, test, doc, AI guidance claim, and container/runtime surface is accounted for.
 - The smallest affected tests/builds pass after each phase; framework migrations also exercise the relevant runtime boundary.
 - Rollback steps were derived before mutation, restore prior declarations and lock-backed state, and state any lockless graph limitation

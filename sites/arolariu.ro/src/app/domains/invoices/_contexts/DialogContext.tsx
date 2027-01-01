@@ -18,12 +18,12 @@
  * the active dialog. Callers must guard trigger buttons to prevent dispatching dialogs
  * without required payloads.
  *
- * **27 Dialog Types** across 4 route domains:
- * - **edit-invoice/[id]**: 16 dialogs (analysis, items, merchant, metadata, recipes, etc.)
- * - **view-invoice/[id]**: 2 dialogs (share analytics, export)
- * - **view-invoices**: 2 dialogs (import, export)
- * - **view-scans**: 1 dialog (create invoice from scans)
- * - **shared**: 4 dialogs (delete/share invoice, delete/preview scan)
+ * **Dialog Types** by route domain:
+ * - **edit-invoice/[id]**: analysis, image, scans, merchant, recipes, metadata, items, allergens, feedback
+ * - **view-invoice/[id]**: share analytics, export
+ * - **view-invoices**: import, export
+ * - **view-scans**: create invoice from scans
+ * - **shared**: delete/share invoice, delete/preview scan
  *
  * **Performance**: Actions context value is stable (empty deps array), preventing
  * unnecessary re-renders for components that only need dispatch capabilities.
@@ -35,7 +35,7 @@
  * @see {@link DialogContainer} - Dialog registry and lazy-loading orchestrator
  * @see {@link useDialogs} - Hook for dynamic dialog dispatching
  * @see {@link useDialog} - Hook bound to a single dialog type
- * @see RFC 1005 - State management patterns (context architecture)
+ * @see RFC 1007 - Advanced frontend patterns (dialog context)
  */
 
 import type {Invoice, InvoiceScan, Merchant, Product, RecipeSuggestion} from "@/types/invoices";
@@ -43,7 +43,7 @@ import type {CachedScan} from "@/types/scans";
 import {createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from "react";
 
 /**
- * Union type representing all 27 dialog types across the invoices domain.
+ * Union type representing every dialog type across the invoices domain.
  *
  * @remarks
  * **Discriminator Union**: Each string literal corresponds to a specific dialog type.
@@ -124,19 +124,20 @@ type DialogMode = Readonly<"view" | "add" | "edit" | "delete" | "share"> | null;
  * dispatching dialogs without required payloads.
  *
  * **Payload Types**:
- * - **Complex objects**: `{invoice: Invoice}`, `{merchant: Merchant}`, etc.
+ * - **Complex objects**: `Invoice`, `Merchant`, `{invoice: Invoice}`, `{scan: CachedScan}`, etc.
  * - **Primitives**: `string` for image URLs
  * - **undefined**: Dialogs with no required data (import/export)
  *
- * **Type Safety**: Compile-time enforcement prevents calling
- * `openDialog("EDIT_INVOICE__ITEMS", "edit")` without an `Invoice` payload.
+ * **Type Safety**: The compiler rejects a payload of the wrong shape. The
+ * `payload` argument is optional, so it does not reject a missing one: the
+ * dialog then receives `null` and must guard against it.
  *
  * **Example**:
  * ```typescript
  * // ✅ Type-safe - payload matches DialogPayloads["EDIT_INVOICE__ITEMS"]
- * openDialog("EDIT_INVOICE__ITEMS", "edit", {invoice});
+ * openDialog("EDIT_INVOICE__ITEMS", "edit", invoice);
  *
- * // ❌ Compile error - missing required payload
+ * // ⚠️ Compiles - the dialog receives a `null` payload
  * openDialog("EDIT_INVOICE__ITEMS", "edit");
  *
  * // ❌ Compile error - wrong payload shape

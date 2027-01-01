@@ -19,6 +19,8 @@ The build is bundleless: every module keeps its source directory under `dist/` (
 `dist/components/ui/button.js`), and each compiled JavaScript, CSS and declaration file ships with a source map. Pure re-export and stub
 entry points, such as `dist/index.js` and `dist/styles.d.ts`, have no code of their own to map.
 
+JavaScript and CSS maps contain the original source. Declaration maps point to the TypeScript files that the package ships in `src/`.
+
 ### JavaScript Source Maps
 
 ```text
@@ -107,7 +109,8 @@ src/
 
 When inspecting components:
 
-- Expect **scoped class names** such as `button_button__abc12`
+- Expect **scoped class names** such as `button-l0JZc1`: the class name in the `.module.css` file plus a hash. The hash is not stable, so do
+  not target these names from your own styles
 - Use the **Styles** panel source links to jump back to the original `.module.css` file
 - Inspect **Base UI data attributes** like `[data-open]`, `[data-disabled]`, and `[data-checked]` to understand state-driven styling
 
@@ -128,10 +131,10 @@ Create `.vscode/launch.json`:
       "request": "launch",
       "name": "Debug React App",
       "url": "http://localhost:3000",
-      "webRoot": "${workspaceFolder}/src",
+      "webRoot": "${workspaceFolder}",
       "sourceMapPathOverrides": {
         "*": "${webRoot}/*",
-        "webpack:///src/*": "${webRoot}/*",
+        "webpack:///src/*": "${webRoot}/src/*",
         "webpack:///./*": "${webRoot}/*",
         "webpack:///./~/*": "${webRoot}/node_modules/*",
         "node_modules/@arolariu/components/src/*": "${webRoot}/node_modules/@arolariu/components/src/*"
@@ -197,6 +200,32 @@ import {Button} from "@arolariu/components/button";
 export function MyComponent() {
   return <Button onClick={() => console.log("Clicked!")}>My Button</Button>;
 }
+```
+
+### Issue: Unknown `.css` File Extension
+
+**Symptoms**
+
+- Node.js stops with `Unknown file extension ".css"`
+- A Vitest suite fails as soon as it imports a component
+
+**Cause**
+
+Components import their own stylesheets, so a bundler has to process the package. Plain Node.js cannot load it.
+
+**Solution**
+
+In Vitest, let Vite process the package instead of loading it as an external module:
+
+```ts
+// vitest.config.ts
+import {defineConfig} from "vitest/config";
+
+export default defineConfig({
+  test: {
+    server: {deps: {inline: ["@arolariu/components"]}},
+  },
+});
 ```
 
 ### Issue: Styling Conflicts
@@ -313,7 +342,26 @@ export function DocsLink() {
 }
 ```
 
-Imported from `@arolariu/components/button` instead, the helper is a client reference in a Server Component and throws when called there.
+Imported from `@arolariu/components/button` instead, the helper throws in a Server Component; see
+[the issue below](#issue-attempted-to-call-buttonvariants-from-the-server).
+
+### Issue: `Attempted to call buttonVariants() from the server`
+
+**Symptoms**
+
+- A Server Component throws while it renders a link with the button appearance
+
+**Cause**
+
+`@arolariu/components/button` is a client module, so everything imported from it in a Server Component is a client reference.
+
+**Solution**
+
+Import the class helpers from the package root, their server-callable path:
+
+```tsx
+import {buttonVariants} from "@arolariu/components";
+```
 
 ### Issue: Removed `asChild` API
 
@@ -413,12 +461,12 @@ modules you use.
 ### Performance Monitoring
 
 ```tsx
-import {Profiler} from "react";
+import {Profiler, type ProfilerOnRenderCallback} from "react";
 import {Button} from "@arolariu/components/button";
 
-function onRenderCallback(id, phase, actualDuration) {
+const onRenderCallback: ProfilerOnRenderCallback = (id, phase, actualDuration) => {
   console.log(`${id} ${phase} took ${actualDuration}ms`);
-}
+};
 
 function App() {
   return (

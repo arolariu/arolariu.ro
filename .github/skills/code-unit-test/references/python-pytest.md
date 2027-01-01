@@ -27,8 +27,8 @@ telemetry policy, or authorization helper that can be exercised directly.
 ## Shared fixtures and state isolation
 
 `conftest.py` establishes deterministic local mode, disables telemetry for routine tests, resets process metrics and telemetry module state,
-and suppresses startup config loading while constructing `TestClient`. That startup patch is existing repository-module mocking debt, not a
-template for new tests or proof of the real startup/loader behavior.
+and suppresses startup config loading (`main.load_config`) while constructing `TestClient`. That startup patch is existing repository-module
+mocking debt, not a template for new tests or proof of the real startup/loader behavior.
 
 Add narrower setup only when the behavior needs it:
 
@@ -57,8 +57,9 @@ Reset or reload the owning layer, not unrelated consumers.
 
 ## Patch only external boundaries
 
-Patch an external dependency where the real consumer resolves it. For example, `config/loader.py` imports
-`azure.appconfiguration.provider.load` inside `_load_azure_config`; substitute that SDK function before the lazy import.
+The [mock-boundary catalog](mock-boundary-catalog.md) lists what a double may replace. Patch an external dependency where the real consumer
+resolves it. For example, `config/loader.py` imports `azure.appconfiguration.provider.load` inside `_load_azure_config`; substitute that SDK
+function before the lazy import.
 
 Keep the repository loader, catalog, response builders, authorization, and route modules real. Patching `api.config.get_config` bypasses
 repository behavior even though it is the correct imported name to patch mechanically. Existing internal patches are debt, not permission to

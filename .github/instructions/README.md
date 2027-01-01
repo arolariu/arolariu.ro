@@ -15,7 +15,7 @@ Copilot loads matching `*.instructions.md` files by `applyTo` path. Each file ow
 | `components.instructions.md`       | Shared component-library constraints                 |
 | `bicep.instructions.md`            | Azure Bicep conventions                              |
 | `workflows.instructions.md`        | GitHub Actions conventions                           |
-| `python.instructions.md`           | Experimental-service Python rules                    |
+| `python.instructions.md`           | Python rules for the exp configuration service       |
 | `svelte.instructions.md`           | CV Svelte rules                                      |
 | `agent-governance.instructions.md` | AI asset rules                                       |
 

@@ -31,6 +31,9 @@ Record evidence for every row:
 | How is it proven?           | Baseline and post-change targeted compile/type, tests, build, runtime boundary, and package-health checks                                                                          |
 | How is it reversed?         | Exact prior declarations, lock regeneration owner when present, lockless graph guarantee and required snapshot, source/config reversal order, and runtime/environment restoration  |
 
+The three npm lock domains and every API project commit a lock. The tooling projects and the exp service commit none, so their rollback
+restores declarations and a clean resolution, not the same transitive versions.
+
 ## Official Source Boundaries
 
 Use these indexes to find the exact target page; do not copy whatever version the index currently advertises into a skill:

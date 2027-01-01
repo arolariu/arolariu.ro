@@ -5,7 +5,7 @@
  * @module app/domains/invoices/_contexts/DialogContainer
  *
  * @remarks
- * **Dialog Registry Pattern**: Centralized router for 27 dialog types across the
+ * **Dialog Registry Pattern**: Centralized router for the dialog types across the
  * invoices bounded context. Maps dialog type discriminators to lazily-loaded
  * dialog components, ensuring optimal code splitting and bundle sizes.
  *
@@ -15,12 +15,12 @@
  * - Leverage dialog open animations to mask import-fetch latency
  * - Improve Time to Interactive (TTI) by deferring non-critical code
  *
- * **Dialog Organization** (27 dialogs across 4 route domains):
- * - **edit-invoice/[id]**: 16 dialogs (items, metadata, merchant, analysis, recipes, etc.)
- * - **view-invoice/[id]**: 2 dialogs (share analytics, export)
- * - **view-invoices**: 2 dialogs (import, export)
- * - **view-scans**: 1 dialog (create invoice from scans)
- * - **shared**: 4 dialogs (delete/share invoice, delete/preview scan)
+ * **Dialog Organization** by route domain:
+ * - **edit-invoice/[id]**: items, metadata, merchant, analysis, scans, recipes, allergens, feedback
+ * - **view-invoice/[id]**: share analytics, export
+ * - **view-invoices**: import, export
+ * - **view-scans**: create invoice from scans
+ * - **shared**: delete/share invoice, delete/preview scan
  *
  * **Performance Optimizations**:
  * - `React.memo` on component to prevent re-renders from unrelated context churn
@@ -33,7 +33,7 @@
  *
  * @see {@link DialogProvider} - Context provider managing dialog state
  * @see {@link useDialogs} - Hook for accessing dialog context
- * @see RFC 1005 - State management patterns (context usage)
+ * @see RFC 1007 - Advanced frontend patterns (dialog context)
  */
 
 import dynamic from "next/dynamic";
@@ -188,7 +188,7 @@ const ViewInvoiceExportDialog = dynamic(
  * @see {@link DialogContext} - Context type definitions and provider
  * @see {@link DialogProvider} - Context provider wrapping this container
  * @see {@link https://nextjs.org/docs/app/building-your-application/optimizing/lazy-loading} - Next.js dynamic imports
- * @see RFC 1005 - State management patterns (context architecture)
+ * @see RFC 1007 - Advanced frontend patterns (dialog context)
  */
 function DialogContainerImpl(): React.JSX.Element | null {
   const {

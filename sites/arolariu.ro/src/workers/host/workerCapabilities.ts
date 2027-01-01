@@ -13,7 +13,7 @@ export type WorkerCapabilities = Readonly<{
   /**
    * True when the document is cross-origin isolated.
    * If true, workers can use `SharedArrayBuffer`, `Atomics`, and high-resolution
-   * `performance.now()`. Currently always `false` in this site (see spec D4).
+   * `performance.now()`. Currently always `false` in this site.
    */
   crossOriginIsolated: boolean;
 

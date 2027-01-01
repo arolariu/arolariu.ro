@@ -22,7 +22,7 @@
  *
  * @example
  * ```typescript
- * import { playwright } from './helpers/index.ts';
+ * import {playwright} from "./helpers/playwright/index.ts";
  *
  * // Parse test results
  * const results = await playwright.parseResults('test-results.json', fs);

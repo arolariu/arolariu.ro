@@ -32,7 +32,7 @@ Owns rules unique to `sites/arolariu.ro`. Generic TypeScript and React behavior 
 - Keep `en`, `ro`, and `fr` message keys structurally aligned.
 - Build metadata through the shared metadata helpers and localized typed selectors using the live nested `metadata` message shape.
 - Handle loading, error, and empty states.
-- Use CSS Modules; do not add inline style objects.
+- Use CSS Modules; do not add inline style objects. React Email templates under `emails/` are the exception and style inline.
 - Import shared primitives from `@arolariu/components`.
 - Preserve the frontend OpenTelemetry boundaries defined by RFC 1001.
 - Colocate `*.test.ts`/`*.test.tsx` with the source and mock only external boundaries.
@@ -43,7 +43,11 @@ Open `references/frontend.md` only when the task needs one of:
 
 - choosing among Zustand, Context, URL, or local state for website state;
 - changing i18n message/metadata generation or frontend observability spans;
-- mapping a new transport/server-action failure to a `ServerActionResult`.
+- mapping a new transport/server-action failure to a `ServerActionResult`;
+- touching the Clerk boundary, a `shared.legacy` message, or the CSS Module access rule.
+
+The RFCs own the decisions behind these topics: RFC 1005 for state and stores, RFC 1003 for messages, RFC 1004 for page metadata, RFC 1007
+for Server Action results and invoice dialogs, and RFC 1001 for telemetry.
 
 Open `references/nextjs.md` only when the task needs one of:
 

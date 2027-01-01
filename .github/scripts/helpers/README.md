@@ -30,20 +30,21 @@ try {
 }
 ```
 
-Use narrow imports for isolation. The `helpers/index.ts` barrel eagerly exports all decorators. Its Promise-based `Helpers` factories are
-compatible async construction methods, not a lazy-loading boundary.
+Use narrow imports for isolation. There is no barrel: import each helper from its own module, such as `git/index.ts` or `reports/junit.ts`.
+Most modules export a ready-made instance next to their factory, such as `git` and `createGitHelper`.
 
 ## Decorator contracts
 
 ### Environment and execution context
 
 `createEnvironmentHelper(variables?)` can read an explicit immutable source or the current ambient environment. Supplied-invalid
-booleans/integers are errors; missing values alone use defaults. Required/validated reads throw without calling `core.setFailed`. Snapshots
-may contain secrets and must not be logged or serialized. Native action inputs/state/masking remain in `sdk/core.ts`.
+booleans/integers are errors; only missing or blank values use defaults. `get`, `has`, and the required reads also treat the strings `null`
+and `undefined` as missing. Required/validated reads throw without calling `core.setFailed`. Snapshots may contain secrets and must not be
+logged or serialized. Native action inputs/state/masking remain in `sdk/core.ts`.
 
 Workflow metadata belongs to `lib/context.ts`: the pure builder takes explicit Actions/local mode, actual checkout SHA, workspace, and
-clock. Its capture adapter acquires cwd/SHA through brokers. Returned context excludes credentials and environment records; local mode has
-no remote run URL.
+clock. Its capture adapter acquires cwd/SHA through brokers. The checked-out commit identifies the run, even when the event reports another
+SHA. Returned context excludes credentials and environment records; local mode has no remote run URL.
 
 ### Checked execution and Git
 
@@ -59,6 +60,9 @@ const changes = await git.getChangeSet(workspaceRoot, baseRef, headRef);
 `getChangeSet` resolves immutable commits and a merge-base comparison, using NUL-delimited name/status records. It retains rename/copy
 origins, deletions, spaces/newlines, and explicit unknown scope. Ordinary `getChangedFiles` and `getDiffStats` remain two-tip comparisons.
 Checked fetch/diff/tree/count failures do not become empty successful data. Scoped clients never mutate cwd.
+
+`runWorkspaceInspection(root)` in `workspace/index.ts` starts the fixed root worker that reads the Nx project graph. It returns a nonzero
+exit for the caller to interpret.
 
 ### Filesystem and evidence
 

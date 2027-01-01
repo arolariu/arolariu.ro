@@ -54,7 +54,8 @@ Derive missing file and test locations from live source. Do not infer intended b
 3. Select a characterization strategy and establish a passing baseline before editing. Add a focused characterization test when current
    tests do not pin the behavior.
 4. Load only the matching TypeScript, .NET, or Python refactor artifact, then select one catalogued transformation and inspect a current
-   sibling with the same boundary. Do not copy a historical implementation over live source.
+   sibling with the same boundary. Do not copy a historical implementation over live source. Consolidate duplicates only when every caller
+   is proven equivalent for valid, invalid, and edge inputs.
 5. Apply one behavior-preserving transformation. Keep source and test moves together, and preserve side-effect order, error classification,
    cancellation, ownership, rendering, and serialization.
 6. Run the incremental validation checklist immediately after that coherent transformation. Revert or correct it before starting another.
@@ -87,6 +88,7 @@ Do not preload every resource.
 - Affected consumers, architecture tests, type checks, and builds pass where the changed boundary requires them.
 - Public exports, transport shapes, exception categories, telemetry, cancellation, accessibility, and localized output remain unchanged
   unless explicitly outside the refactor.
+- No test was deleted, skipped, weakened, or broadly snapshot-updated to hide drift.
 - The scoped diff contains no application behavior change or unrelated cleanup.
 
 Select commands from live project configuration and the root command contract; do not rely on commands copied into this skill.

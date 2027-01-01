@@ -15,7 +15,8 @@ RFC 0001 for workflows, live modules/callers, and the Infrastructure Expert's ap
 - Review workflow/job permissions, fork/PR secret exposure, command injection, third-party action refs, mutable inputs, and untrusted
   artifact/cache use.
 - Check triggers, path filters, conditions, reusable/composite interfaces, concurrency, environments, and producer/consumer artifact
-  compatibility.
+  compatibility. Every workflow except the website release calls `.github/actions/setup-workspace`, which calls `setup-runtime`, so review a
+  change to either action against all of its callers.
 - Flag `continue-on-error`, conditions, or aggregation logic that turns failed validation/deployment into success.
 - Cache keys must cover the real dependency owner and must not restore incompatible runtime/native artifacts.
 

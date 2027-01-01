@@ -37,6 +37,9 @@ import styles from "./my-component.module.css";
 No utility CSS framework is required. In v3 the Base UI peer minimum becomes `^1.9` (2.4 accepted `^1`), and React and ReactDOM require
 `^19`. Browser and assistive-technology behavior is not inferred from emulated tests.
 
+In the Next.js App Router, put `"use client"` on the first line of a sample that uses hooks or passes event handlers. Most samples below
+leave it out.
+
 ### Useful Subpath Imports
 
 ```tsx
@@ -179,11 +182,12 @@ export function ActionsPalette() {
 }
 ```
 
-Selected action and search are separate. Command is a native substring/custom-score controller, not cmdk. CommandDialog no longer creates
-the Command root (v2.4 did); always include the explicit Command root. The placeholder names the search input here; CommandInput's
-localizable `fallbackLabel` (default `"Search commands"`) applies only when no label, `aria-label`, `aria-labelledby`, `title` or
-placeholder names it. For explicit before/after examples, nullable Select/Combobox, async AlertDialog completion and exact Skeleton caps,
-see [MIGRATION.md](./MIGRATION.md).
+Selected action and search are separate. Give every item a unique `value` that does not change with the translation, and add a
+`CommandEmpty` inside `CommandList` to announce that nothing matches. Command is a native substring/custom-score controller, not cmdk.
+CommandDialog no longer creates the Command root (v2.4 did); always include the explicit Command root. The placeholder names the search
+input here; CommandInput's localizable `fallbackLabel` (default `"Search commands"`) applies only when no label, `aria-label`,
+`aria-labelledby`, `title` or placeholder names it. For explicit before/after examples, nullable Select/Combobox, async AlertDialog
+completion and exact Skeleton caps, see [MIGRATION.md](./MIGRATION.md).
 
 ### Simple Card Layout
 
@@ -340,7 +344,28 @@ export function Dashboard() {
 ```
 
 SidebarProvider writes a `sidebar_state` cookie on desktop toggles (Ctrl+B / Cmd+B included) but never reads it. To restore the state, read
-the cookie on the server and pass `defaultOpen`; pass `persistState={false}` if you persist it yourself.
+the cookie on the server and pass `defaultOpen`; pass `persistState={false}` if you persist it yourself. In a Next.js layout:
+
+```tsx
+// app/(app)/layout.tsx
+import {SidebarInset, SidebarProvider, SidebarTrigger} from "@arolariu/components/sidebar";
+import {cookies} from "next/headers";
+import {MainNavigation} from "./main-navigation"; // Renders <Sidebar>…</Sidebar>
+
+export default async function AppLayout({children}: Readonly<{children: React.ReactNode}>) {
+  const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false";
+
+  return (
+    <SidebarProvider defaultOpen={defaultOpen}>
+      <MainNavigation />
+      <SidebarInset>
+        <SidebarTrigger />
+        {children}
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+```
 
 ---
 
@@ -1118,6 +1143,9 @@ export function ThemePreview() {
 }
 ```
 
+The `.themeScope` values also apply while the section is dark, so the dark rule sets every token that needs another value. Dialogs, menus
+and other popups render at the end of `<body>`, outside the scope, and keep the theme of the page.
+
 ### Styling Base UI State Attributes
 
 ```css
@@ -1297,7 +1325,7 @@ import styles from "./login-form.module.css";
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
-  rememberMe: z.boolean().default(false),
+  rememberMe: z.boolean(),
 });
 type LoginFormValues = z.infer<typeof loginSchema>;
 export function LoginForm() {
@@ -1324,11 +1352,9 @@ export function LoginForm() {
       } else {
         throw new Error("Invalid credentials");
       }
-    } catch (error) {
-      toast.add({
-        title: "Login failed. Please check your credentials and try again.",
-        type: "error",
-      });
+    } catch {
+      // Shown in the Alert above the fields. React Hook Form clears it on the next submission.
+      form.setError("root", {message: "Login failed. Please check your credentials and try again."});
     }
   }
   return (
@@ -2499,6 +2525,9 @@ export function AppSidebar() {
 }
 ```
 
+`isActive` also sets `aria-current="page"`. To navigate without a page load, render your router's link, which must forward its ref:
+`<SidebarMenuButton nativeButton={false} render={<Link href='/dashboard' />}>`.
+
 ---
 
 ### Recipe 6: Accessible Dropdown Menu (with Keyboard Nav)
@@ -2709,6 +2738,7 @@ export function DatePicker() {
           </PopoverTrigger>
           <PopoverContent
             align='start'
+            aria-labelledby={labelId}
             className={styles.popoverContent}>
             <Calendar
               mode='single'
@@ -2764,6 +2794,7 @@ export function DateRangePicker() {
           </PopoverTrigger>
           <PopoverContent
             align='start'
+            aria-labelledby={labelId}
             className={styles.popoverContent}>
             <Calendar
               mode='range'
@@ -2821,6 +2852,20 @@ export function DateRangePicker() {
   width: auto;
   padding: 0;
 }
+```
+
+The popup is a `role="dialog"`, so `aria-labelledby` names it after the visible label. Without a `locale`, the calendar uses DayPicker's
+`en-US` labels. For another language, pass a locale from `@arolariu/components/calendar-locales`; it also translates the navigation and the
+day names:
+
+```tsx
+import {Calendar} from "@arolariu/components/calendar";
+import {ro} from "@arolariu/components/calendar-locales";
+
+<Calendar
+  mode='single'
+  locale={ro}
+/>;
 ```
 
 ---
@@ -3487,7 +3532,8 @@ The caller supplies a stable initial promise started in server data loading or a
 request only when Retry is activated. Do not create a new suspending promise on each render or share user-specific resources in
 module-global state. The custom `loadingFallback` below replaces AsyncBoundary's default spinner together with its persistent loading
 announcement: omit it (optionally setting `loadingLabel`) to keep that announcement, or announce loading through your own status region
-mounted before loading starts.
+mounted before loading starts. In v3, `AlertAction` is the ready-made place for a button such as Retry: as a direct child of `Alert`, it
+sits beside the title and description.
 
 ```tsx
 "use client";

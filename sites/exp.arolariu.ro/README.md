@@ -1,6 +1,6 @@
 # exp.arolariu.ro
 
-Configuration and experimentation service for the arolariu.ro platform.
+Configuration service for the arolariu.ro platform.
 
 ## Purpose
 
@@ -9,8 +9,11 @@ Configuration and experimentation service for the arolariu.ro platform.
 - `sites/api.arolariu.ro`
 - `sites/arolariu.ro` (**server context only**)
 
-> **Server-only boundary**: `exp` must never be called from browser JavaScript or any other client-side code. Website integration is limited
-> to Server Components, Server Actions, route handlers with server responsibilities, and `server-only` utilities.
+The service stores nothing itself. It reads Azure App Configuration and Key Vault in Azure, and a JSON file everywhere else.
+
+> **Server-only boundary**: Responses contain secrets, so `exp` must never be called from browser JavaScript or any other client-side code.
+> Website integration is limited to Server Components, Server Actions, route handlers with server responsibilities, and `server-only`
+> utilities.
 
 ## Runtime model
 
@@ -18,7 +21,8 @@ Configuration and experimentation service for the arolariu.ro platform.
 - Entrypoint: `main.py`
 - Versioned route prefix: `/api/v1`
 - Unversioned probes: `/api/health`, `/api/ready`
-- Container base: `python:3.12-slim` + `uvicorn`
+- Unversioned operator routes: `/admin` (see [Admin UI](#admin-ui-admin))
+- Container base: `python:3.12-slim` + `uvicorn`, listening on port `8080`
 
 ## Architecture overview
 
@@ -50,7 +54,7 @@ flowchart LR
     LOADER --> TELEMETRY
 
     subgraph LocalSources[Local mode]
-        LOCAL_JSON[config.json]
+        LOCAL_JSON[config.json or EXP_LOCAL_CONFIG_PATH]
         TEMPLATE_JSON[config.template.json]
     end
 
@@ -133,7 +137,19 @@ The per-key `/config` endpoint is backed by a registry dictionary in `config/cat
 - whether the key is required or optional in each document,
 - and how the key should be used safely.
 
+Code reads the registry one key at a time, through `get_config_definition()`.
+
 ## API contract
+
+| Route                                  | Returns                                                   | Status codes                      |
+| -------------------------------------- | --------------------------------------------------------- | --------------------------------- |
+| `GET /api/health`                      | Liveness and process-local diagnostics                    | `200`                             |
+| `GET /api/ready`                       | Readiness                                                 | `200`, `503`                      |
+| `GET /api/v1/build-time?for=<target>`  | Build-time document of `api` or `website`                 | `200`, `400`, `401`, `403`, `500` |
+| `GET /api/v1/run-time?for=<target>`    | Run-time document and feature flags of `api` or `website` | `200`, `400`, `401`, `403`, `500` |
+| `GET /api/v1/config?name=<config-key>` | One value plus its metadata                               | `200`, `400`, `401`, `403`, `500` |
+
+The [error contract](#error-contract) explains the status codes. Responses under `/api/v1/` are sent with `Cache-Control: no-store`.
 
 ### `GET /api/health`
 
@@ -196,11 +212,17 @@ Easy Auth principal ID; in local/proxy mode they fall back to labels such as `lo
 
 ### `GET /api/ready`
 
-Readiness endpoint. Returns `503` when the service cannot read its current configuration snapshot.
+Readiness endpoint. Returns the health payload plus `keysLoaded`, and `503` when the service cannot read its current configuration snapshot.
+
+In local and proxy mode, a configuration file that exp cannot read leaves an empty snapshot instead of an error. The endpoint then returns
+`200` with `keysLoaded: 0`, so check that number as well.
 
 ### `GET /api/v1/build-time?for=api|website`
 
 Returns the build-time configuration document for the requested target.
+
+Authorized `for=api` requests currently fail with `500`, both here and on `/run-time`: `ApiBuildTimeConfig` in `models.py` still requires
+`Endpoints:AI:OpenAI`, which `config/catalog.py` no longer indexes. No consumer requests the `api` documents.
 
 ```json
 {
@@ -261,7 +283,7 @@ This is the website server's startup bootstrap call. The API does not call it; i
 
 ```mermaid
 sequenceDiagram
-    participant Consumer as API / Website server
+    participant Consumer as Website server
     participant Router as api/run_time.py
     participant Auth as security/authz.py
     participant Catalog as config/catalog.py
@@ -284,7 +306,7 @@ sequenceDiagram
     Loader-->>Router: current snapshot
     Router->>Catalog: resolve runtime config
     Router->>Loader: extract_features()
-    Router-->>Consumer: WebsiteRunTimeConfigDocumentResponse / ApiRunTimeConfigDocumentResponse
+    Router-->>Consumer: WebsiteRunTimeConfigDocumentResponse
 ```
 
 ### `GET /api/v1/config?name=<config-key>`
@@ -305,9 +327,9 @@ Returns exactly one indexed configuration value plus its ownership and usage met
 }
 ```
 
-`name` is always a configuration key such as `Endpoints:Service:Api` or `Auth:JWT:Secret`. When a key is shared by multiple targets, callers
-must also send `X-Exp-Target` so authorization remains explicit. Without it, local and proxy mode return `400`; Azure mode returns `400`
-when the caller's identity is allow-listed for more than one of the key's targets.
+`name` is an indexed configuration key such as `Endpoints:Service:Api`, or a feature ID such as `website.commander.enabled`. When a key is
+shared by multiple targets, callers must also send `X-Exp-Target` so authorization remains explicit. Without it, local and proxy mode return
+`400`; Azure mode returns `400` when the caller's identity is allow-listed for more than one of the key's targets.
 
 ### Optional `label` query parameter
 
@@ -327,9 +349,11 @@ The API always sends `label=PRODUCTION`. The website server sends `PRODUCTION` o
 | `GET /admin/api/config`       | Reads the configuration, including secret values        |
 | `PUT /admin/api/config/{key}` | Writes one configuration value, including secret values |
 
-These routes read and write configuration, including secret values. Outside Azure mode (`INFRA=local` or `proxy`) they apply no
-authentication, so never expose the exp port beyond your machine. In Azure mode they apply a lightweight tenant check implemented in
-`api/admin.py`. The caller authorization described under "Security model" applies to `/api/v1/*` only.
+These routes read and write configuration, including secret values. In Azure mode, a read or write that carries a `label` goes directly to
+that App Configuration label; every other request uses the in-memory snapshot, so its writes are lost on the next refresh or restart. In
+Azure mode, the page sends the label of the selected DEV or PROD tab, so its edits are saved to App Configuration. Outside Azure mode
+(`INFRA=local` or `proxy`) they apply no authentication, so never expose the exp port beyond your machine. In Azure mode, `api/admin.py`
+owns their authorization. The caller rules under "Security model" apply to `/api/v1/*` only.
 
 ## Endpoint access patterns
 
@@ -337,11 +361,14 @@ authentication, so never expose the exp port beyond your machine. In Azure mode 
 
 The API and the website server use different call patterns at runtime:
 
-- **Website server:** the Next.js instrumentation hook calls `GET /api/v1/run-time?for=website&label=<SITE_ENV>` once at startup and copies
-  the keys listed in `RUNTIME_ENVIRONMENT_KEYS` (`sites/arolariu.ro/src/lib/config/configProxy.ts`) into server environment variables. Keys
-  outside that snapshot, such as the feature flags, use `GET /api/v1/config?name=<key>&label=<SITE_ENV>` with a per-key TTL cache.
+- **Website server:** the Next.js instrumentation hook calls `GET /api/v1/run-time?for=website` once at startup and copies the keys listed
+  in `RUNTIME_ENVIRONMENT_KEYS` (`sites/arolariu.ro/src/lib/config/configProxy.ts`) into server environment variables. Keys outside that
+  snapshot, such as the feature flags, use `GET /api/v1/config?name=<key>&label=<SITE_ENV>` with a per-key TTL cache. A value that was
+  copied at startup changes only when the website restarts.
 - **API:** calls `GET /api/v1/config?name=<key>&label=PRODUCTION` for each key at startup, and `ConfigRefreshHostedService` refreshes them
   every 5 minutes. The API never calls `/build-time` or `/run-time`.
+
+Both find exp through `EXP_PROXY_URL`. Without it, they use `https://exp.arolariu.ro` in Azure and `http://exp` everywhere else.
 
 | Consumer          | Identity      | Endpoint                                                            | Authentication                    |
 | ----------------- | ------------- | ------------------------------------------------------------------- | --------------------------------- |
@@ -360,13 +387,13 @@ The API and the website server use different call patterns at runtime:
 
 - Copied from the startup `/run-time` snapshot into environment variables: `Auth:Clerk:SecretKey`, `Auth:JWT:Secret`, `Auth:JWT:Issuer`,
   `Auth:JWT:Audience`, `Communication:Email:ApiKey` (optional), `Endpoints:Service:Api`, `Endpoints:Storage:Blob`
-- Fetched on demand through `/config` with a TTL cache: the `website.commander.enabled` and `website.web-vitals.enabled` feature flags, plus
-  `Endpoints:Service:Api`, `Auth:JWT:Secret`, and `Communication:Email:ApiKey` when their environment variable is empty
+- Fetched on demand through `/config` with a TTL cache: keys outside that snapshot, such as the `website.commander.enabled` and
+  `website.web-vitals.enabled` feature flags
 
 ### Infrastructure identity
 
 The Infrastructure UAMI (the CI/CD identity) is allow-listed in exp's Easy Auth `allowedPrincipals` and granted access to both `api` and
-`website` targets via `EXP_CALLER_INFRA_IDS`. No workflow calls exp today.
+`website` targets via `EXP_CALLER_INFRA_IDS`. No workflow calls `/api/v1/*` today; the status probe only polls `/api/health`.
 
 `npm run generate:env` is a local/offline utility. With `INFRA=azure` it fetches `/api/v1/build-time?for=website` to write a local `.env`;
 cloud website builds do not run it.
@@ -374,7 +401,8 @@ cloud website builds do not run it.
 ### Local Docker consumers
 
 In local Docker mode (`INFRA=local`), exp runs without Easy Auth. Authorization falls back to query-parameter validation and optional
-shared-token auth via `EXP_LOCAL_SHARED_TOKEN` / `X-Exp-Local-Token`.
+shared-token auth via `EXP_LOCAL_SHARED_TOKEN` / `X-Exp-Local-Token`. The same rules apply when Aspire runs the services as native
+processes.
 
 | Consumer          | Endpoint                                                  | Authentication                 |
 | ----------------- | --------------------------------------------------------- | ------------------------------ |
@@ -428,11 +456,17 @@ Feature flags are extracted from the loaded config snapshot using:
 1. `FeatureManagement:<id>` with string boolean values (`true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`)
 2. `.appconfig.featureflag/<id>` with JSON containing an `enabled` boolean
 
-Convention 1 wins when both forms are present.
+Convention 1 wins when both forms are present. If the winning value is unreadable, exp logs a warning and returns `false` without trying the
+other form. A flag that is not stored is `false`.
+
+`GET /api/v1/config` does not use these conventions, because it returns the stored string. It reads the bare `<id>` first and
+`FeatureManagement:<id>` second, ignores the JSON form, and returns an empty string when neither key exists.
+
+To add a flag, register its bare ID in `feature_ids` in `config/catalog.py`. The `FeatureManagement:` prefix belongs to storage only.
 
 ## Error contract
 
-All errors use the same JSON shape:
+Expected `/api/v1/*` failures share one JSON shape:
 
 ```json
 {
@@ -443,7 +477,15 @@ All errors use the same JSON shape:
 }
 ```
 
-Only relevant arrays are included.
+Only relevant arrays are included. `missingRequiredKeys` is the only one populated today; `deniedKeys` and `invalidKeys` are reserved. Admin
+routes, `/api/ready`, and unhandled exceptions use their own shapes.
+
+| Status | Meaning under `/api/v1/`                                                                                                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | A query parameter is missing, malformed, or unknown, or `X-Exp-Target` is required                                                       |
+| `401`  | Azure mode: the request carries no caller identity. Local and proxy mode: `X-Exp-Local-Token` does not match the configured shared token |
+| `403`  | The caller, or the target named in `X-Exp-Target`, is not allowed for this resource                                                      |
+| `500`  | A required key is missing from the store, or `INFRA` is missing or invalid                                                               |
 
 ## Security model
 
@@ -458,7 +500,7 @@ Only relevant arrays are included.
   - `EXP_CALLER_INFRA_IDS` (merged into both targets)
 - `/api/v1/*` access is deny-by-default
   - `X-Exp-Target` names a target the resource does not allow -> `403`
-  - unknown caller -> `401`
+  - no caller identity in the Easy Auth headers -> `401`
   - caller not allowed for requested target -> `403`
   - caller allowed for several of the resource's targets and no `X-Exp-Target` -> `400`
 
@@ -517,14 +559,19 @@ works end-to-end.
 ### Step 1 — Create the Entra ID App Registration
 
 1. Go to **Azure Portal → Entra ID → App registrations → New registration**
-2. Name: `exp.arolariu.ro`
+2. Name: `exp-arolariu-ro`. The `az ad app create` command in `infra/Azure/Bicep/main.bicepparam` is the alternative to these portal steps
 3. Supported account types: **Single tenant**
-4. Redirect URI: leave empty (server-to-server only)
+4. Redirect URI: platform **Single-page application**, `https://exp.arolariu.ro/admin`. The `/admin` sign-in returns to it; service callers
+   need no redirect URI
 5. After creation, note the **Application (client) ID** — this is `expEntraAppClientId`
 
 6. Go to **Expose an API**:
    - Set Application ID URI: `api://<client-id>` (e.g., `api://950ac239-5c2c-4759-bd83-911e68f6a8c9`)
-   - Add a scope: `api://<client-id>/.default` (admin consent required)
+   - Callers request the `api://<client-id>/.default` scope (`ExpScope` in the API, `EXP_SERVICE_TOKEN_SCOPE` in the website,
+     `EXP_TOKEN_SCOPE` in `scripts/commands/generate/env.ts`). When the client ID changes, search the repository for the old value and
+     replace it everywhere, including the tests
+
+7. Set the access token version to `2`, as described under [Token version](#token-version-critical)
 
 ### Step 2 — Deploy infrastructure (Bicep)
 
@@ -559,6 +606,8 @@ App Service (exp-arolariu-ro)
   └── IP Restrictions: AzureCloud service tag only
 ```
 
+The template does not set `EXP_ENVIRONMENT`, so requests that send no label use `DEVELOPMENT`. The deployment workflow adds `COMMIT_SHA`.
+
 Set `expEntraAppClientId` in `infra/Azure/Bicep/main.bicepparam`, then deploy with:
 
 ```bash
@@ -568,14 +617,19 @@ az deployment sub create \
   --parameters infra/Azure/Bicep/main.bicepparam
 ```
 
+This is the command for a first deployment. Most resource names derive from `resourceDeploymentDate`, so every later deployment must also
+pass the value of the resource group's `deploymentDate` tag. See the [deployment guide](../../infra/Azure/Bicep/DEPLOYMENT_GUIDE.md).
+
 ### Step 3 — Deploy the exp container
 
-Use the GitHub Actions workflow (manual dispatch):
+Pushes to `main` that change `sites/exp.arolariu.ro/` deploy to `production` automatically. For a manual deployment, dispatch the workflow
+from `main`; any other branch is rejected:
 
 1. Go to **Actions → official-exp-trigger → Run workflow**
-2. Select branch: `preview` or `main`
-3. Environment: `production`
-4. Infrastructure: `azure`
+2. Select branch: `main`
+3. Commit SHA: blank, or a full SHA from `main` history
+4. Environment: `production`
+5. Infrastructure: `azure` (`local` uploads a Docker image archive instead of deploying)
 
 Or via CLI:
 
@@ -585,6 +639,9 @@ gh workflow run official-exp-trigger.yml --ref main \
 ```
 
 ### Step 4 — Verify
+
+Run these from a host that the access restrictions from step 2 admit. The token must belong to a managed identity allow-listed for the
+`website` target (frontend or infrastructure).
 
 ```bash
 # Health probe (excluded from auth)
@@ -597,6 +654,9 @@ TOKEN=$(az account get-access-token \
 curl -H "Authorization: Bearer $TOKEN" \
   "https://exp.arolariu.ro/api/v1/config?name=Endpoints:Service:Api"
 ```
+
+A rejection with a JSON `error` field comes from exp: check the `EXP_CALLER_*_IDS` settings. Any other `401` or `403` comes from App
+Service: check the token version, the identities in the template, and the access restrictions.
 
 ### How the authorization flow works
 
@@ -613,11 +673,12 @@ sequenceDiagram
     EasyAuth->>EasyAuth: Check caller in allowedPrincipals
 
     alt Caller not in allowedPrincipals
-        EasyAuth-->>Caller: 401 Unauthorized (never reaches exp)
+        EasyAuth-->>Caller: Rejected (never reaches exp)
     end
 
     EasyAuth->>Exp: Forward request + X-MS-CLIENT-PRINCIPAL headers
-    Exp->>Authz: authorize_config_request(request)
+    Exp->>Exp: Resolve the targets that own the key
+    Exp->>Authz: authorize_config_request(request, targets)
     Authz->>Authz: Decode X-MS-CLIENT-PRINCIPAL (base64 JSON)
     Authz->>Authz: Extract caller OID / app ID
     Authz->>Authz: Match against EXP_CALLER_*_IDS → resolve target
@@ -627,31 +688,35 @@ sequenceDiagram
     end
 
     Authz-->>Exp: Authorized for target
-    Exp->>Exp: Verify key belongs to target
+    Exp->>Exp: Read the value from the snapshot
     Exp-->>Caller: 200 + config value
 ```
 
 ### Two layers of authorization
 
-| Layer                 | Enforces                                                 | Rejects with                                            |
-| --------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
-| **Easy Auth (Azure)** | JWT validity + caller in `allowedPrincipals` list        | `401` — request never reaches exp code                  |
-| **security/authz.py** | Caller-to-target mapping via `EXP_CALLER_*_IDS` env vars | `403` — caller known but not authorized for this target |
+| Layer                 | Enforces                                                 | Rejects with                                                       |
+| --------------------- | -------------------------------------------------------- | ------------------------------------------------------------------ |
+| **Easy Auth (Azure)** | JWT validity + caller in `allowedPrincipals` list        | `401` without a valid token; rejected callers never reach exp code |
+| **security/authz.py** | Caller-to-target mapping via `EXP_CALLER_*_IDS` env vars | `403` — caller known but not authorized for this target            |
 
 This double gate means even if a UAMI is in the `allowedPrincipals` Bicep list, it still needs to be in the correct `EXP_CALLER_*_IDS` env
 var to access target-scoped config. The Infrastructure UAMI is merged into both `api` and `website` targets, so infrastructure tooling can
 fetch config for any target (no workflow does so today).
 
+Both lists hold the **principal (object) IDs** of the identities, not their client IDs. To add or replace a caller, change both lists in
+`infra/Azure/Bicep/sites/exp-arolariu-ro.bicep` and deploy the template again.
+
 ### Excluded paths
 
-`/api/health`, `/api/ready`, and `/admin/*` are excluded from Easy Auth so:
+`/api/health`, `/api/ready`, `/admin`, and `/admin/*` are excluded from Easy Auth so:
 
 - Container orchestrators can probe liveness without authentication
 - The admin UI handles its own MSAL popup login for human operators
 
 ## Entra ID App Registration cheatsheet
 
-The exp service uses an Entra ID App Registration for Easy Auth v2. Here are common operations for troubleshooting and maintenance.
+The exp service uses an Entra ID App Registration for Easy Auth v2. Here are common operations for troubleshooting and maintenance. The
+commands, token notes, and `401` notes describe Azure and Azure CLI behavior, which nothing in this repository verifies.
 
 ### Token version (critical)
 
@@ -692,9 +757,11 @@ az ad app permission admin-consent --id 950ac239-5c2c-4759-bd83-911e68f6a8c9
 az ad app show --id 950ac239-5c2c-4759-bd83-911e68f6a8c9 \
   --query "spa.redirectUris"
 
-# Add SPA redirect URI
-az ad app update --id 950ac239-5c2c-4759-bd83-911e68f6a8c9 \
-  --spa-redirect-uris "https://exp.arolariu.ro/admin"
+# Set the SPA redirect URIs (replaces the list, so include every URI to keep)
+az rest --method PATCH \
+  --url "https://graph.microsoft.com/v1.0/applications/<OBJECT-ID>" \
+  --headers "Content-Type=application/json" \
+  --body '{"spa":{"redirectUris":["https://exp.arolariu.ro/admin"]}}'
 ```
 
 ### Easy Auth management
@@ -709,6 +776,8 @@ az rest --method GET --url "..." -o json > auth.json
 # Edit auth.json
 az rest --method PUT --headers "Content-Type=application/json" --url "..." --body @auth.json
 ```
+
+The next template deployment overwrites manual changes. For a lasting change, edit `infra/Azure/Bicep/sites/exp-arolariu-ro.bicep`.
 
 ### Troubleshooting 401 errors
 
@@ -726,12 +795,18 @@ az rest --method PUT --headers "Content-Type=application/json" --url "..." --bod
 - Source: `config.json`
 - Override path: `EXP_LOCAL_CONFIG_PATH`
 - Fallback: `config.template.json`
-- Docker Compose uses `config.docker.json` so containerized callers resolve Docker DNS names like `http://exp`
+- Docker Compose mounts `config.docker.json`, whose endpoint values must use Docker DNS names such as `http://cosmosdb:8081/`; containerized
+  callers reach exp through `EXP_PROXY_URL=http://exp:8080`
+- Aspire writes `config.aspire.json` from `config.docker.json`. It replaces the SQL, Cosmos, Blob storage, and API endpoints and keeps every
+  other value
+- When the file does not exist, exp logs a warning and loads the fallback. When the file is not valid JSON, exp logs an error and starts
+  with no keys
+- Git ignores `config.json`, `config.docker.json`, and `config.aspire.json`
 
 ### Azure
 
 - Source: Azure App Configuration plus Key Vault references
-- Required setting: `AZURE_APPCONFIG_ENDPOINT`
+- Required setting: `AZURE_APPCONFIG_ENDPOINT`; exp does not start without it
 - Identity: `DefaultAzureCredential` with optional `AZURE_CLIENT_ID`
 - Optional selector: `EXP_ENVIRONMENT`
 
@@ -749,10 +824,14 @@ flowchart TD
     Serve --> Consumer[Endpoint builds typed response]
 ```
 
+The first request after the interval triggers the reload. Each `label` has its own snapshot on the same interval. Nothing reloads the
+configuration on demand: wait for the interval, or restart the process.
+
 ## OpenTelemetry runtime
 
-- Local Docker mode exports traces and metrics to the container console.
-- Azure mode exports traces, metrics, and logs directly to Azure Monitor / Application Insights.
+- Local and proxy mode export traces and metrics to the console.
+- Azure mode exports traces, metrics, and logs directly to Azure Monitor / Application Insights when `APPLICATIONINSIGHTS_CONNECTION_STRING`
+  is set.
 - When `OTEL_EXPORTER_OTLP_ENDPOINT` is set (Aspire sets it to the dashboard endpoint), traces, metrics, and logs are also exported via
   OTLP/HTTP to that endpoint.
 - Azure exporters use `APPLICATIONINSIGHTS_CONNECTION_STRING` plus `DefaultAzureCredential`, honoring `AZURE_CLIENT_ID` when a user-assigned
@@ -772,7 +851,7 @@ flowchart LR
     Manual --> Meter[Custom counters, histograms, and observable gauges]
     HttpSpan --> Logs[Correlated Python logs]
 
-    subgraph Local[Local Docker]
+    subgraph Local[Local and proxy mode]
         ConsoleTraces[Console span exporter]
         ConsoleMetrics[Console metric exporter]
         ConsoleLogs[Container stdout logs]
@@ -807,21 +886,21 @@ flowchart LR
 
 ### Application settings (read by exp code)
 
-| Name                                  | Required       | Description                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `INFRA`                               | Yes            | `azure`, `local`, or `proxy`                                                                                                                                                                                                                                                                                       |
-| `AZURE_APPCONFIG_ENDPOINT`            | Azure only     | Azure App Configuration endpoint (e.g., `https://<name>.azconfig.io`)                                                                                                                                                                                                                                              |
-| `AZURE_CLIENT_ID`                     | Azure only     | User-assigned managed identity client ID for App Config + Key Vault access                                                                                                                                                                                                                                         |
-| `EXP_CALLER_API_IDS`                  | Azure only     | Comma-separated principal IDs allowed as `api` target                                                                                                                                                                                                                                                              |
-| `EXP_CALLER_WEBSITE_IDS`              | Azure only     | Comma-separated principal IDs allowed as `website` target                                                                                                                                                                                                                                                          |
-| `EXP_CALLER_INFRA_IDS`                | Azure only     | Comma-separated principal IDs for Infrastructure UAMI (merged into both targets). Alternative: append the infra ID to both `API_IDS` and `WEBSITE_IDS`                                                                                                                                                             |
-| `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` | Optional       | Snapshot refresh interval in seconds (default `300`; `0` disables automatic refresh; invalid or negative values fall back to `300`)                                                                                                                                                                                |
-| `EXP_LOCAL_SHARED_TOKEN`              | Optional       | Shared token for local/proxy mode                                                                                                                                                                                                                                                                                  |
-| `EXP_LOCAL_CONFIG_PATH`               | Optional       | Path (absolute, or relative to the working directory) to an alternate local config JSON (Aspire: `config.aspire.json`; selfhost: `/app/config.docker.json`)                                                                                                                                                        |
-| `EXP_ENVIRONMENT`                     | Optional       | Azure App Configuration label for the default snapshot (requests without an honored `label`): `Production` (exact case) selects `PRODUCTION`; any other value, or unset, selects `DEVELOPMENT`. Falls back to `AZURE_FUNCTIONS_ENVIRONMENT`, then `ENVIRONMENT`. Also used as the telemetry deployment environment |
-| `EXP_ENTRA_APP_CLIENT_ID`             | Azure admin UI | Entra ID app registration client ID used by the `/admin` sign-in; falls back to `MICROSOFT_PROVIDER_AUTHENTICATION_CLIENT_ID`                                                                                                                                                                                      |
-| `AZURE_TENANT_ID`                     | Azure admin UI | Tenant ID for the `/admin` tenant check; falls back to `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`                                                                                                                                                                                                                          |
-| `COMMIT_SHA` / `EXP_SERVICE_VERSION`  | Optional       | Telemetry `service.version` (defaults to the `pyproject.toml` version); `COMMIT_SHA` is also shown on the `/admin` page                                                                                                                                                                                            |
+| Name                                  | Required       | Description                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `INFRA`                               | Yes            | `azure`, `local`, or `proxy`. When it is missing, exp loads the local file but answers valid `/api/v1/*` requests with `500`                                                                                                                                                                                                                           |
+| `AZURE_APPCONFIG_ENDPOINT`            | Azure only     | Azure App Configuration endpoint (e.g., `https://<name>.azconfig.io`); exp does not start without it                                                                                                                                                                                                                                                   |
+| `AZURE_CLIENT_ID`                     | Azure only     | User-assigned managed identity client ID for App Config + Key Vault access and telemetry export                                                                                                                                                                                                                                                        |
+| `EXP_CALLER_API_IDS`                  | Azure only     | Comma-separated principal IDs allowed as `api` target                                                                                                                                                                                                                                                                                                  |
+| `EXP_CALLER_WEBSITE_IDS`              | Azure only     | Comma-separated principal IDs allowed as `website` target                                                                                                                                                                                                                                                                                              |
+| `EXP_CALLER_INFRA_IDS`                | Azure only     | Comma-separated principal IDs for Infrastructure UAMI (merged into both targets). Alternative: append the infra ID to both `API_IDS` and `WEBSITE_IDS`                                                                                                                                                                                                 |
+| `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` | Optional       | Snapshot refresh interval in seconds (default `300`; `0` disables automatic refresh; invalid or negative values fall back to `300`)                                                                                                                                                                                                                    |
+| `EXP_LOCAL_SHARED_TOKEN`              | Optional       | Shared token for local/proxy mode                                                                                                                                                                                                                                                                                                                      |
+| `EXP_LOCAL_CONFIG_PATH`               | Optional       | Path (absolute, or relative to the working directory) to an alternate local config JSON (Aspire: `config.aspire.json`; selfhost: `/app/config.docker.json`)                                                                                                                                                                                            |
+| `EXP_ENVIRONMENT`                     | Optional       | Azure App Configuration label for the default snapshot (requests without an honored `label`): `Production` (exact case) selects `PRODUCTION`; any other value, or unset, selects `DEVELOPMENT`. Falls back to `AZURE_FUNCTIONS_ENVIRONMENT`, then `ENVIRONMENT`. Also used as the telemetry deployment environment. The Bicep template does not set it |
+| `EXP_ENTRA_APP_CLIENT_ID`             | Azure admin UI | Entra ID app registration client ID used by the `/admin` sign-in; falls back to `MICROSOFT_PROVIDER_AUTHENTICATION_CLIENT_ID`                                                                                                                                                                                                                          |
+| `AZURE_TENANT_ID`                     | Azure admin UI | Tenant ID for the `/admin` tenant check; falls back to `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`                                                                                                                                                                                                                                                              |
+| `COMMIT_SHA` / `EXP_SERVICE_VERSION`  | Optional       | Telemetry `service.version` (defaults to the `pyproject.toml` version); `COMMIT_SHA` is also shown on the `/admin` page, and the deployment workflow sets it                                                                                                                                                                                           |
 
 ### Telemetry settings
 
@@ -829,10 +908,10 @@ flowchart LR
 | ----------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING`   | Azure telemetry | Application Insights connection string for Azure Monitor OTel exporters                                                                                    |
 | `EXP_OTEL_ENABLED`                        | Optional        | Enables or disables OpenTelemetry bootstrap (defaults to `true`)                                                                                           |
-| `EXP_OTEL_EXCLUDED_URLS`                  | Optional        | Comma-delimited request-path regexes excluded from FastAPI tracing                                                                                         |
-| `EXP_OTEL_TRACE_SAMPLE_RATIO`             | Optional        | Trace sampling ratio between `0.0` and `1.0`                                                                                                               |
-| `EXP_OTEL_METRIC_EXPORT_INTERVAL_SECONDS` | Optional        | Export cadence for console/Azure metric readers                                                                                                            |
-| `EXP_OTEL_LOG_LEVEL`                      | Optional        | Root Python log level used when telemetry bootstraps logging correlation                                                                                   |
+| `EXP_OTEL_EXCLUDED_URLS`                  | Optional        | Comma-delimited regexes, matched against the full request URL, excluded from FastAPI traces and HTTP metrics; replaces the default health-probe patterns   |
+| `EXP_OTEL_TRACE_SAMPLE_RATIO`             | Optional        | Trace sampling ratio between `0.0` and `1.0` (default `1.0`)                                                                                               |
+| `EXP_OTEL_METRIC_EXPORT_INTERVAL_SECONDS` | Optional        | Export cadence for the console, Azure, and OTLP metric readers (default `60`)                                                                              |
+| `EXP_OTEL_LOG_LEVEL`                      | Optional        | Root Python log level used when telemetry bootstraps logging correlation (default `INFO`)                                                                  |
 | `EXP_OTEL_CONSOLE_TRACE_EXPORT_ENABLED`   | Optional        | Enables local console trace export; defaults to `true` outside Azure                                                                                       |
 | `EXP_OTEL_CONSOLE_METRIC_EXPORT_ENABLED`  | Optional        | Enables local console metric export; defaults to `true` outside Azure                                                                                      |
 | `EXP_OTEL_CONSOLE_LOG_EXPORT_ENABLED`     | Optional        | Enables OTel log export to the local console; defaults to `false` to avoid duplicate local log lines                                                       |
@@ -841,19 +920,21 @@ flowchart LR
 
 ### Azure platform settings (managed by App Service / Easy Auth)
 
-These are set automatically by the Azure platform or via portal configuration and are **not** consumed by exp code directly, except where
-noted:
+App Service reads these settings. The Bicep template sets only `WEBSITES_PORT`; the others exist only when the platform or an operator adds
+them. exp code does **not** consume them directly, except where noted:
 
-| Name                                         | Purpose                                                                                                            |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `DOCKER_REGISTRY_SERVER_URL`                 | ACR endpoint for container image pull (e.g., `https://<acr>.azurecr.io`)                                           |
-| `DOCKER_REGISTRY_SERVER_USERNAME`            | ACR pull credential username                                                                                       |
-| `DOCKER_REGISTRY_SERVER_PASSWORD`            | ACR pull credential password                                                                                       |
-| `MICROSOFT_PROVIDER_AUTHENTICATION_SECRET`   | Easy Auth v2 app registration client secret                                                                        |
-| `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`           | Entra ID tenant restriction for Easy Auth; `api/admin.py` also reads it as the fallback tenant for the admin check |
-| `WEBSITES_ENABLE_APP_SERVICE_STORAGE`        | Persistent storage mount (`false` — exp is stateless)                                                              |
-| `ApplicationInsightsAgent_EXTENSION_VERSION` | App Insights agent version (`~3`)                                                                                  |
-| `XDT_MicrosoftApplicationInsights_Mode`      | App Insights instrumentation mode (`Recommended`)                                                                  |
+| Name                                          | Purpose                                                                                                                                 |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBSITES_PORT`                               | Port that App Service forwards requests to (`8080`)                                                                                     |
+| `DOCKER_REGISTRY_SERVER_URL`                  | ACR endpoint for image pulls with a password. Not needed: `acrUseManagedIdentityCreds` makes App Service pull with the managed identity |
+| `DOCKER_REGISTRY_SERVER_USERNAME`             | ACR pull credential username. Not needed, for the same reason                                                                           |
+| `DOCKER_REGISTRY_SERVER_PASSWORD`             | ACR pull credential password. Not needed, for the same reason                                                                           |
+| `MICROSOFT_PROVIDER_AUTHENTICATION_SECRET`    | Easy Auth v2 app registration client secret. The template configures none                                                               |
+| `MICROSOFT_PROVIDER_AUTHENTICATION_CLIENT_ID` | Client ID of the Easy Auth provider; `api/admin.py` reads it when `EXP_ENTRA_APP_CLIENT_ID` is empty                                    |
+| `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`            | Entra ID tenant restriction for Easy Auth; `api/admin.py` also reads it as the fallback tenant for the admin check                      |
+| `WEBSITES_ENABLE_APP_SERVICE_STORAGE`         | Persistent storage mount. Not needed: exp is stateless                                                                                  |
+| `ApplicationInsightsAgent_EXTENSION_VERSION`  | App Insights agent version. Not needed: exp exports its own telemetry                                                                   |
+| `XDT_MicrosoftApplicationInsights_Mode`       | App Insights instrumentation mode. Not needed, for the same reason                                                                      |
 
 ## Local development
 
@@ -869,6 +950,13 @@ Both modes read the gitignored `config.docker.json`. Create it from the template
 cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
 ```
 
+In the new file:
+
+- Replace the Clerk and JWT placeholders.
+- Set `Endpoints:Observability:Telemetry` to an empty string. The API reads any other value as an Azure Monitor connection string, and it
+  stops at startup when the value is not one.
+- For selfhost, point the `Endpoints:*` values at the Compose network, as the runbook explains. Aspire replaces those endpoints itself.
+
 To start only the exp container:
 
 ```powershell
@@ -876,10 +964,13 @@ docker network create arolariu-network
 docker compose -f infra/Local/Storage/docker-compose.yml up -d exp
 ```
 
+The [container guide](../../infra/containers/README.md) shows how to build and run the image without Compose.
+
 Smoke checks:
 
 ```powershell
 Invoke-WebRequest -Uri "http://localhost:5002/api/health"
+Invoke-WebRequest -Uri "http://localhost:5002/api/ready"   # keysLoaded must not be 0
 Invoke-WebRequest -Uri "http://localhost:5002/api/v1/build-time?for=website" -Headers @{ "X-Exp-Target" = "website" }
 Invoke-WebRequest -Uri "http://localhost:5002/api/v1/config?name=Endpoints:Service:Api" -Headers @{ "X-Exp-Target" = "website" }
 Invoke-WebRequest -Uri "http://localhost:5002/api/v1/config?name=Auth:JWT:Secret" -Headers @{ "X-Exp-Target" = "website" }
@@ -895,18 +986,26 @@ python -m ruff check .
 ```
 
 From the repository root, `npm run test:exp` (installs `requirements-dev.txt`, then runs pytest) and `npm run lint:exp` (runs `ruff check`)
-cover the same checks.
+cover the same checks. Both use the tools on your `PATH`: if `npm run setup` prepared Python, activate `sites/exp.arolariu.ro/.venv` first.
+
+The deployment workflow also runs a security scan and a coverage gate:
+
+```powershell
+python -m bandit -q -r . --exclude "./*test*"
+python -m pytest --cov=. --cov-fail-under=85
+```
 
 ### Run directly
 
 ```powershell
 cd sites/exp.arolariu.ro
 $env:INFRA = "local"
-python -m uvicorn main:app --host 0.0.0.0 --port 5002
+python -m uvicorn main:app --host 127.0.0.1 --port 5002
 ```
 
-On POSIX shells, use `INFRA=local python -m uvicorn main:app --host 0.0.0.0 --port 5002`. Without `INFRA`, every `/api/v1/*` request returns
-`500`. From the repository root, `npm run dev:exp` sets `INFRA=local` and starts exp with reload on port 5002.
+On POSIX shells, use `INFRA=local python -m uvicorn main:app --host 127.0.0.1 --port 5002`. Without `INFRA`, valid `/api/v1/*` requests
+return `500`. From the repository root, `npm run dev:exp` sets `INFRA=local` and starts exp with reload on port 5002. Both ways read
+`config.json`, or `config.template.json` when that file does not exist.
 
 Local console exporters are enabled by default for traces and metrics. If you also want OpenTelemetry log records printed in addition to the
 normal container logs, set `EXP_OTEL_CONSOLE_LOG_EXPORT_ENABLED=true`.

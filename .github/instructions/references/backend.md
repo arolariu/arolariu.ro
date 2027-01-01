@@ -60,12 +60,12 @@ documentation cleanup.
 
 ## Bounded contexts and dependency direction
 
-| Context   | Path             | Layers present                                                      | Notable shape                                                                                                                                     |
-| --------- | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core      | `src/Core/`      | Host, middleware, health                                            | No domain service hierarchy; hosts composition                                                                                                    |
-| Core.Auth | `src/Core.Auth/` | `Brokers/` (`AuthDbContext`), `Endpoints/`                          | No Management/Processing/Orchestration/Foundation; framework routes use `MapIdentityApi`, and custom logout injects `SignInManager<IdentityUser>` |
-| Invoices  | `src/Invoices/`  | Full Management → Processing → Orchestration → Foundation → Brokers | The reference implementation of RFC 2001/2003                                                                                                     |
-| Common    | `src/Common/`    | Shared DDD, `Exceptions/`, `Http/`, `Telemetry/`                    | Cross-context primitives only; must not become a bypass route around a context's Management boundary                                              |
+| Context   | Path             | Layers present                                                                                             | Notable shape                                                                                                                                     |
+| --------- | ---------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core      | `src/Core/`      | Host, middleware, health                                                                                   | No domain service hierarchy; hosts composition                                                                                                    |
+| Core.Auth | `src/Core.Auth/` | `Brokers/` (`AuthDbContext`), `Endpoints/`                                                                 | No Management/Processing/Orchestration/Foundation; framework routes use `MapIdentityApi`, and custom logout injects `SignInManager<IdentityUser>` |
+| Invoices  | `src/Invoices/`  | Full Management → Processing → Orchestration → Foundation → Brokers                                        | The reference implementation of RFC 2001/2003                                                                                                     |
+| Common    | `src/Common/`    | Shared `DDD/`, `Exceptions/`, `Http/`, `Telemetry/`, `Configuration/`, `Options/`, `Azure/`, `Validators/` | Cross-context primitives only; must not become a bypass route around a context's Management boundary                                              |
 
 Core.Auth is a deliberate exception to the five-layer shape. RFC 2001 §2.1 states that other bounded contexts may use a subset or
 framework-owned topology. Do not treat its Identity endpoint behavior as a precedent for skipping Management in Invoices, and do not add a
@@ -87,7 +87,8 @@ public static partial class AuthEndpoints
 Foundation CRUD (shown above) is the simplest shape. Analysis composition lives in `AnalysisOrchestrationService`, which composes OCR and
 generative capabilities through the unified `IAnalysisFoundationService` (queue work goes through `IAnalysisQueueFoundationService`) and
 returns a tuple of the mutated aggregate plus the options that failed or were dependency-blocked — it does not throw for a partial
-capability failure; Processing decides what that means for persistence and retry.
+capability failure; Processing decides what that means for persistence and retry. Do not turn a partial failure into an exception, because
+that would discard the results that worked.
 
 Durable queue work is validated at construction, not at enqueue time:
 
@@ -108,6 +109,9 @@ if (attemptNumber is < 1 or > 3)
     "Analysis attempt number must be in the inclusive range 1 to 3.");
 }
 ```
+
+A payload that fails these checks becomes a malformed receipt. When you add a field, decide what an older message without it means, because
+the queue can still hold messages from the previous version.
 
 A Foundation test shows the same layer classifying a direct provider failure rather than letting it leak as an SDK exception type:
 
@@ -142,7 +146,7 @@ Activities use bounded-context sources and add only approved semantic tags — n
 private const string ServiceLayerKey = "service.layer";
 private const string DbCosmosDbRequestChargeKey = "db.cosmosdb.request_charge";
 private const string InvoiceIdKey = "invoice.id";
-// ...
+// XML-doc example from the same file; live Foundation methods start the Activity but do not call SetLayerContext.
 using var activity = InvoicePackageTracing.StartActivity("ReadInvoice", ActivityKind.Internal);
 activity?
     .SetInvoiceContext(invoiceId, userId)
@@ -154,9 +158,14 @@ Source-generated logging avoids allocation and centralizes message identifiers p
 
 ```csharp
 // sites/api.arolariu.ro/src/Invoices/Modules/Log.cs
-[LoggerMessage(600_101, LogLevel.Debug, "Azure Storage Queue Broker operation {OperationName} is starting.")]
+[LoggerMessage(
+  600_101,
+  LogLevel.Debug,
+  "Azure Storage Queue Broker operation {OperationName} is starting.")]
 public static partial void LogQueueOperationStarted(this ILogger logger, string operationName);
 ```
+
+Core.Auth declares `600_101` as well. Choose a free identifier with the search in `docs/backend/event-id-registry.md`.
 
 Full safe/unsafe tag catalogs and Activity-ownership-per-boundary tables are owned by the `backend-vertical-slice` skill's
 exception-telemetry resource; this section anchors the constants and helper files those rules apply to.
@@ -165,7 +174,7 @@ exception-telemetry resource; this section anchors the constants and helper file
 
 ```text
 invoices  container — partitioned by invoice UserIdentifier — Invoice CRUD/soft delete
-merchants container — partitioned by ParentCompanyId          — Merchant CRUD/soft delete
+merchants container — partitioned by ParentCompanyId          — Merchant create/read/replace
 ```
 
 Partition selection lives in the Broker, not in Foundation or above:
@@ -187,7 +196,8 @@ public async ValueTask<Invoice> CreateInvoiceAsync(Invoice invoice, Cancellation
 ```
 
 A `Guid? userIdentifier` parameter threaded through Foundation and Broker reads (see `ReadInvoiceObject` above) is how an owner-scoped read
-is distinguished from a deliberate cross-partition/admin read — never drop or default that discriminator in an intermediate layer.
+is distinguished from a deliberate cross-partition/admin read — never drop or default that discriminator in an intermediate layer. A
+cross-partition read costs more and has no owner, so the caller that asks for one must check access to the result.
 
 ## Dependency injection
 
@@ -215,7 +225,8 @@ services.AddScoped<IInvoiceManagementService, InvoiceManagementService>();
 services.AddHostedService<AnalysisWorker>();
 ```
 
-Category data is an immutable local resource, not a Broker collaborator.
+Category data is an immutable local resource, not a Broker collaborator. `CategoryCatalog` loads it once from the embedded JSON files, so it
+needs no registration. The SDK clients `CosmosClient` and `AzureOpenAIClient` are singletons.
 
 ## Tests
 
@@ -233,6 +244,9 @@ public void ServiceConstructors_ApprovedGraph_MatchesExpectedDependencies()
   // ... one AssertConstructorDependencies call per layer, top to bottom
 }
 ```
+
+When an approved change alters the graph, update this test, `InvoiceUnifiedLayeringArchitectureTests`, the table in RFC 2003, and the
+registration together.
 
 A representative Foundation test pairs a `MockBehavior.Strict` Broker double with an exact result assertion and `VerifyAll()`:
 
@@ -277,6 +291,8 @@ Foundation-test shapes those categories build on.
 - `sites/api.arolariu.ro/src/Invoices/Brokers/DatabaseBroker/CosmosDatabaseBroker.Invoices.cs` — partition/provider call shape
 - `sites/api.arolariu.ro/src/Invoices/Brokers/QueueBroker/QueueAnalysisMessage.cs` — durable message validation
 - `sites/api.arolariu.ro/src/Common/Telemetry/Tracing/ActivityExtensions.cs` — semantic tag constants
+- `sites/api.arolariu.ro/src/Invoices/Categories/CategoryCatalog.cs` — loader for the embedded category catalogs
+- `docs/backend/event-id-registry.md` — log event ranges, the known collision, and change rules
 - `sites/api.arolariu.ro/src/Core.Auth/Endpoints/AuthEndpoints.Handlers.cs` — the non-Standard bounded-context shape
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceStandardLayeringArchitectureTests.cs` —
   reflection-based dependency-graph enforcement

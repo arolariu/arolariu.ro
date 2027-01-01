@@ -9,8 +9,9 @@ description:
 
 ## Current Baseline
 
-Load [the live compiler baseline](examples/live-baseline.md) and verify every claim against current configuration. Dependency presence, a
-lint plugin, and an active transform are separate states; do not infer one from another.
+Load [the live compiler baseline](examples/live-baseline.md) and verify every claim against current configuration. Dependency presence,
+registered lint rules, and an active transform are separate states; do not infer one from another. The compiler rules in the
+`eslint-plugin-react-hooks` presets count as registered lint rules.
 
 ## When to Use
 

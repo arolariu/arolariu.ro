@@ -21,6 +21,19 @@ format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `min-inline-size` and `min-block-size`, which inflated the default track to 32×24 and turned `sm` into a 24×24 circle. The 24px pointer
   target (WCAG 2.5.8) now comes from an invisible `::before` overlay, so the hit area is unchanged and no call-site change is needed.
 
+**📚 Documentation**
+
+- MIGRATION corrects its v2.4 → v3 notes and adds changed defaults that it had left out, such as `--ac-destructive-foreground`, popup
+  placement, the Drawer handle and the ToggleGroup gap. Its historical v0.x → v1.0 guide uses only names that 1.0.0 exported and notes what
+  v3 replaced.
+- README names every public component, hook and utility and shows a Next.js root layout.
+- EXAMPLES reads the sidebar state on the server and localizes the calendar. Its validated login form now shows the error that it never
+  displayed, and its calendar popups have an accessible name.
+- DEBUGGING explains two more errors: the unknown `.css` file extension in Node.js and Vitest, and `buttonVariants()` called from the
+  server.
+- CONTRIBUTING describes the package gate, the coverage thresholds and the two release jobs.
+- The npm page describes what the package contains and links to the package README.
+
 ### [3.0.0](https://www.npmjs.com/package/@arolariu/components/v/3.0.0) - 2026-11-09
 
 **💥 Breaking Changes**
@@ -288,7 +301,7 @@ MIGRATION's [Verification and limits](./MIGRATION.md#verification-and-limits).
 
 **📚 Migration Guide**
 
-[MIGRATION.md](./MIGRATION.md#v24-to-v3) covers every breaking default, ref, value, render and error change with before/after examples.
+[MIGRATION.md](./MIGRATION.md#v24-to-v3) covers the breaking default, ref, value, render and error changes with before/after examples.
 
 ### [2.4.0](https://www.npmjs.com/package/@arolariu/components/v/2.4.0) - 2026-10-11
 
@@ -605,13 +618,13 @@ No public API changes. Drop-in replacement for 2.1.x.
 - 🔒 Switched to Trusted Publishing workflow for attestation of package.
 - Removed storybook stories for now, will re-introduce at a later date.
 
-### [0.3.1](https://www.npmjs.com/package/@arolariu/components/v/0.3.1) - 2025-11-11
+### [0.3.1](https://www.npmjs.com/package/@arolariu/components/v/0.3.1) - 2025-10-11
 
 **🔧 Bug Fixes & Maintenance**
 
 - 🐛 **Linting** Migrated from deprecated ElementRef to ComponentRef.
 
-### [0.3.0](https://www.npmjs.com/package/@arolariu/components/v/0.3.0) - 2025-11-10
+### [0.3.0](https://www.npmjs.com/package/@arolariu/components/v/0.3.0) - 2025-10-10
 
 **✨ New Features & Improvements**
 

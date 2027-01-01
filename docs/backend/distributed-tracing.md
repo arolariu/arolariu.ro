@@ -17,8 +17,8 @@ Website Server Action / server helper
   -> Broker/provider SDK
 ```
 
-`X-Request-Id` is an operator-friendly correlation field. It does not replace W3C `traceparent`/`tracestate`, and it must not be treated as
-the parent span contract.
+`X-Request-Id` is an operator-friendly correlation field. The website helper and the API's exp client set it to the trace ID. It does not
+replace W3C `traceparent`/`tracestate`, and it must not be treated as the parent span contract.
 
 ## Website to API
 
@@ -26,7 +26,7 @@ The website's shared server transport helper injects current trace context and u
 untrusted responses before committing domain data.
 
 The API's ASP.NET Core instrumentation extracts W3C headers and creates the request Activity. HTTP client instrumentation propagates the
-current context to downstream HTTP services.
+current context to downstream HTTP services, such as the exp configuration service.
 
 ## Invoices hierarchy
 
@@ -56,6 +56,9 @@ Durable analysis messages carry provider-neutral correlation and trace context. 
 4. persists successful work before deleting the current message;
 5. advances the logical attempt when publishing failed-only replacement work.
 
+The propagated context is the parent of the consumer Activity. The API creates no span links, and the span that polls the queue stays
+outside the request's trace.
+
 Message ID/pop receipt identify a provider delivery; correlation ID identifies logical work. Do not substitute one for the other in trace
 queries or logs.
 
@@ -65,16 +68,19 @@ orchestration spans.
 
 ## Activity sources
 
-| Source                             | Boundary                                         |
-| ---------------------------------- | ------------------------------------------------ |
-| `arolariu.Backend.Common`          | Shared infrastructure                            |
-| `arolariu.Backend.Core`            | Host/runtime                                     |
-| `arolariu.Backend.Auth`            | Core.Auth                                        |
-| `arolariu.Backend.Domain.Invoices` | Invoices endpoint and service graph              |
-| `Azure.Cosmos.Operation`           | Cosmos DB SDK operations (registered explicitly) |
+| Source                             | Boundary                                                          |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `arolariu.Backend.Common`          | Shared infrastructure: the exp client and configuration refresh   |
+| `arolariu.Backend.Core`            | Host/runtime (registered, but no code starts an Activity from it) |
+| `arolariu.Backend.Auth`            | Core.Auth (registered, but no code starts an Activity from it)    |
+| `arolariu.Backend.Domain.Invoices` | Invoices endpoint and service graph                               |
+| `Azure.Cosmos.Operation`           | Cosmos DB SDK operations (registered explicitly)                  |
 
-The actual registrations are owned by `src/Common/Telemetry/Tracing/TracingExtensions.cs`. Provider SDKs may register additional sources;
-inspect current configuration before depending on one.
+Spans from the Common source use fixed names instead of method names: `exp.config.fetch`, `exp.ping`, and `exp.config.refresh-cycle`.
+
+The actual registrations are owned by `src/Common/Telemetry/Tracing/TracingExtensions.cs`. The generative chat client emits telemetry as
+`arolariu.Backend.Domain.Invoices.Analysis`, but that name is not registered, so it is not exported. Provider SDKs may register additional
+sources; inspect current configuration before depending on one.
 
 ## Safe correlation context
 
@@ -114,8 +120,8 @@ union requests, dependencies, traces
 ```
 
 Only the Invoices endpoint handlers and the Cosmos DB and configuration-proxy brokers set `service.layer`, and the Cosmos DB broker leaves
-`operation.type` empty. Service-layer Activities (Management through Foundation) carry only their method name; inspect them through the span
-hierarchy (`operation_ParentId`) rather than `service.layer`.
+`operation.type` empty. Service-layer Activities (Management through Foundation) carry their method name and, in a few places, `analysis.*`,
+identifier, or result tags; inspect them through the span hierarchy (`operation_ParentId`) rather than `service.layer`.
 
 Inspect Cosmos request charge only when the exporter emits the configured numeric attribute:
 

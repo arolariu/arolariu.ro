@@ -46,7 +46,7 @@ describe("classifyChangedFiles", () => {
     expect(classifyChangedFiles(["sites/api.arolariu.ro/src/Core/Program.cs"]).buckets).toContain("api");
     expect(classifyChangedFiles(["sites/exp.arolariu.ro/main.py"]).buckets).toContain("exp");
     expect(classifyChangedFiles(["docs/rfc/1002.md"]).buckets).toContain("docs");
-    expect(classifyChangedFiles([".github/scripts/src/hygiene/index.ts"]).buckets).toContain("hygieneScripts");
+    expect(classifyChangedFiles([".github/scripts/src/hygiene/domain/provider.ts"]).buckets).toContain("hygieneScripts");
   });
 
   it("marks root shared config as broad impact", () => {

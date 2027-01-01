@@ -79,23 +79,4 @@ public static partial class InvoiceEndpoints
       ? userIdentifier
       : Guid.Empty;
   }
-
-  /// <summary>
-  /// Determines whether the authenticated principal possesses elevated (super user) privileges.
-  /// </summary>
-  /// <remarks>
-  /// <para><b>Status:</b> Placeholder implementation returning <c>true</c>; to be replaced with role / claim inspection (e.g. role = "superuser").</para>
-  /// <para><b>Future Implementation Notes:</b> Introduce policy constants, cache high-privilege evaluation, and surface explicit audit logging on positive elevation.</para>
-  /// <para><b>Security:</b> Must be implemented prior to exposing admin-tier endpoint behaviors; current stub risks privilege over-grant if used unsafely.</para>
-  /// <para><b>Context Source:</b> Accesses the authenticated principal through <see cref="IHttpContextAccessor.HttpContext"/> instead of DI parameters.</para>
-  /// <para><b>Telemetry:</b> Activity span added for future diagnostic correlation of elevation checks.</para>
-  /// </remarks>
-  /// <param name="httpContextAccessor">Accessor exposing the current <see cref="HttpContext"/>.</param>
-  /// <returns><c>true</c> when super user (always true in current stub); will become conditional after implementation.</returns>
-  private static bool IsPrincipalSuperUser(IHttpContextAccessor httpContextAccessor)
-  {
-    using var activity = InvoicePackageTracing.StartActivity(nameof(IsPrincipalSuperUser));
-    _ = httpContextAccessor.HttpContext?.User;
-    return true; // Placeholder until role/claim evaluation is implemented.
-  }
 }

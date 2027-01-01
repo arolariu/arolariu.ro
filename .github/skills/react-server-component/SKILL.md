@@ -50,8 +50,9 @@ description:
 ## Core Procedure
 
 1. Inspect the target, its parent and consumers, the nearest route layout, a same-category sibling, and colocated tests.
-2. Trace imports in both directions. Absence of `"use client"` is not proof of server-only execution. A server-compatible shared component
-   may be consumed below a client boundary, but it must not import server-only APIs.
+2. Trace imports in both directions. Absence of `"use client"` is not proof of server-only execution; the
+   [React server catalog](../../instructions/references/react-server.md) defines the three cases. A server-compatible shared component may
+   be consumed below a client boundary, but it must not import server-only APIs.
 3. Define the server-owned contract: input parameters, data source, cache/freshness, validation, access checks, and serializable output.
 4. Use private `server-only` helpers for server-owned reads. Do not add `"use server"` merely so a Server Component can call a function.
 5. Keep hooks, event handlers, browser APIs, mutable client state, and client Context below the smallest `react-client-component` boundary,

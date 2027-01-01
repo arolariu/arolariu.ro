@@ -40,8 +40,10 @@ repository's separate write-scope policy described below.
 
 ## Request and response mapping
 
-Map transport DTOs into domain inputs before calling Management, then project domain results into caller-safe response DTOs. Never return
-provider records, lower-layer exceptions, or internal ownership fields.
+Map transport DTOs into domain inputs before calling Management, then project domain results into caller-safe response DTOs. The
+product-update and analysis request DTOs are live exceptions: they pass through Management and Processing maps them. Never return provider
+records, lower-layer exceptions, or internal ownership fields. Return only fields that this caller may see. For a merchant, use
+`MerchantResponseDto.FromMerchantForCaller`, which hides the audit identifiers of other users.
 
 Use typed results that match the observable contract:
 
@@ -49,7 +51,7 @@ Use typed results that match the observable contract:
 - `Accepted` represents queued or accepted work and its response body/location must remain compatible with consumers;
 - `Ok`, `NoContent`, `NotFound`, `Forbid`, and `Conflict` remain distinct;
 - an empty collection is not automatically a missing single resource;
-- owner/superuser projections must not leak fields unavailable to the caller.
+- caller-scoped projections must not leak fields unavailable to the caller.
 
 Some current handlers coordinate more than one Management call. Treat that as live behavior to preserve, not a template for new
 endpoint-owned business sequencing.
@@ -78,17 +80,18 @@ When an endpoint catches cancellation:
 - host/application cancellation continues to obey its owning boundary;
 - no later mutation or retry should run after the owned token cancels.
 
-Review the route timeout policy and handler write budget together. Dedicated analysis timeout definitions exist, while current analysis
-routes/handlers still use CRUD policy/budget values. This is live drift, not a pattern, and changing it alters observable protocol behavior.
+Review the route timeout policy and handler write budget together. The CRUD route policy takes its limit from
+`RequestCancellation.CrudWriteBudget`, so the route and the write scope stop at the same time. Dedicated analysis timeout definitions exist,
+while current analysis routes/handlers still use CRUD policy/budget values. This is live drift, not a pattern, and changing it alters
+observable protocol behavior.
 
 ## Live drift, not templates
 
 - Route-builder metadata and Swagger attributes are separate declaration surfaces and currently do not enumerate every result the shared
   mapper or cancellation handler can produce.
-- Several Swagger descriptions use authorization wording for 401 and unauthenticated wording for 403, opposite the shared mapper's current
-  meanings. Verify status semantics from live code rather than copying text.
-- `IsPrincipalSuperUser` currently returns `true` as an explicitly documented placeholder. Never use it as an authorization exemplar or
-  expose new admin-tier behavior through it; changing it is security work.
+- The Swagger descriptions match the shared mapper: 401 means that the caller is not authenticated, and 403 means that the caller is not
+  allowed. Keep that wording in new annotations.
+- Invoices has no elevated access role. Adding such a role is security work and needs approval.
 - Some existing handlers coordinate multiple Management calls. Preserve established behavior when touched, but do not make endpoint-owned
   business sequencing the default for new work.
 
@@ -104,12 +107,18 @@ failure.
 
 ## Protocol evidence anchors
 
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/InvoiceEndpointsStatusCodeTests.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/EndpointCancellationTests.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/RequestTimeoutBehaviourTests.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Endpoints/MerchantCollectionAuthorizationTests.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Integration/InvoiceEndpointsTelemetryPrivacyTests.cs`
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/DTOs/InvoiceResponseTransportContractTests.cs`
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/InvoiceEndpointsStatusCodeTests.cs` — status codes and
+  ProblemDetails
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/EndpointCancellationTests.cs` — client disconnect and server
+  timeout
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/RequestTimeoutBehaviourTests.cs` — request-timeout policy
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/InvoiceCategoryHttpBindingTests.cs` — binding of categories and
+  product updates
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Endpoints/MerchantCollectionAuthorizationTests.cs` — merchant list
+  access
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Integration/InvoiceEndpointsTelemetryPrivacyTests.cs` — endpoint spans
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/DTOs/InvoiceResponseTransportContractTests.cs` — serialized response
+  fields
 
 These paths identify current protocol contracts. Test selection and authoring procedures remain in `backend-vertical-slice` and
 `code-unit-test`.

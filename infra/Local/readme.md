@@ -2,7 +2,7 @@
 
 ## Overview
 
-Two coexisting modes for local development.
+Two coexisting modes for local development. They publish the same host ports, so run one at a time. Their data volumes are separate.
 
 ### Mode 1: Aspire (default — `npm run dev -- --engine <rancher|podman>`)
 
@@ -17,7 +17,10 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Infrastructure**: SQL Server, the Cosmos Linux vNext emulator, Azurite, and Redis are spawned through Aspire integrations
   (`AddSqlServer`, `AddAzureCosmosDB().RunAsEmulator()`, and related resources) on the selected Rancher Desktop or Podman Desktop engine.
 - **Configuration overlay**: Aspire copies the developer-owned `sites/exp.arolariu.ro/config.docker.json` into ignored `config.aspire.json`,
-  then overlays Aspire-specific endpoints and credentials. Selfhost and Aspire do not rely on identical injected values.
+  then overlays Aspire-specific endpoints and credentials. Selfhost and Aspire do not rely on identical injected values. The AppHost fails
+  before startup when the source file is missing: create it from `config.template.json`, fill in the Clerk and JWT values, and set
+  `Endpoints:Observability:Telemetry` to an empty string. The overlay replaces only the SQL, Cosmos, Blob storage, and API endpoints and
+  keeps everything else. A telemetry value that is neither empty nor an Azure Monitor connection string stops the API at startup.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
   download/run certificate tooling and install a local CA; confirm that trust-store change before starting. Next.js replaces
   `NODE_EXTRA_CA_CERTS` with the mkcert root in its server process, so the AppHost sets `NODE_USE_SYSTEM_CA=1`: the website's server then
@@ -25,8 +28,8 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Website certificate renewal**: right before the website starts, the AppHost issues `sites/arolariu.ro/certificates/localhost.pem` and
   its key from the already-trusted local mkcert CA (`CAROOT`, by default `%LOCALAPPDATA%\mkcert` on Windows) when the certificate is missing
   or within 14 days of expiry. The new pair is written before the old one is replaced, and no trust store is touched (unlike
-  `mkcert -install`, which also targets the Java store). If renewal is due but the CA is missing or untrusted, nothing changes and the
-  website fails to start with the reason in its console log.
+  `mkcert -install`, which also targets the Java store). If an existing certificate is due for renewal but the CA is missing or untrusted,
+  nothing changes and the website fails to start with the reason in its console log.
 - **Apps as native processes**: exp (Python uvicorn via `AddUvicornApp`), API (.NET via `AddProject`), Website (Next.js via `AddNextJsApp`),
   CV/status (SvelteKit via `AddViteApp`), docs (Docusaurus via `AddJavaScriptApp`). Hot reload preserved.
 - **Startup order**: containers → `local-bootstrap` (must exit 0) → exp → `local-identities` → api → website. cv, docs, and status start
@@ -36,9 +39,9 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Cosmos emulator data**: a pinned emulator image and compatible named volume retain data across runs. Bootstrap records completed
   initialization instead of clearing data every time; see [persistent data and explicit reset](#persistent-data-and-explicit-reset).
 - **Direct service URLs**: api → `https://localhost:5000`, website → `https://localhost:3000`, exp → `http://localhost:5002`, cv →
-  `http://localhost:4173`, docs → `http://localhost:3100`, status → `http://localhost:3002`. Aspire supplies HTTPS to the API and website;
-  exp, and therefore the `EXP_PROXY_URL` injected into them, is plain HTTP. Use the resource URL shown by the current dashboard. Selfhost
-  URLs below belong to its separate Compose setup.
+  `http://localhost:4173`, docs → `http://localhost:3100`, status → `http://localhost:3002`, local-identities → `http://localhost:5011`.
+  Aspire supplies HTTPS to the API and website; exp, and therefore the `EXP_PROXY_URL` injected into them, is plain HTTP. Use the resource
+  URL shown by the current dashboard. Selfhost URLs below belong to its separate Compose setup.
 - **Aspire dashboard**: live OTel traces / metrics / logs at `https://localhost:17080`.
 
 In Aspire mode, the `infra/Local/{Storage,Backend,Frontend}/docker-compose.yml` files are NOT used — Aspire spawns its own containers
@@ -65,11 +68,13 @@ tax amounts are arithmetically reconciled development examples, not a historical
 
 The dataset keeps Dmitryi's owner aligned with the website's UUIDv5(DNS, email) contract, bounds day-zero checkout times at midnight for
 deterministic retries, and supplies three readable synthetic PNG receipt previews linked to their actual invoice baskets and totals.
-Category values must be numeric members of the corresponding invoice, merchant, or product enum.
+Category values must be numeric members of the corresponding invoice, merchant, or product enum; invoice and product categories may also be
+`null`.
 
-Existing `v1`, `v2`, and `v3` initialization receipts are deliberately not upgraded automatically. Export data you need, then use the
-existing confirmed **Reset local data** action if you intend to erase the owned local Cosmos, storage, and SQL user data and adopt `v4`.
-Otherwise preserve the old store and use the matching code/fixture version. Normal startup never merges or overwrites it.
+Existing `v1`, `v2`, and `v3` initialization receipts are deliberately not upgraded automatically: `local-bootstrap` fails on them, and the
+applications that wait for it do not start. Export data you need, then use the existing confirmed **Reset local data** action if you intend
+to erase the owned local Cosmos, storage, and SQL user data and adopt `v4`. Otherwise preserve the old store and use the matching
+code/fixture version. Normal startup never merges or overwrites it.
 
 #### Persistent data and explicit reset
 
@@ -97,10 +102,11 @@ ordinary startup will not recreate seed scans or copy custom blobs from the old 
 the confirmed **Reset local data** command only if clearing the current Cosmos/SQL/storage user data and restoring the complete scenario is
 intentional. No automatic reset or migration resolves this mixed-store state.
 
-The older initialized emulator state was readable with the May image but failed with the October image's queries and feeds
-(`500 unknown type of jsonb container`). Fresh October storage works and persists across container recreation. Rebuilding only the logical
-Cosmos database did not repair that engine-state incompatibility. An image upgrade therefore requires a deliberate compatibility and
-data-preservation decision; do not silently reuse an incompatible volume, rotate to empty storage, or delete an old volume.
+When the October image was pinned (2026-11-04), the older initialized emulator state was readable with the May image but failed with the
+October image's queries and feeds (`500 unknown type of jsonb container`). Fresh October storage worked and persisted across container
+recreation. Rebuilding only the logical Cosmos database did not repair that engine-state incompatibility. An image upgrade therefore
+requires a deliberate compatibility and data-preservation decision; do not silently reuse an incompatible volume, rotate to empty storage,
+or delete an old volume.
 
 On first use, Bootstrap stores an initialization receipt in `primary/local-development`, partitioned by `/id`. Its `invoice-scenario` record
 keeps the manifest version, original UTC anchor date, and completion state. Missing seed items/scans are created without overwriting
@@ -194,7 +200,8 @@ native signal termination separately.
 
 ### Mode 2: Selfhost (advanced — `npm run dev:selfhost -- --engine <rancher|podman>`)
 
-Everything containerized via the selected Rancher Desktop or Podman Desktop Compose provider, including apps. Used for:
+Everything it starts is containerized via the selected Rancher Desktop or Podman Desktop Compose provider: the infrastructure, the website,
+the API, and exp. The CV, docs, and status sites are not part of it. Used for:
 
 - Auditing container behavior
 - CI parity validation
@@ -210,7 +217,7 @@ this repository.
 
 This repository contains a complete containerized development environment for the arolariu.ro project. The setup uses an engine-aware
 Compose wrapper to orchestrate multiple containers organized in logical groups (Management, Storage, Backend, Frontend), allowing developers
-to run the entire stack locally with Rancher Desktop or Podman Desktop.
+to run the website, the API, exp, and their infrastructure locally with Rancher Desktop or Podman Desktop.
 
 ## Architecture
 
@@ -219,7 +226,7 @@ The local environment is organized into four main container groups:
 1. **Management** — Traefik reverse proxy with dashboard, plus the Healthchecks dashboard
 
 2. **Storage** — Data persistence and configuration
-   - `exp.arolariu.ro` — experimentation / config proxy (serves all runtime config)
+   - `exp.arolariu.ro` — configuration service (serves all runtime config)
    - Microsoft SQL Server (auth database)
    - CosmosDB vNext emulator (invoice document store)
    - Azurite (blob storage emulator)
@@ -249,10 +256,10 @@ behavior; application containers do not embed the environment-specific values in
 - **Git** (to clone the repository)
 - `MSSQL_SA_PASSWORD` environment variable for the local SQL Server container. Keep it in your shell/session environment only; do not commit
   it to `.env` files, launch profiles, or source control.
-- 4GB+ RAM available for containers
-- 10GB+ of free disk space
-- _(Optional)_ **mkcert** installed separately for browser-trusted selfhost HTTPS. Without it, startup continues with Traefik's default
-  self-signed certificate.
+- 4GB+ RAM available for containers; `npm run doctor` warns below 1 GiB of available memory
+- 10GB+ of free disk space; `npm run doctor` warns below 5 GiB
+- _(Optional)_ **mkcert** for browser-trusted selfhost HTTPS; `npm run setup` can install it with your consent. Without it, startup
+  continues with Traefik's default self-signed certificate.
 
 ## Getting Started
 
@@ -262,6 +269,7 @@ behavior; application containers do not embed the environment-specific values in
 git clone https://github.com/arolariu/arolariu.ro.git
 cd arolariu.ro
 npm install
+npm run setup   # prepares .NET, the container engine, and sites/arolariu.ro/.env; offers to install mkcert
 ```
 
 ### 2. Decide whether to use trusted local HTTPS certificates
@@ -272,7 +280,8 @@ acknowledge that security-sensitive effect before the first run.
 
 - **With mkcert installed and approved**: the local CA and certificates are created, then reused from `Management/certs/`.
 - **Without mkcert**: startup continues and Traefik uses its default self-signed certificate.
-- **To install mkcert**: follow its upstream installation guide separately; dependency installation is not part of repository startup.
+- **To install mkcert**: accept the prompts of `npm run setup`, which installs it, trusts its CA, and generates these certificates, or
+  follow its upstream installation guide. Repository startup never installs it.
 
 Certificates in `Management/certs/` are gitignored.
 
@@ -283,10 +292,23 @@ The exp service needs a local config file with your secrets:
 ```bash
 cd sites/exp.arolariu.ro
 cp config.template.json config.docker.json
-# Edit config.docker.json with your real values (Clerk keys, etc.)
+# Replace the Clerk and JWT placeholders, then change the values below.
+# Containers need Compose host names in the Endpoints:* values, not the template's localhost ones.
 ```
 
-The frontend needs Clerk keys for Docker Compose:
+| Key                                 | Value for selfhost                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `Endpoints:Database:SQL`            | `Server=mssql,1433;Database=arolariu-sql;User Id=sa;Password=<your MSSQL_SA_PASSWORD>;TrustServerCertificate=True` |
+| `Endpoints:Database:NoSQL`          | `AccountEndpoint=http://cosmosdb:8081/;AccountKey=<emulator key>;`                                                 |
+| `Endpoints:Storage:Blob`            | `http://azurite:10000/devstoreaccount1`                                                                            |
+| `Endpoints:Service:Api`             | `http://api:8080`                                                                                                  |
+| `Endpoints:Observability:Telemetry` | An empty string                                                                                                    |
+
+The emulator key is public; it is in [`Constants.cs`](../../tooling/src/AppHost/Constants.cs). Aspire replaces the first four values with
+its own, so one file serves both modes.
+
+Compose starts the frontend with fabricated Clerk keys unless you override them. At startup the website replaces the secret key with
+`Auth:Clerk:SecretKey` from `config.docker.json`, so use one matching pair everywhere:
 
 ```bash
 cd infra/Local/Frontend
@@ -295,7 +317,8 @@ echo 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_YOUR_KEY' > .env
 echo 'CLERK_SECRET_KEY=sk_test_YOUR_KEY' >> .env
 ```
 
-The frontend image build also reads `sites/arolariu.ro/.env` as the `website_env` build secret. Create it with `npm run setup`.
+The frontend image build also reads `sites/arolariu.ro/.env` as the `website_env` build secret and inlines its `NEXT_PUBLIC_*` values,
+including the publishable key. Create it with `npm run setup`.
 
 These files are gitignored — they will never be committed. `npm run dev:selfhost` checks that `config.docker.json` and
 `sites/arolariu.ro/.env` exist as files before starting any stack. Otherwise Docker Compose and podman-compose would create the missing exp
@@ -303,8 +326,9 @@ bind source as a directory, and the frontend build would fail only after the oth
 
 Exp configuration is mounted read-only, never baked into its image. Local admin updates change only the in-memory snapshot, as before; edit
 the developer-owned source outside the container for persistent changes and allow the normal refresh. Exp listens on unprivileged port 8080
-internally (host port 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses `/api/ready`, which checks
-configuration readability, not upstream storage or identity-service availability.
+internally (host port 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses `/api/ready`, which reports how many
+keys exp loaded. It also answers when exp could not read the file (`keysLoaded` is then `0`), and it does not check upstream storage or
+identity-service availability.
 
 Selfhost SQL and Cosmos now store data in the named volumes `arolariu-selfhost-mssql-data` and `arolariu-selfhost-cosmos-data`. These are
 separate from Aspire's existing volumes; adding these mounts does not migrate old container-layer data or repair an existing database.
@@ -346,32 +370,37 @@ existence alone is not sufficient.
 
 ### Accessing Services
 
-| Service               | URL                              | HTTPS URL                    | Notes                                                                            |
-| --------------------- | -------------------------------- | ---------------------------- | -------------------------------------------------------------------------------- |
-| **Website**           | http://localhost:3000            | https://website.localhost    | Auth via Clerk                                                                   |
-| **API Health**        | http://localhost:5000/health     | https://api.localhost/health | Shows dependency status                                                          |
-| **exp Health**        | http://localhost:5002/api/health | —                            | Config service diagnostics                                                       |
-| **exp Admin**         | http://localhost:5002/admin      | —                            | Config editor (local only)                                                       |
-| **CosmosDB Explorer** | http://localhost:1234            | —                            | vNext emulator data explorer                                                     |
-| **Azurite Blobs**     | http://localhost:10000           | —                            | Blob storage (public read)                                                       |
-| **SQL Server**        | localhost:8082                   | —                            | User: `sa`; password comes from shell variable `MSSQL_SA_PASSWORD`               |
-| **Redis**             | localhost:6379                   | —                            | Local password authentication is enabled; use the injected runtime configuration |
-| **Traefik Dashboard** | http://localhost:8080            | https://traefik.localhost    | Reverse proxy routes                                                             |
+| Service               | URL                              | HTTPS URL                      | Notes                                                                            |
+| --------------------- | -------------------------------- | ------------------------------ | -------------------------------------------------------------------------------- |
+| **Website**           | http://localhost:3000            | https://website.localhost      | Auth via Clerk                                                                   |
+| **API Health**        | http://localhost:5000/health     | https://api.localhost/health   | Shows dependency status                                                          |
+| **exp Health**        | http://localhost:5002/api/health | —                              | Config service diagnostics                                                       |
+| **exp Admin**         | http://localhost:5002/admin      | —                              | Config editor (local only)                                                       |
+| **Cosmos emulator**   | http://localhost:8081            | https://cosmosdb.localhost     | vNext emulator endpoint                                                          |
+| **CosmosDB Explorer** | http://localhost:1234            | —                              | vNext emulator data explorer                                                     |
+| **Azurite Blobs**     | http://localhost:10000           | https://azurite-blob.localhost | Blob storage (public read)                                                       |
+| **SQL Server**        | localhost:8082                   | —                              | User: `sa`; password comes from shell variable `MSSQL_SA_PASSWORD`               |
+| **Redis**             | localhost:6379                   | —                              | Local password authentication is enabled; use the injected runtime configuration |
+| **Healthchecks**      | —                                | https://health.localhost       | Healthchecks dashboard                                                           |
+| **Traefik Dashboard** | http://localhost:8080            | https://traefik.localhost      | Reverse proxy routes                                                             |
 
 ### How config flows locally
 
-1. **exp** loads `config.docker.json` at startup (contains all config keys)
+1. **exp** loads `config.docker.json` at startup (contains all config keys). Its
+   [key catalog](../../sites/exp.arolariu.ro/config/catalog.py) lists the keys that each application may read
 2. **API** fetches its indexed configuration values from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
-3. **Website** fetches config keys on demand from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
-4. **Ordinary website config values** use the server-declared refresh interval in the process-local cache, with stale fallback while its
-   circuit breaker is open
-5. **Feature flags** invalidate their config cache before each read and fall back to their defined defaults when exp is unavailable
-6. Changes via the **admin UI** become visible after the affected consumer refreshes or invalidates its cache
+3. **Website** loads `http://exp:8080/api/v1/run-time?for=website` at startup and fetches any other key on demand from `/api/v1/config`,
+   both through `EXP_PROXY_URL`
+4. **Website values loaded at startup** stay fixed until it restarts; keys fetched on demand use the server-declared refresh interval in the
+   process-local cache, with stale fallback while its circuit breaker is open
+5. **Feature flags** come from exp as well; in the run-time document, a flag that is not stored is `false`
+6. Changes via the **admin UI** reach a consumer only when it next fetches the key
 
 ### Changing config at runtime
 
-Open http://localhost:5002/admin to view and edit config values. Changes are ephemeral (reset on container restart). Consumers may retain a
-value until its current refresh interval expires; feature-flag reads refresh on each request.
+Open http://localhost:5002/admin to view and edit config values. Changes are ephemeral: exp drops them when it reloads `config.docker.json`,
+after its 300-second refresh interval or on restart. The API fetches its keys again every 300 seconds; the website keeps the values it
+loaded at startup until it restarts. For a lasting change, edit `config.docker.json`.
 
 ## Container runtime engines
 
@@ -497,7 +526,7 @@ Browser ──HTTPS──▸ Traefik (:443) ──HTTP──▸ website (:3000)
 3. Traefik's **file provider** loads the cert via `traefik/dynamic/tls.yml`
 4. `npm run dev:selfhost` generates the HTTPS routers into `traefik/dynamic/selfhost-services.yml` (each with `tls: {}`) and the stop action
    removes the file; Traefik presents the mkcert cert. Compose `traefik.*` labels are not read because there is no Docker provider
-5. HTTP→HTTPS redirect is enabled on the `:80` entrypoint
+5. Every generated router listens only on the HTTPS entrypoint (`:443`), so use the `https://` URLs
 
 ### Available HTTPS routes
 
@@ -525,7 +554,7 @@ without needing a real domain, DNS, or public internet access.
 Windows hosts file entries are optional and require administrator approval:
 
 ```
-127.0.0.1  traefik.localhost website.localhost api.localhost health.localhost
+127.0.0.1  traefik.localhost website.localhost api.localhost health.localhost cosmosdb.localhost azurite-blob.localhost
 ```
 
 > Use: Add-Content -Path "C:\Windows\System32\drivers\etc\hosts" -Value "`n# arolariu.ro local development (Traefik HTTPS)`n127.0.0.1
@@ -544,15 +573,19 @@ npm run dev:selfhost -- --engine rancher
 
 ## Troubleshooting
 
-| Issue                   | Solution                                                                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Port conflicts          | Ensure ports 80, 443, 8080, 1234, 3000, 5000, 5002, 6379, 8081, 8082, and 10000–10002 are free                                        |
-| `exp` not starting      | Check `config.docker.json` exists and is valid JSON                                                                                   |
-| Clerk auth errors       | Verify Clerk keys in `Frontend/.env` match your Clerk dashboard                                                                       |
-| Scan images not loading | Ensure the current selfhost bootstrap configured Azurite CORS and the required container                                              |
-| Invoice creation fails  | Check CosmosDB containers exist with correct partition keys                                                                           |
-| API health unhealthy    | Use the root application logs first, then inspect the owning Storage or Management Compose project for the first unhealthy dependency |
-| Container build stale   | Use `npm run containers:compose -- --engine rancher --file infra/Local/Backend/docker-compose.yml -- up -d --build --force-recreate`  |
+This table covers selfhost. For Aspire, see [Troubleshooting Aspire mode](../../DEVELOPMENT.md#troubleshooting-aspire-mode).
+
+| Issue                   | Solution                                                                                                                                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Port conflicts          | Ensure ports 80, 443, 8080, 1234, 3000, 5000, 5002, 6379, 8081, 8082, and 10000–10002 are free                                                                                                                                                                                  |
+| `exp` not starting      | Check `config.docker.json` exists and is valid JSON. exp also starts with a file it cannot read, but then it serves no keys and the API stops                                                                                                                                   |
+| Clerk auth errors       | Use one matching Clerk pair in `Frontend/.env`, `config.docker.json`, and `sites/arolariu.ro/.env`, then rebuild the frontend image                                                                                                                                             |
+| Scan images not loading | Ensure the current selfhost bootstrap configured Azurite CORS and the required container                                                                                                                                                                                        |
+| Invoice creation fails  | Check CosmosDB containers exist with correct partition keys                                                                                                                                                                                                                     |
+| API health unhealthy    | Use the root application logs first, then inspect the owning Storage or Management Compose project for the first unhealthy dependency. The usual cause is an endpoint in `config.docker.json` that still names `localhost`, or a password that differs from `MSSQL_SA_PASSWORD` |
+| API keeps restarting    | Set `Endpoints:Observability:Telemetry` in `config.docker.json` to an empty string; any other value must be an Azure Monitor connection string                                                                                                                                  |
+| Start or stop refused   | An existing `mssql` or `cosmosdb` container uses other storage. Copy its data out before you remove it; see [Create local config files](#3-create-local-config-files)                                                                                                           |
+| Container build stale   | Use `npm run containers:compose -- --engine rancher --file infra/Local/Backend/docker-compose.yml -- up -d --build --force-recreate`                                                                                                                                            |
 
 ### Viewing logs
 

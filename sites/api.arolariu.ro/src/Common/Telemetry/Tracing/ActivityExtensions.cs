@@ -53,10 +53,6 @@ public static class ActivityExtensions
   // Business domain semantic conventions (custom)
   private const string InvoiceIdKey = "invoice.id";
   private const string InvoiceUserIdKey = "invoice.user_id";
-  private const string InvoiceMerchantIdKey = "invoice.merchant_id";
-  private const string InvoiceItemCountKey = "invoice.item_count";
-  private const string InvoiceTotalAmountKey = "invoice.total_amount";
-  private const string InvoiceCurrencyKey = "invoice.currency";
   private const string MerchantIdKey = "merchant.id";
   private const string MerchantNameKey = "merchant.name";
   private const string UserIdKey = "user.id";
@@ -118,48 +114,6 @@ public static class ActivityExtensions
     if (userId.HasValue && userId.Value != Guid.Empty)
     {
       activity?.SetTag(InvoiceUserIdKey, userId.Value.ToString());
-    }
-    return activity;
-  }
-
-  /// <summary>
-  /// Sets detailed invoice information for comprehensive trace enrichment.
-  /// </summary>
-  /// <param name="activity">The activity to enrich.</param>
-  /// <param name="invoiceId">The invoice identifier.</param>
-  /// <param name="userId">The user identifier.</param>
-  /// <param name="merchantId">The merchant identifier.</param>
-  /// <param name="itemCount">The number of items in the invoice.</param>
-  /// <param name="totalAmount">The total amount of the invoice.</param>
-  /// <param name="currency">The currency code (e.g., "USD", "EUR", "RON").</param>
-  /// <returns>The enriched activity for method chaining.</returns>
-  public static Activity? SetInvoiceDetails(
-      this Activity? activity,
-      Guid invoiceId,
-      Guid userId,
-      Guid? merchantId = null,
-      int? itemCount = null,
-      decimal? totalAmount = null,
-      string? currency = null)
-  {
-    activity?.SetTag(InvoiceIdKey, invoiceId.ToString());
-    activity?.SetTag(InvoiceUserIdKey, userId.ToString());
-
-    if (merchantId.HasValue && merchantId.Value != Guid.Empty)
-    {
-      activity?.SetTag(InvoiceMerchantIdKey, merchantId.Value.ToString());
-    }
-    if (itemCount.HasValue)
-    {
-      activity?.SetTag(InvoiceItemCountKey, itemCount.Value);
-    }
-    if (totalAmount.HasValue)
-    {
-      activity?.SetTag(InvoiceTotalAmountKey, totalAmount.Value);
-    }
-    if (!string.IsNullOrWhiteSpace(currency))
-    {
-      activity?.SetTag(InvoiceCurrencyKey, currency);
     }
     return activity;
   }
@@ -348,31 +302,6 @@ public static class ActivityExtensions
 
     activity.AddEvent(new ActivityEvent(eventName, tags: tags));
     return activity;
-  }
-  #endregion
-
-  #region Span Linking Methods
-  /// <summary>
-  /// Creates a new activity with a link to a parent trace context, useful for async/batch operations.
-  /// </summary>
-  /// <param name="source">The activity source to create the activity from.</param>
-  /// <param name="name">The name of the new activity.</param>
-  /// <param name="linkedContext">The activity context to link to.</param>
-  /// <param name="kind">The kind of activity (default: Internal).</param>
-  /// <returns>A new activity with the specified link.</returns>
-  /// <remarks>
-  /// Links are useful when an operation is triggered by multiple parent operations
-  /// or when processing batched items that originated from different traces.
-  /// </remarks>
-  public static Activity? StartActivityWithLink(
-      this ActivitySource source,
-      string name,
-      ActivityContext linkedContext,
-      ActivityKind kind = ActivityKind.Internal)
-  {
-    ArgumentNullException.ThrowIfNull(source);
-    var links = new[] { new ActivityLink(linkedContext) };
-    return source.StartActivity(name, kind, default(ActivityContext), links: links);
   }
   #endregion
 }

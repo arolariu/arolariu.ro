@@ -41,9 +41,12 @@ This infrastructure solution deploys a complete web application platform on Azur
 - **📦 Storage**: Storage accounts, Container Registry, SQL Database, Cosmos DB
 - **📊 Observability**: Log Analytics, Application Insights
 - **🤖 AI Services**: Azure AI Foundry (AIServices account + project)
-- **🌍 Web Applications**: Main site, API, Dev, Exp (configuration proxy), CV (SvelteKit), Docs (Docusaurus)
+- **🌍 Web Applications**: Main site, API, Dev, Exp (configuration service), CV (SvelteKit), Docs (Docusaurus)
 - **🔗 Bindings**: Custom domains, Managed certificates
 - **🔑 RBAC**: Resource-scoped role assignments for all identities
+
+The `status-arolariu-ro*` templates in `sites/` and `bindings/` are not connected to `facade.bicep`. The live status site runs on a Static
+Web App that these templates do not manage.
 
 ### **🎯 Key Features**
 
@@ -81,8 +84,9 @@ This infrastructure solution deploys a complete web application platform on Azur
 3. **Set the exp.arolariu.ro App Registration client ID**
 
    Replace the `expEntraAppClientId` placeholder in `main.bicepparam` (the file shows the `az ad app create` command that creates the
-   registration). `main.bicepparam` is the canonical parameters file; it also sets `resourceGroupName = 'arolariu-rg'`,
-   `resourceGroupLocation = 'francecentral'` and `resourceGroupAuthor`.
+   registration, and the [exp README](../../../sites/exp.arolariu.ro/README.md) describes how to finish it). `main.bicepparam` is the
+   canonical parameters file; it also sets `resourceGroupName = 'arolariu-rg'`, `resourceGroupLocation = 'francecentral'` and
+   `resourceGroupAuthor`.
 
 4. **Deploy the infrastructure** (from `infra/Azure/Bicep`)
    ```bash
@@ -92,22 +96,24 @@ This infrastructure solution deploys a complete web application platform on Azur
      --parameters main.bicepparam
    ```
 
-No GitHub workflow deploys these templates; deployment is manual via the Azure CLI. See the [Deployment Guide](./DEPLOYMENT_GUIDE.md) for
-details.
+No GitHub workflow deploys these templates; deployment is manual via the Azure CLI. Read the [Deployment Guide](./DEPLOYMENT_GUIDE.md)
+before you run it: a deployment overwrites some live values, several steps are manual, and an existing environment needs its stored
+`resourceDeploymentDate`.
 
 ### **Parameters**
 
-| Parameter                | Type   | Default      | Description                                                       |
-| ------------------------ | ------ | ------------ | ----------------------------------------------------------------- |
-| `resourceGroupName`      | string | — (required) | Name of the resource group (1-90 chars)                           |
-| `resourceGroupAuthor`    | string | — (required) | Author of the deployment (5-100 chars)                            |
-| `resourceGroupLocation`  | string | — (required) | Azure region for deployment                                       |
-| `resourceDeploymentDate` | string | `utcNow()`   | Deployment timestamp; seeds the resource-name prefix              |
-| `expEntraAppClientId`    | string | — (required) | Entra ID App Registration client ID for exp.arolariu.ro Easy Auth |
+| Parameter                | Type   | Default      | Description                                                                                                   |
+| ------------------------ | ------ | ------------ | ------------------------------------------------------------------------------------------------------------- |
+| `resourceGroupName`      | string | — (required) | Name of the resource group (1-90 chars)                                                                       |
+| `resourceGroupAuthor`    | string | — (required) | Author of the deployment (5-100 chars)                                                                        |
+| `resourceGroupLocation`  | string | — (required) | Azure region for deployment                                                                                   |
+| `resourceDeploymentDate` | string | `utcNow()`   | Deployment timestamp; seeds the resource-name prefix. Pass the stored value to update an existing environment |
+| `expEntraAppClientId`    | string | — (required) | Entra ID App Registration client ID for exp.arolariu.ro Easy Auth                                             |
 
 **Allowed Regions**: `francecentral`, `northeurope`, `westeurope`, `swedencentral`
 
-The AI Foundry account is always deployed to `swedencentral`, regardless of `resourceGroupLocation`.
+The AI Foundry account is always deployed to `swedencentral` and the Static Web Apps to `westeurope`, regardless of `resourceGroupLocation`.
+Front Door and DNS are global.
 
 ## 📁 **Module Structure**
 
@@ -133,6 +139,9 @@ infra/Azure/Bicep/
 ├── 📁 storage/                      # Storage, SQL, NoSQL, Container Registry
 └── 📁 types/                        # User-defined types
 ```
+
+[`infra/Azure/ARM`](../ARM/) holds an older compiled copy of these templates. Nothing deploys it and nothing keeps it up to date, so always
+work from the Bicep files.
 
 ### **Module Dependencies**
 
@@ -174,7 +183,7 @@ The `bicepconfig.json` file provides:
 - ✅ **31 linting rules** for code quality
 - ✅ **Experimental features** (compileTimeImports, userDefinedConstraints, symbolicNameCodegen, sourceMapping)
 - ✅ **Standardized formatting** (2-space indentation)
-- ✅ **Security rules** (no hardcoded values)
+- ✅ **Security rules** (secure parameters, no secrets in outputs, no hardcoded URLs or locations), all enforced as errors
 
 ### **Naming Convention**
 
@@ -185,7 +194,8 @@ var resourceConventionPrefix = 'q${substring(uniqueString(resourceDeploymentDate
 ```
 
 `resourceDeploymentDate` defaults to `utcNow()` and `main.bicepparam` does not set it, so a deployment that does not pin it computes a new
-prefix and therefore new resource names. Modules append a fixed suffix to the prefix (shown as `<prefix>`):
+prefix and therefore new resource names. To update an existing environment, pass the value of the resource group's `deploymentDate` tag (see
+[Basic Deployment](./DEPLOYMENT_GUIDE.md#basic-deployment)). Modules append a fixed suffix to the prefix (shown as `<prefix>`):
 
 | Resource                | Name                                                                               |
 | ----------------------- | ---------------------------------------------------------------------------------- |
@@ -201,9 +211,12 @@ prefix and therefore new resource names. Modules append a fixed suffix to the pr
 | Application Insights    | `<prefix>-insights`                                                                |
 | AI Foundry account      | `<prefix>-ai-foundry`                                                              |
 | Front Door profile      | `<prefix>-afd`                                                                     |
+| Front Door WAF policy   | `productionWAF` (fixed)                                                            |
 | DNS zone                | `arolariu.ro` (fixed)                                                              |
 | App Services            | `www-arolariu-ro`, `api-arolariu-ro`, `dev-arolariu-ro`, `exp-arolariu-ro` (fixed) |
 | Static Web Apps         | `docs-arolariu-ro`, `cv-arolariu-ro` (fixed)                                       |
+
+Do not rename a site. The workflows deploy to it by name, and a new name creates a new, empty resource.
 
 ## 📊 **Deployment Flow**
 
@@ -220,6 +233,8 @@ prefix and therefore new resource names. Modules append a fixed suffix to the pr
 9. **🤖 AI** - Azure AI Foundry (no dependencies)
 10. **🔒 RBAC** - 9 resource-scoped role-assignment modules (after their target resources)
 
+The numbered comments in `facade.bicep` are only a reading order. They list a Configuration dependency for AI that does not exist.
+
 ## 🛠️ **Development**
 
 ### **Local Development**
@@ -233,8 +248,10 @@ prefix and therefore new resource names. Modules append a fixed suffix to the pr
 2. **Validate templates**
 
    ```bash
-   az bicep build --file main.bicep
+   az bicep build --file main.bicep --stdout > /dev/null
    ```
+
+   `--stdout` keeps the compiled `main.json` out of this folder. Git does not ignore that file.
 
 3. **Run linting**
    ```bash
@@ -247,6 +264,9 @@ prefix and therefore new resource names. Modules append a fixed suffix to the pr
 - ✅ Document all parameters with `@description`
 - ✅ Follow the established naming convention
 - ✅ Add explicit dependencies where needed
+- ✅ Build tags with `createTags(moduleName, deploymentDate)` from `constants/tags.bicep`, and add resource-specific ones with `union()`
+- ✅ Import role IDs from `constants/roles.bicep`, and check the ID first, because
+  [some constant names differ from the role](./rbac/README.md#role-ids-that-differ-from-their-constant-names)
 
 ## 📖 **Documentation**
 
@@ -254,6 +274,7 @@ Each module contains detailed documentation:
 
 - [📖 Deployment Guide](./DEPLOYMENT_GUIDE.md) - Step-by-step deployment and troubleshooting
 - [💰 Cost Optimization](./COST_OPTIMIZATION.md) - Cost breakdown and optimization guidance
+- [🧭 Reference Catalog](../../../.github/instructions/references/bicep.md) - Patterns and constraints for changing a template
 - [📁 ai/](./ai/README.md) - Azure AI Foundry documentation
 - [📁 bindings/](./bindings/README.md) - Custom domain bindings documentation
 - [📁 compute/](./compute/README.md) - App Service Plans documentation
@@ -288,5 +309,5 @@ Each module contains detailed documentation:
 **Author**: Alexandru-Razvan Olariu (<admin@arolariu.ro>)  
 **License**: MIT  
 **Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Status**: Production Ready 🚀

@@ -6,49 +6,17 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Provides source-generated, zero-allocation logging methods for the Common package.
-/// Covers Key Vault configuration loading and configuration proxy refresh workflows.
+/// Covers the configuration proxy refresh workflow.
 /// </summary>
 /// <remarks>
 /// Event ID scheme for the Common package:
 /// <list type="bullet">
-///   <item><c>0–99</c> — OTel setup and Key Vault configuration loading</item>
 ///   <item><c>410_1xx</c> — Configuration proxy refresh lifecycle</item>
 ///   <item><c>410_2xx</c> — Configuration proxy client errors</item>
 /// </list>
 /// </remarks>
 public static partial class Log
 {
-  #region Key Vault and Configuration Loading (0–99)
-
-  /// <summary>
-  /// Logs a critical error when a required configuration option is missing from both configuration files and Key Vault.
-  /// </summary>
-  /// <param name="logger">The logger instance to write the message to.</param>
-  /// <param name="propertyName">The name of the missing configuration property.</param>
-  /// <param name="keyVaultName">The name of the Key Vault that was checked for the missing value.</param>
-  [LoggerMessage(0, LogLevel.Critical,
-    message: "The option {propertyName} is missing from the configuration file AND from the specified Key Vault: {keyVaultName}")]
-  public static partial void LogOptionValueIsCompletelyMissing(this ILogger logger, string propertyName, string keyVaultName);
-
-  /// <summary>
-  /// Logs successful retrieval of a configuration option from Azure Key Vault.
-  /// </summary>
-  /// <param name="logger">The logger instance to write the message to.</param>
-  /// <param name="propertyName">The name of the configuration property that was loaded.</param>
-  /// <param name="keyVaultName">The name of the Key Vault from which the value was retrieved.</param>
-  [LoggerMessage(1, LogLevel.Information, "The option {propertyName} was loaded from a Key Vault: {keyVaultName}.")]
-  public static partial void LogOptionValueFromKeyVault(this ILogger logger, string propertyName, string keyVaultName);
-
-  /// <summary>
-  /// Logs successful retrieval of a configuration option from local configuration files.
-  /// </summary>
-  /// <param name="logger">The logger instance to write the message to.</param>
-  /// <param name="propertyName">The name of the configuration property that was loaded from files.</param>
-  [LoggerMessage(2, LogLevel.Information, "The option {propertyName} was loaded from the configuration file.")]
-  public static partial void LogOptionValueFromConfiguration(this ILogger logger, string propertyName);
-
-  #endregion
-
   #region Configuration Proxy Refresh (410_1xx)
 
   /// <summary>
@@ -83,17 +51,6 @@ public static partial class Log
     Level = LogLevel.Warning,
     Message = "Config refresh returned no config values. Config and feature snapshots unchanged.")]
   public static partial void LogBootstrapMissing(this ILogger logger);
-
-  /// <summary>
-  /// Logs the successful update of the feature snapshot cache during a refresh cycle.
-  /// </summary>
-  /// <param name="logger">The logger instance.</param>
-  /// <param name="featureCount">The number of feature flags in the updated snapshot.</param>
-  [LoggerMessage(
-    EventId = 410_107,
-    Level = LogLevel.Information,
-    Message = "Feature snapshot cache updated with {FeatureCount} feature flag(s).")]
-  public static partial void LogFeatureSnapshotUpdated(this ILogger logger, int featureCount);
 
   #endregion
 

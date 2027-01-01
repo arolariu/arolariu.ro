@@ -87,7 +87,7 @@ Endpoints own:
 
 - route/query/body binding;
 - claims and caller-access decisions already established at the adapter;
-- DTO-to-domain and domain-to-response mapping;
+- DTO-to-domain and domain-to-response mapping, except the product-update and analysis request DTOs, which Processing maps;
 - typed HTTP results and safe `ProblemDetails`;
 - read versus write cancellation classification;
 - endpoint Activity context and privacy.
@@ -107,6 +107,10 @@ Each service uses its existing TryCatch/classifier partial:
 3. classify only direct dependency failures;
 4. add bounded telemetry without payload data.
 
+The classifier lives in the service's `*.Exceptions.cs` partial. For validation helpers and retained empty extension points, follow
+[RFC 2003](../rfc/2003-the-standard-implementation.md#validation-and-exception-classification). Preserve the existing partial boundaries
+rather than adding new empty files for symmetry.
+
 Endpoint handlers catch cancellation before general exceptions. Reads observe request abort. Writes use the application-owned
 timeout/shutdown scope so a client disconnect does not abandon a mutation. Other failures use `ExceptionToHttpResultMapper`, which selects
 the deepest classifiable marker and returns non-leaking RFC 7807 details.
@@ -122,13 +126,19 @@ Azure Queue Storage owns delivery, not workflow state:
 - renewal failure cancels in-flight work and surfaces a dependency failure;
 - partial success is persisted before the current message is deleted;
 - deletion occurs before failed-only replacement enqueue;
-- the terminal attempt deletes without publishing another replacement.
+- the terminal attempt deletes without publishing another replacement;
+- a message can run more than once, because its result is saved before it is deleted, so a capability must tolerate a repeated run.
 
 Do not add a poison queue, database workflow-state store, or alternate retry order without an approved architecture change.
 
 ## Dependency injection
 
-Registrations live once in the owning Invoices module and are grouped by role. Ordinary Brokers and services are scoped.
+Registrations live once in the owning Invoices module, `src/Invoices/Modules/WebApplicationBuilderExtensions.cs`, and are grouped by role.
+Ordinary Brokers and services are scoped. The SDK clients `CosmosClient` and `AzureOpenAIClient` are singletons. The category catalogs are
+embedded resources that load once, so they need no registration.
+
+When you add a service or a Broker, update the graph in [RFC 2003](../rfc/2003-the-standard-implementation.md#exact-dependency-graph) and
+the architecture tests in the same change.
 
 Constructor architecture tests and real service-collection resolution answer different questions: reflection pins dependency direction,
 while resolution proves implementation choice and lifetime.
@@ -145,6 +155,8 @@ Use the smallest current evidence for the changed boundary:
 - DTO/endpoint tests for serialized fields and HTTP outcomes;
 - Activity listeners and privacy tests for trace lineage and safe tags.
 
+[RFC 2003](../rfc/2003-the-standard-implementation.md#testing-approach) names the suites for each boundary.
+
 Do not replace repository modules or the behavior owner with a fake and claim that the real boundary was proven.
 
 ## Live source pointers
@@ -156,6 +168,7 @@ Do not replace repository modules or the behavior owner with a fake and claim th
 - `sites/api.arolariu.ro/src/Invoices/Brokers/`
 - `sites/api.arolariu.ro/src/Invoices/Endpoints/`
 - `sites/api.arolariu.ro/src/Invoices/Workers/AnalysisWorker.cs`
+- `sites/api.arolariu.ro/src/Invoices/Modules/WebApplicationBuilderExtensions.cs`
 - `sites/api.arolariu.ro/src/Common/Http/`
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/`
 

@@ -1,7 +1,7 @@
 # Python and FastAPI Review
 
-Use for changes under `sites/exp.arolariu.ro`. Read its local guide, Python instruction/catalog, live route/config/security/telemetry
-owners, and current pytest configuration.
+Use for changes under `sites/exp.arolariu.ro`, the configuration service. Read its local guide, Python instruction/catalog, live
+route/config/security/telemetry owners, and current pytest configuration.
 
 ## FastAPI and authorization boundaries
 
@@ -15,7 +15,7 @@ owners, and current pytest configuration.
 ## Configuration and process state
 
 - Preserve local/Azure source precedence, explicit labels, default versus per-label caches, refresh timing, and import-time catalog
-  construction.
+  construction. The [Python catalog](../../../instructions/references/python.md) documents the order of both feature-flag readers.
 - Check synchronized snapshot mutation, detached copies, cache growth, and stale state across requests/tests.
 - Pydantic models must retain extra-field, frozen/mutability, alias, default/required, and serialization contracts.
 - Lazy Azure/telemetry imports should not become eager cycles or make local startup require cloud dependencies.

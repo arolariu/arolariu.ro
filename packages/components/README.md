@@ -17,7 +17,7 @@
 _A comprehensive collection of React components built on [Base UI](https://base-ui.com/) primitives, styled with CSS Modules, and designed
 for modern applications that demand both beauty and performance._
 
-[🚀 Get Started](#-quick-start) • [📖 Documentation](#-component-catalog) • 🎨 Hosted Storybook demos (Coming soon) •
+[🚀 Get Started](#-quick-start) • [📖 Documentation](#-component-catalog) • 🎨 Storybook demos (run locally) •
 [💡 Examples](#-usage-examples) • [🤝 Contributing](#-contributing)
 
 </div>
@@ -29,20 +29,22 @@ for modern applications that demand both beauty and performance._
 **For Developers Who Care About Quality**
 
 - **🎨 Beautiful by Default** - Carefully designed components that look great out of the box
-- **♿ Accessibility First** - Built on Base UI primitives with strong keyboard and screen reader support
+- **♿ Accessibility First** - Built on Base UI primitives and native semantics, targeting WCAG 2.2 A/AA
 - **🧩 CSS Modules Architecture** - Scoped `.module.css` styling inside the library
 - **🌈 OKLCH Design Tokens** - Theme every component with `--ac-*` CSS custom properties such as `--ac-primary` and `--ac-radius-md`
-- **⚡ Performance Optimized** - Tree-shakeable exports, minimal bundle impact, and source maps included
-- **🔧 Developer Experience** - Full TypeScript support, comprehensive docs, and debugging tools
+- **⚡ Performance Optimized** - Tree-shakeable: one subpath export per component, side effects limited to CSS files, and source maps
+  included
+- **🔧 Developer Experience** - Full TypeScript support, documented public APIs, the original source in the package, and a
+  [debugging guide](./DEBUGGING.md)
 - **🌙 Flexible Theming** - Light and dark mode via `.dark` or `[data-theme="dark"]`
 - **🚀 Modern Stack** - React 19 only, ESM, SSR compatible, built with RSLib
 
-The current package version is owned by [`package.json`](./package.json).
+The current package version is owned by [`package.json`](./package.json). [CHANGELOG.md](./CHANGELOG.md) lists the changes of every release.
 
 ### Version 3
 
-**3.0.0** is a breaking release. Read [MIGRATION.md](./MIGRATION.md) for the complete **2.4 → 3** defaults/ref/value/render/error changes,
-exact Toast and Command examples, retained extensions and historical v0 → v1 guide.
+**3.0.0** is a breaking release. Read [MIGRATION.md](./MIGRATION.md) for the **2.4 → 3** defaults/ref/value/render/error changes, exact
+Toast and Command examples, retained extensions and historical v0 → v1 guide.
 
 The Base UI peer minimum becomes **`^1.9`** (2.4 accepted `^1`). React and ReactDOM peers are now **`^19`**. Package-owned components
 receive DOM refs as ordinary React 19 props. React 18, `asChild`, deprecated aliases and the callable toast facade are no longer supported.
@@ -61,8 +63,9 @@ npm test
 
 The default command builds the package, creates and extracts a real local npm archive, and runs the complete Vitest suite with
 `AROLARIU_COMPONENTS_PACKED_ROOT` set to that extraction. Packed ESM/declaration/style and private-import contracts therefore run in the
-existing release workflow's `npm test` step instead of silently skipping. The command uses the already-installed real peers, performs no
-dependency installation or publication, and removes only its own temporary extraction when the run finishes or is interrupted
+release workflow instead of silently skipping: it runs `npm run test:packed`, the same gate, and publishes the exact tarball that passed.
+Set `AROLARIU_COMPONENTS_PACK_OUTPUT` to a directory to keep the tested tarball. The command uses the already-installed real peers, performs
+no dependency installation or publication, and removes only its own temporary extraction when the run finishes or is interrupted
 (Ctrl+C/`SIGINT` or `SIGTERM` is forwarded to the running step and the command exits `130`/`143`). A forced kill cannot clean up, so the
 root `.gitignore` ignores `packages/components/.packed-contract-*/`. Public declarations and story-only payload exclusion are checked
 against actual archive files, not source aliases.
@@ -79,10 +82,10 @@ documentation contracts and reports its diagnostics on failure. DOM tests use Ha
 instances; setup clears both between tests.
 
 The complete source unit run requires 99% lines and functions, 98% statements, and 95% branches across authored runtime code in `src/`,
-including unimported modules and interactive canvas components. Nonbehavioral declarations, fixtures, tests, stories, configuration,
-generated files, re-export-only modules, and static motion tokens are excluded. The packed run retains its separate import-discovered
-coverage policy (80% branches and 95% for the other three metrics) and verifies the actual archive. PR hygiene runs assertions without
-coverage; use the complete workspace unit command to check the source gate.
+including unimported modules and interactive canvas components. Nonbehavioral declarations, mocks, tests, stories, configuration, generated
+files, re-export-only modules, and static motion tokens are excluded. The packed run retains its separate import-discovered coverage policy
+(80% branches and 95% for the other three metrics) and verifies the actual archive. PR hygiene runs assertions without coverage; use the
+complete workspace unit command to check the source gate.
 
 ### Caller attribute escape hatch
 
@@ -108,18 +111,18 @@ application style objects or a styling dependency.
 - Button's icon sizes require `aria-label` or `aria-labelledby`, and `ButtonProps` is a union: extend it with `type X = ButtonProps & {…}`,
   not an interface. Links stay native `<a>` elements styled with `buttonVariants()` rather than Button render targets.
 - Toasts persist until closed unless `timeout` is set (it defaults to `0`; v2.4 dismissed after 5000 ms), and visual effects settle five
-  seconds after first scrolling into view unless `loop`. See MIGRATION for every changed default, removed toast option and generated
-  control.
+  seconds after first scrolling into view unless `loop`. See MIGRATION for changed defaults, removed toast options and generated controls.
 - Root collision names are intentional: component `FieldError` versus `RHFFieldError`; native `Label` versus `RechartsLabel`; canonical
   `Toast` versus `ToastData`; original `DirectionProvider`/`useDirection` with `TextDirection`.
 
 All supported runtime values, public named types and defined component namespaces are explicitly exposed at the root, with short
-component/hook/utility subpaths. Supported non-deprecated chart aliases and existing RHF pass-throughs are retained. Private underscore
-modules may be packed transitively but are blocked as public entrypoints, including through the retained nested dist wildcard.
+component/hook/utility subpaths; only the translated DayPicker locales are subpath-only (`@arolariu/components/calendar-locales`). Supported
+non-deprecated chart aliases and existing RHF pass-throughs are retained. Private underscore modules may be packed transitively but are
+blocked as public entrypoints, including through the retained nested dist wildcard.
 
 ## 🚀 Quick Start
 
-Get up and running with @arolariu/components in under 2 minutes.
+Get up and running with @arolariu/components: install the package and its peers, load the stylesheet once, then import components.
 
 ### Installation
 
@@ -129,6 +132,8 @@ npm install @arolariu/components
 # Peer dependencies (install if not already in your project)
 npm install react@^19 react-dom@^19 @base-ui/react@^1.9 "motion@^13 || ^14" react-hook-form@^7 recharts@^3.8
 ```
+
+All peers are required: the form components use React Hook Form, the charts use Recharts, and the visual effects use Motion.
 
 ### Basic Setup
 
@@ -173,7 +178,8 @@ import "@arolariu/components/styles";
 import {Button, Card} from "@arolariu/components";
 ```
 
-`@arolariu/components/styles` provides design tokens only. Component CSS is loaded automatically when you import components.
+`@arolariu/components/styles` provides design tokens only. Component CSS is loaded automatically when you import components. The token
+stylesheet contains no reset, so your own elements keep their styles.
 
 ### Optional Theme Overrides
 
@@ -195,13 +201,17 @@ import {Button, Card} from "@arolariu/components";
 }
 ```
 
+Load this stylesheet after `@arolariu/components/styles`. With the dark selector on `<html>`, your `:root` values then also replace the
+package's dark values. Repeat a token in the dark rule when it needs another value there, as `--ac-primary-emphasis` does above.
+
 **That's it.** 🎉 You bring your app layout styles with CSS Modules, and the library provides component styling and tokens.
 
 ---
 
 ## 📖 Component Catalog
 
-Explore representative components below. The live public inventory is owned by `src/index.ts`, package exports, and `src/components/ui/`.
+Explore representative components below. The line under each table names the other components of its group; import them the same way, from
+`@arolariu/components/<name>`. The live public inventory is owned by `src/index.ts`, package exports, and `src/components/ui/`.
 
 ### 🎨 Layout & Structure
 
@@ -211,6 +221,8 @@ Explore representative components below. The live public inventory is owned by `
 | **AspectRatio** | Maintain consistent aspect ratios       | `@arolariu/components/aspect-ratio` |
 | **Separator**   | Visual dividers for content sections    | `@arolariu/components/separator`    |
 | **Resizable**   | Split panes with resizable dividers     | `@arolariu/components/resizable`    |
+
+Also in this group: `accordion`, `collapsible` and `scroll-area`.
 
 ### 🎭 Interactive Elements
 
@@ -222,6 +234,8 @@ Explore representative components below. The live public inventory is owned by `
 | **Select**   | Dropdown selection menus                  | `@arolariu/components/select`   |
 | **Slider**   | Range input controls                      | `@arolariu/components/slider`   |
 
+Also in this group: `button-group`, `copy-button`, `flip-button`, `ripple-button` and `toggle`.
+
 ### 🧭 Navigation
 
 | Component          | Description                    | Import                                 |
@@ -231,6 +245,8 @@ Explore representative components below. The live public inventory is owned by `
 | **NavigationMenu** | Complex dropdown navigation    | `@arolariu/components/navigation-menu` |
 | **Sidebar**        | Collapsible side navigation    | `@arolariu/components/sidebar`         |
 | **Menubar**        | Application and editor menus   | `@arolariu/components/menubar`         |
+
+Also in this group: `command`, `context-menu`, `dropdown-menu`, `pagination` and `toolbar`.
 
 ### 📦 Overlays & Dialogs
 
@@ -242,6 +258,8 @@ Explore representative components below. The live public inventory is owned by `
 | **Tooltip**    | Contextual information on hover                                                         | `@arolariu/components/tooltip`    |
 | **DropDrawer** | Responsive menu that becomes a drawer on narrow viewports (`presentation` overrides it) | `@arolariu/components/dropdrawer` |
 
+Also in this group: `alert-dialog`, `drawer` and `hover-card`.
+
 ### 📊 Data Display
 
 | Component    | Description                                            | Import                          |
@@ -251,6 +269,8 @@ Explore representative components below. The live public inventory is owned by `
 | **Avatar**   | User profile pictures and placeholders                 | `@arolariu/components/avatar`   |
 | **Badge**    | Status indicators and labels                           | `@arolariu/components/badge`    |
 | **Chart**    | Data visualization components                          | `@arolariu/components/chart`    |
+
+Also in this group: `carousel`, `item`, `kbd`, `meter`, `stepper` and `timeline`.
 
 Version 3 also adds the `NativeSelect`, `Attachment`, `Bubble`, `Marker` and `Message` families and exposes Base UI's direction context.
 These are domain-independent native/composed display APIs, not upload controls or an AI/chat SDK. Callers supply text, data and policy.
@@ -268,6 +288,8 @@ These are domain-independent native/composed display APIs, not upload controls o
 | **Textarea**    | Multi-line text input areas        | `@arolariu/components/textarea`     |
 | **ToggleGroup** | Coordinated toggle button groups   | `@arolariu/components/toggle-group` |
 
+Also in this group: `checkbox-group`, `combobox`, `label`, `native-select` and `number-field`.
+
 ### 💬 Feedback & Status
 
 | Component    | Description                     | Import                          |
@@ -277,6 +299,9 @@ These are domain-independent native/composed display APIs, not upload controls o
 | **Skeleton** | Loading state placeholders      | `@arolariu/components/skeleton` |
 | **Toast**    | Base UI-backed toast system     | `@arolariu/components/toast`    |
 | **Spinner**  | Loading indicators              | `@arolariu/components/spinner`  |
+
+Also in this group: `async-boundary`, `card-skeleton`, `empty`, `error-boundary`, `form-skeleton`, `list-skeleton`, `loading-overlay` and
+`table-skeleton`.
 
 Card/Form/List/Table skeleton layouts keep their native div refs and defaults. Every count is a finite nonnegative integer ≤ 10,000; table
 total cells **including its optional default-visible header** are also capped at 10,000. Invalid/over-limit inputs throw RangeError before
@@ -293,8 +318,23 @@ that region).
 | **FireworksBackground** | Particle explosion effects      | `@arolariu/components/fireworks-background` |
 | **GradientBackground**  | Dynamic gradient animations     | `@arolariu/components/gradient-background`  |
 
-**Storybook demos:** Hosted demos are coming soon. To browse the stories locally, run `npm run storybook` in `packages/components`
-(Storybook serves on port 6006).
+Also in this group: `background-beams` and `hole-background`, the text effects `counting-number`, `gradient-text`, `highlight-text` and
+`typewriter`, and the `scratcher` reveal card.
+
+**Storybook demos:** There is no hosted build. To browse the stories locally, run `npm run storybook` in `packages/components` (Storybook
+serves on port 6006).
+
+### 🪝 Hooks & Utilities
+
+Hooks and utilities have their own subpaths too, such as `@arolariu/components/useMediaQuery`.
+
+| Group                    | Imports                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **State & timing**       | `useControllableState`, `useDebounce`, `useEventCallback`, `useInterval`, `useLocalStorage`, `usePrevious`, `useThrottle`, `useTimeout`       |
+| **Screen & preferences** | `useBreakpoint`, `useColorScheme`, `useIsMobile`, `useMediaQuery`, `usePrefersContrast`, `useReducedMotion`, `useWindowSize`                  |
+| **DOM & accessibility**  | `useAnnounce`, `useClipboard`, `useFocusManager`, `useFocusVisible`, `useId`, `useIntersectionObserver`, `useMergedRefs`, `useOnClickOutside` |
+| **Building blocks**      | `direction`, `focus-scope`, `visually-hidden`                                                                                                 |
+| **Utilities**            | `utilities` (`cn()` joins class names), `color-conversion-utilities` (hex and HSL helpers), `calendar-locales`                                |
 
 ---
 
@@ -312,6 +352,9 @@ that region).
   `markerVariants`, `navigationMenuTriggerStyle`, `tabsListVariants`, `toggleVariants`) follow the same rule.
 - CSS custom properties now use the `--ac-*` prefix.
 
+MIGRATION has the [step-by-step guide from v0.x to 1.0](./MIGRATION.md#-historical-migration-guide-v0x--v10). Apply its
+[2.4 → 3 section](./MIGRATION.md#v24-to-v3) as well.
+
 ---
 
 ## 🏗️ Architecture
@@ -319,7 +362,8 @@ that region).
 ### Primitives
 
 - **Base layer**: [`@base-ui/react`](https://base-ui.com/) provides the primitive building blocks
-- **Composition**: Base UI's `render` prop is the preferred composition API
+- **Composition**: Base UI's `render` prop is the only composition API. Most Base UI-backed parts accept it; charts, visual effects and
+  layout parts such as Card, Table and Alert render their own elements
 - **React 19 contract**: refs are props; deprecated compatibility adapters are not shipped
 
 ### Styling
@@ -345,7 +389,8 @@ that region).
   - `--ac-chart-1`
 - Dark mode is activated with either:
   - a `.dark` class
-  - or a `[data-theme="dark"]` attribute
+  - or a `[data-theme="dark"]` attribute (a `ChartConfig` entry's `theme.dark` color is the exception: it applies only under `.dark`)
+- The package does not follow the system setting by itself; the `useColorScheme` hook reads it
 
 ### Build & Distribution
 
@@ -366,6 +411,8 @@ import {enUS, fr, ro} from "@arolariu/components/calendar-locales"; // Translate
 ---
 
 ## 💡 Usage Examples
+
+[EXAMPLES.md](./EXAMPLES.md) has more recipes, such as validated forms, a data table, a sidebar and error handling.
 
 ### Building a Login Form
 
@@ -551,7 +598,7 @@ modules you use.
 
 **Bundle Impact**
 
-- Individual components: typically a few KB gzipped
+- Sizes are not tracked in this repository: measure your own build with your bundler's analyzer
 - Full library: importable as ESM
 - With tree shaking: only pay for what you use
 
@@ -583,7 +630,9 @@ export function CustomButton({icon, children, className, ...props}: CustomButton
 
 ### Server-Side Rendering (SSR)
 
-Compatible with **Next.js**, **Remix**, and other SSR frameworks.
+Works with the **Next.js** App Router, which the repository website uses. Other SSR frameworks are not tested here; they need a bundler that
+processes CSS imported from npm packages. Server Components can render the components directly, because the modules that need the browser
+carry `"use client"`.
 
 ```tsx
 // app/page.tsx
@@ -597,6 +646,27 @@ export default function HomePage() {
         <Button>Server-rendered Button</Button>
       </CardContent>
     </Card>
+  );
+}
+```
+
+Load the tokens, choose the theme and render one `Toaster` in the root layout:
+
+```tsx
+// app/layout.tsx
+import "@arolariu/components/styles";
+import {Toaster} from "@arolariu/components/toast";
+
+export default function RootLayout({children}: Readonly<{children: React.ReactNode}>) {
+  return (
+    <html
+      lang='en'
+      data-theme='dark'>
+      <body>
+        {children}
+        <Toaster />
+      </body>
+    </html>
   );
 }
 ```
@@ -706,7 +776,7 @@ cd arolariu.ro
 # 2. Install dependencies
 npm install
 
-# 3. Start the component development environment
+# 3. Rebuild the package on every change (for Storybook, run `npm run storybook` in packages/components)
 npm run dev:components
 
 # 4. Make your changes, test, and build
@@ -801,7 +871,7 @@ copies of the Software...
 
 **Alexandru-Razvan Olariu**
 
-Senior Software Engineer passionate about creating beautiful, accessible user interfaces and developer tools.
+Software engineer, solution architect and mentor, passionate about creating beautiful, accessible user interfaces and developer tools.
 
 - 🌐 **Website**: [arolariu.ro](https://arolariu.ro)
 - 💻 **GitHub**: [@arolariu](https://github.com/arolariu)

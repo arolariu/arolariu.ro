@@ -52,39 +52,16 @@ internal static class WebApplicationExtensions
   /// <remarks>
   /// <para>
   /// This method configures the middleware pipeline in the following order:
-  /// </para>
-  /// <para>
-  /// <strong>1. Static Files:</strong> Serves static content (CSS, JS, images) before other middleware
-  /// to optimize performance and reduce unnecessary processing.
-  /// </para>
-  /// <para>
-  /// <strong>2. HTTPS Redirection:</strong> Automatically redirects HTTP requests to HTTPS for security,
-  /// ensuring all communication is encrypted in production environments.
-  /// </para>
-  /// <para>
-  /// <strong>3. Request Localization:</strong> Enables multi-language support by detecting and setting
-  /// the appropriate culture based on request headers, query parameters, or cookies.
-  /// </para>
-  /// <para>
-  /// <strong>4. CORS (Cross-Origin Resource Sharing):</strong> Applies the "AllowAllOrigins" policy
-  /// to enable cross-origin requests from web applications hosted on different domains.
-  /// Note: This permissive policy should be restricted in production environments.
-  /// </para>
-  /// <para>
-  /// <strong>5. Swagger Documentation:</strong> Configures OpenAPI/Swagger endpoints for API documentation
-  /// and interactive testing interface, enhancing developer experience and API discoverability.
-  /// </para>
-  /// <para>
-  /// <strong>6. Health Checks:</strong> Exposes the "/health" endpoint with detailed health information
-  /// formatted for consumption by monitoring tools and health check dashboards.
-  /// </para>
-  /// <para>
-  /// <strong>7. Terms and Conditions Endpoint:</strong> Maps a simple GET endpoint to retrieve
-  /// terms and conditions from configuration, supporting legal compliance requirements.
-  /// </para>
-  /// <para>
-  /// <strong>8. Authentication Services:</strong> Integrates authentication middleware and policies
-  /// through the Auth module, enabling secure access to protected resources.
+  /// <list type="number">
+  ///   <item><description>Exception handling, which turns unhandled exceptions into problem details.</description></item>
+  ///   <item><description>Health telemetry suppression, before routing.</description></item>
+  ///   <item><description>HTTPS redirection.</description></item>
+  ///   <item><description>Authentication and authorization, through the Auth module.</description></item>
+  ///   <item><description>Request timeouts, CORS, rate limiting, and security headers.</description></item>
+  ///   <item><description>Static files and request localization.</description></item>
+  ///   <item><description>Swagger, Swagger UI, and the OpenAPI document.</description></item>
+  ///   <item><description>The <c>/health</c> and <c>/terms</c> endpoints.</description></item>
+  /// </list>
   /// </para>
   /// </remarks>
   /// <exception cref="ArgumentNullException">

@@ -4,7 +4,9 @@ This solution's VS 2026 setup is tuned for **Aspire-mode** full-stack developmen
 
 ## F5 starts everything
 
-Open `arolariu.slnx`, then set AppHost (`tooling/src/AppHost`) as the startup project. F5 launches:
+Complete the [Quick Start](../DEVELOPMENT.md#quick-start) once: the AppHost stops at startup without
+`sites/exp.arolariu.ro/config.docker.json`. Then open `arolariu.slnx` and set AppHost (`tooling/src/AppHost`) as the startup project. F5
+launches:
 
 1. Aspire's native infrastructure containers (SQL Server, Cosmos vNext emulator, Azurite, Redis) via `tooling/src/AppHost/Program.cs`
 2. Native processes: exp (Python uvicorn), API (.NET), Website (Next.js), CV (SvelteKit), docs (Docusaurus), status (SvelteKit),
@@ -23,7 +25,7 @@ Open `arolariu.slnx`, then set AppHost (`tooling/src/AppHost`) as the startup pr
 
 ## What VS 2026 handles "best-effort"
 
-- JS/TS editing in the `.esproj`-backed frontend sites: works, but heavy refactoring is faster in VS Code
+- JS/TS editing in the `.esproj`-backed frontend sites (website, CV, docs, status): works, but heavy refactoring is faster in VS Code
 - Node debug attach for `npm run dev` processes: works via "Attach to Process"
 - Python debug: works via Aspire's Python integration
 

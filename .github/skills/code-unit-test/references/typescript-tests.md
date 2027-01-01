@@ -6,8 +6,10 @@ pointer before imitating it because test configuration and application boundarie
 
 ## Select the Runtime Boundary First
 
-The nearest `vitest.config.ts` is authoritative. The root configuration is only a base: the website, CV, and status projects merge different
-plugins, aliases, environments, setup files, include patterns, and coverage ownership into it.
+The nearest Vitest configuration is authoritative. The root configuration is only a base that the applications and the component library
+extend with their own plugins, aliases, environments, setup files, include patterns, and coverage. The website splits its suites into the
+`website`, `website-lean`, and `server-http` projects, and status into `status-logic` (Node) and `status-app` (jsdom); check which project
+includes a file before choosing its boundary.
 
 | Behavior under test                                                   | Smallest useful boundary                            | Harness                                          | Keep real                                                      |
 | --------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
@@ -38,7 +40,7 @@ smaller test that removes the owner of the behavior is not stronger evidence.
 
 `packages/components/src/components/ui/button.test.tsx` contains useful role/name and disabled-interaction cases for the real Base UI
 wrapper. `sites/status.arolariu.ro/src/lib/components/table/UptimeBar.test.ts` shows a Svelte component exposing one accessible button per
-bucket and exact hover payloads. Do not copy their weaker test-id or class-name assertions when a semantic outcome is available.
+bucket and exact hover payloads. Do not copy the button suite's class-name assertions when a semantic outcome is available.
 
 Server Components are not made unit-testable by mocking Next internals. Characterize their private pure/server helper where that is the real
 owner, or use the route/build/integration boundary. Keep an App Router page's metadata, auth, server data, and serialization graph real when
@@ -82,9 +84,11 @@ demonstrates deterministic RAF callbacks, a controlled clock, target changes dur
 teardown. Its current cleanup-only “does not throw” assertion is not a pattern to extend; a new cleanup regression should spy on the exact
 pending frame identifier and prove it is canceled.
 
-Keep SvelteKit virtual modules and browser APIs available before import-time singleton code runs. The CV setup installs `localStorage` at
-setup-module scope because `useTheme.svelte.ts` constructs its singleton during import. The CV configuration maps `$app/*` virtual modules
-to test-environment shims. Those are framework/runtime boundaries, not permission to replace local hooks, components, or data modules.
+Keep SvelteKit virtual modules and browser APIs available before import-time singleton code runs. The CV setup file clears the DOM
+environment's `localStorage` before each test; because `useTheme.svelte.ts` constructs its singleton during import, its initialization cases
+call `vi.resetModules()` and import the module again. The CV configuration maps `$app/environment`, `$app/navigation`, `$app/state`, and
+`$service-worker` to test-environment shims. Those are framework/runtime boundaries, not permission to replace local hooks, components, or
+data modules.
 
 ## Pure Node and Worker Tests
 
@@ -92,7 +96,8 @@ Use the Node environment for code that owns filesystem, child-process, worker, o
 merely because the repository's base runner has a DOM default.
 
 - Prefer an exported pure decision surface from an effectful worker. `scripts/workers/lint.worker.test.ts` executes `stepsForTarget` and
-  verifies the ordered labels without spawning tools or pretending to test Piscina.
+  verifies the ordered labels; one case also runs the CV check step through stand-in `npm`/`npx` executables on `PATH` and asserts the
+  propagated exit code. It does not test Piscina or the real linters.
 - Exercise a real, stable platform boundary when economical. `scripts/workers/shell.test.ts` uses the running Node executable for the
   available-tool path and a deterministic impossible name for the failure path.
 - For filesystem orchestration, isolate all writes to a test-owned disposable directory and remove it in teardown.
@@ -101,7 +106,7 @@ merely because the repository's base runner has a DOM default.
 - A worker result must remain structured-cloneable. Test the serializable input/result contract separately from tool execution and thread
   startup.
 - Dynamic-import, config lookup, cache-file naming, platform shim, and fail-fast behavior belong to the module that owns those decisions. A
-  test of the exported step list does not prove child-process execution, worker thread loading, or the external tool.
+  test of the exported step list does not prove worker thread loading or the external tool.
 
 ## External-Only Substitution
 
@@ -116,11 +121,13 @@ Allowed seams are the system outside the repository behavior being asserted:
 | Storage engine     | Configured IndexedDB implementation                                              | Real adapter/store serialization, merge, removal, and hydration |
 | Filesystem/process | Test-owned directory or real stable executable                                   | Public files/result/exit classification and cleanup             |
 
+The root configuration resets and restores mocks between tests, so configure an approved double in `beforeEach`.
+
 Do not add or retain `vi.mock` for `@/...`, relative application modules, stores, actions, parsers, contexts, or `@arolariu/components`. The
-website Vitest aliases that redirect repository server modules to `tests/stubs/**` are migration debt: root `AGENTS.md` says to mock only
-true external boundaries and not to mock repository modules, although `sites/arolariu.ro/tests/README.md` presents those stubs as Tier 1 of
-the website mock architecture. Likewise, `sites/status.arolariu.ro/src/lib/api/fetchStatusData.test.ts` currently replaces the neighboring
-`mockData` repository module; its cache cases are useful behavior inventory, but that replacement is not a seam to copy.
+`legacyServerAliases` that redirect repository server modules to `tests/stubs/**` for the `website` Vitest project are migration debt, as
+`sites/arolariu.ro/tests/README.md` also states. The `server-http` project is the model for server entry points: it runs the real actions,
+configuration, JWT signing, and transport, and substitutes only Clerk, HTTP, and the Azure SDK.
+`sites/status.arolariu.ro/src/lib/api/fetchStatusData.test.ts` likewise keeps the real cache and guards and stubs only `fetch`.
 
 ## Timing, Cleanup, Races, Hydration, and Transport
 
@@ -144,7 +151,7 @@ owning store and persistence middleware rather than a storage-module replacement
 ## Colocation and Sensitivity
 
 - Website and component-library tests use sibling `*.test.ts` or `*.test.tsx`; Svelte tests remain beside the `.svelte`/`.svelte.ts` owner;
-  Node script tests remain beside the script.
+  Node script tests remain beside the script. Playwright uses `*.spec.tsx` in the website and `*.spec.ts` in the CV, docs, and status sites.
 - Reuse typed deterministic builders only when they expose the invariant. Prefer a minimal inline fixture when a broad builder hides it.
 - Use contrasting inputs for distinct public branches, exact callback arguments/counts, and negative assertions for forbidden work.
 - Avoid broad snapshots, `toBeDefined`, arbitrary sleeps, final-state-only assertions, or coverage-only branches that do not express a

@@ -128,6 +128,7 @@ docs pipeline.
 - `docs/rfc/1002-comprehensive-jsdoc-documentation-standard.md`
 - `docs/rfc/2004-comprehensive-xml-documentation-standard.md`
 - `.github/agent-governance/operating-protocol.md`
+- `sites/docs.arolariu.ro/scripts/generate-llms-txt.ts`, which lists every RFC page in the site's `llms.txt`
 
 **Why representative**
 

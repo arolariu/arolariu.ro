@@ -2,6 +2,7 @@
 
 - **Status**: [Draft | Proposed | Accepted | Implemented | Deprecated]
 - **Date**: YYYY-MM-DD
+- **Last Updated** (optional): YYYY-MM-DD
 - **Authors**: [Author Name(s)]
 - **Related Components**: [Component paths or names]
 - **Related RFCs** (optional): [RFC NNNN (Short title), ...]
@@ -73,7 +74,7 @@ Show the proposed API interfaces:
 
 ## 3. Implementation Examples
 
-Provide concrete code examples showing how the solution would be used:
+Provide concrete code examples showing how the solution would be used. Prefer an excerpt from the live source, with its path:
 
 ```typescript
 // Example usage
@@ -128,6 +129,9 @@ Discuss security implications:
 - Potential vulnerabilities and mitigations
 - Compliance requirements (GDPR, LGPD, etc.)
 
+This repository is public. Do not describe an open vulnerability here; report it as the
+[security policy](https://github.com/arolariu/arolariu.ro/blob/main/SECURITY.md) describes.
+
 ---
 
 ## 7. Testing Strategy
@@ -170,6 +174,8 @@ Provide step-by-step migration instructions:
 
 List documentation that needs to be created or updated:
 
+- [ ] RFC indexes: `docs/rfc/README.md` and `docs/README.md`
+- [ ] [Root `AGENTS.md` RFC map](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md#rfc-map)
 - [ ] API documentation
 - [ ] User guides
 - [ ] Architecture diagrams
@@ -188,7 +194,7 @@ List potential future enhancements or related work:
 
 ## 11. References
 
-List relevant references:
+List relevant references. Links that leave `docs/` must be absolute GitHub URLs, or the documentation site build fails:
 
 - [Link 1]
 - [Link 2]

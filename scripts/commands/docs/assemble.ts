@@ -581,7 +581,7 @@ export const assembleDocumentation: Effect.Effect<DocumentationAssemblyResult, D
         });
         yield* writeLandingPage({
           dir: pythonDir,
-          title: "Experimental service (Python)",
+          title: "Configuration service (Python)",
           summary:
             "Internal documentation for `exp.arolariu.ro`, a FastAPI configuration-proxy service. Extracted from Google-style docstrings via `pydoc-markdown`.",
           routeBase: "/internals/experimental",

@@ -7,7 +7,7 @@ telemetry collection and analysis. Visualization uses Azure Monitor dashboards w
 
 The observability module creates a monitoring solution that:
 
-- **Collects application telemetry** from the main website, the API and the exp service through Application Insights
+- **Collects application telemetry** from the main website, the API and the exp configuration service through Application Insights
 - **Provides centralized logging** through Log Analytics workspace
 - **Enables application monitoring** with Application Insights
 - **Supports visualization** through Azure Monitor dashboards with Grafana (portal-managed, no deployed resource)
@@ -38,7 +38,7 @@ graph TB
     subgraph "Data Sources"
         WEB_MAIN[arolariu.ro<br/>Main Website]
         WEB_API[api.arolariu.ro<br/>API Service]
-        WEB_EXP[exp.arolariu.ro<br/>Experimental Service]
+        WEB_EXP[exp.arolariu.ro<br/>Configuration Service]
     end
 
     subgraph "Telemetry Collection"
@@ -90,8 +90,9 @@ graph TB
     class LOGS,METRICS,TRACES,EVENTS data
 ```
 
-The development site (`dev.arolariu.ro`) is not wired to Application Insights: its only app setting is `AZURE_CLIENT_ID`. No diagnostic
-settings, alert rules or workbooks are deployed, so Azure resource logs (Front Door, App Service, Storage) do not reach the workspace.
+The development site (`dev.arolariu.ro`) is not wired to Application Insights: its only app setting is `AZURE_CLIENT_ID`, so it sends no
+telemetry to Azure. No diagnostic settings, alert rules or workbooks are deployed, so Azure resource logs (Front Door, App Service, Storage)
+do not reach the workspace.
 
 ## 🔧 **Configuration**
 
@@ -135,7 +136,7 @@ module observabilityDeployment 'observability/deploymentFile.bicep' = {
 
 - **SKU**: PerGB2018 (pay-per-GB ingestion)
 - **Retention**: 30 days
-- **Daily cap**: 3GB (cost control)
+- **Daily cap**: 3GB (cost control), so data can be missing on a busy day
 - **Access**: Public network access enabled
 - **Permissions**: Resource-based access control
 
@@ -149,9 +150,7 @@ module observabilityDeployment 'observability/deploymentFile.bicep' = {
 **Cost Management:**
 
 ```bicep
-workspaceCapping: {
-  dailyQuotaGb: 3  // Prevents unexpected costs
-}
+workspaceCapping: { dailyQuotaGb: json('3') } // Prevents unexpected costs
 ```
 
 ### **Application Insights**
@@ -175,7 +174,8 @@ workspaceCapping: {
 **Sampling Strategy:**
 
 - **30% sampling**: Reduces costs while maintaining statistical significance
-- **Fixed-rate sampling**: Consistent data collection
+- **Ingestion sampling**: Applied by the Application Insights resource (`SamplingPercentage: 30`) when the data arrives, not by the
+  application SDKs
 
 ## 🔍 **Monitoring Capabilities**
 
@@ -187,7 +187,8 @@ or `TelemetryClient`:
 - **Website** (`sites/arolariu.ro/src/instrumentation.server.ts`): the OpenTelemetry Node SDK (`NodeSDK`) with the
   `@azure/monitor-opentelemetry-exporter` trace, metric and log exporters, configured from `APPLICATIONINSIGHTS_CONNECTION_STRING`
 - **API** (`sites/api.arolariu.ro/src/Common/Telemetry/`): `AddAzureMonitorTraceExporter`, `AddAzureMonitorMetricExporter` and
-  `AddAzureMonitorLogExporter`, using the connection string from `ApplicationOptions.ApplicationInsightsEndpoint`
+  `AddAzureMonitorLogExporter`, using the connection string from `ApplicationOptions.ApplicationInsightsEndpoint` (the
+  `Endpoints:Observability:Telemetry` configuration value)
 - **exp** (`sites/exp.arolariu.ro/telemetry/`): OpenTelemetry with the Azure Monitor trace, metric and log exporters, configured from
   `APPLICATIONINSIGHTS_CONNECTION_STRING`
 
@@ -251,25 +252,27 @@ dependencies
 This module deploys no alert rules; the following are recommendations.
 
 ```bicep
-// Example: High error rate alert
-resource errorRateAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
-  name: 'high-error-rate'
+// Example: Failed request alert
+resource failedRequestsAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
+  name: 'failed-requests'
   location: 'Global'
   properties: {
-    description: 'Alert when error rate exceeds 5%'
+    description: 'Alert when more than 5 requests fail within 5 minutes'
     severity: 2
     enabled: true
+    scopes: [applicationInsights.id]
     evaluationFrequency: 'PT1M'
     windowSize: 'PT5M'
     criteria: {
       'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
       allOf: [
         {
-          name: 'ErrorRate'
+          criterionType: 'StaticThresholdCriterion'
+          name: 'FailedRequests'
           metricName: 'requests/failed'
           operator: 'GreaterThan'
           threshold: 5
-          timeAggregation: 'Average'
+          timeAggregation: 'Count'
         }
       ]
     }
@@ -294,7 +297,8 @@ resource errorRateAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
 | Application Insights | 30% sampling, web app type | €10-20                  |
 | **Total**            |                            | **€25-45**              |
 
-\*Estimates based on moderate application traffic. Costs scale with data volume.
+\*Estimates based on moderate application traffic. Costs scale with data volume. Application Insights stores its data in the workspace, so
+the two rows overlap.
 
 ### **Cost Optimization Strategies**
 
@@ -328,9 +332,12 @@ services:
       - APPLICATIONINSIGHTS_CONNECTION_STRING=${APPINSIGHTS_CONNECTION_STRING}
 ```
 
+The website and exp read this variable. The API ignores it and uses `Endpoints:Observability:Telemetry`, which it gets from exp. Before the
+first local run, empty that value in `config.docker.json`, or the API stops at startup.
+
 ### **Infrastructure Diagnostics**
 
-Example only — no module currently deploys diagnostic settings:
+Example only — no module currently deploys diagnostic settings. Each one is a new resource with its own ingestion cost:
 
 ```bicep
 // Enable diagnostics for App Service
@@ -357,14 +364,14 @@ resource appServiceDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01
 
 ### **Data Retention Management**
 
-- **Automatic cleanup**: 30-day Log Analytics workspace retention automatically purges old data
+- **Automatic cleanup**: The workspace purges data after 30 days; Application Insights is configured for 90 days
 - **Archive options**: Export historical data to storage accounts
 - **Compliance**: Adjust retention for regulatory requirements
 
 ### **Performance Tuning**
 
 ```kusto
-// Identify expensive queries
+// Billable ingestion volume by solution
 Usage
 | where TimeGenerated > ago(1d)
 | where IsBillable == true
@@ -382,7 +389,8 @@ none of their outputs).
 ### **Integration Points**
 
 - **Sites Module**: The main website, API and exp App Services receive `APPLICATIONINSIGHTS_CONNECTION_STRING` from the
-  `appInsightsConnectionString` output (the dev site does not)
+  `appInsightsConnectionString` output (the dev site does not). The API code does not read that setting; it uses the
+  `Endpoints:Observability:Telemetry` configuration value, which you [fill in by hand](../configuration/README.md#seeded-key-values)
 - **Network Module**: Not configured — no diagnostic settings are deployed for Front Door
 - **Storage Module**: Not configured — no diagnostic settings are deployed for Storage
 - **Identity Module**: All three UAMIs (frontend, backend, infrastructure) receive Monitoring Metrics Publisher on Application Insights
@@ -400,12 +408,12 @@ none of their outputs).
 
 ### **Common Issues**
 
-| Issue                    | Symptoms                   | Solution                                                                              |
-| ------------------------ | -------------------------- | ------------------------------------------------------------------------------------- |
-| **No telemetry data**    | Empty Application Insights | Verify `APPLICATIONINSIGHTS_CONNECTION_STRING` and the OpenTelemetry exporter setup   |
-| **High ingestion costs** | Unexpected billing         | Check daily cap and sampling configuration                                            |
-| **Missing logs**         | Incomplete log data        | No diagnostic settings are provisioned by Bicep; add them if resource logs are needed |
-| **Query performance**    | Slow KQL queries           | Optimize queries and add time filters                                                 |
+| Issue                    | Symptoms                   | Solution                                                                                                                |
+| ------------------------ | -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **No telemetry data**    | Empty Application Insights | Check `APPLICATIONINSIGHTS_CONNECTION_STRING` (website, exp) or `Endpoints:Observability:Telemetry` (API, seeded empty) |
+| **High ingestion costs** | Unexpected billing         | Check daily cap and sampling configuration                                                                              |
+| **Missing logs**         | Incomplete log data        | No diagnostic settings are provisioned by Bicep; add them if resource logs are needed                                   |
+| **Query performance**    | Slow KQL queries           | Optimize queries and add time filters                                                                                   |
 
 ## 📚 **References**
 
@@ -418,5 +426,5 @@ none of their outputs).
 ---
 
 **Module Version**: 3.0.0\
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

@@ -8,7 +8,8 @@ guide and matching instructions; this resource adds review-specific failure mode
 - Unknown HTTP/provider/storage data must pass through the real runtime parser before domain state. A cast or partial object fallback can
   turn contract drift into later UI corruption.
 - Browser-callable Server Actions require input validation, established authentication/authorization, shared transport/error mapping, and a
-  stable discriminated result.
+  stable discriminated result. The [RPC boundary decisions](../../react-server-action/references/rpc-boundary-decisions.md) describe each
+  step.
 - Public package barrels, default exports required by frameworks/workers, and literal/discriminated TypeScript shapes are runtime or
   consumer contracts, not import-style preferences.
 - A client graph must not receive `server-only` imports, secrets, provider clients, request objects, or non-serializable RSC props.
@@ -45,8 +46,9 @@ hook arrangement.
 ## Test evidence
 
 Tests must execute the repository owner of the behavior. Module aliases, repository fakes, or mocks that replace the
-parser/store/action/component being reviewed cannot prove it. Check changed branches, negative outcomes, cleanup, and transport/public
-shape - not private implementation details.
+parser/store/action/component being reviewed cannot prove it; the
+[mock-boundary catalog](../../code-unit-test/references/mock-boundary-catalog.md) lists the allowed doubles. Check changed branches,
+negative outcomes, cleanup, and transport/public shape - not private implementation details.
 
 Live authorities include the TypeScript, React, frontend, component, Svelte, and local project instructions plus the matching `code-*` and
 React skills.

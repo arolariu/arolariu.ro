@@ -6,8 +6,9 @@
  * Pure logic — no `Worker`, no Comlink. `createWorkerHost` glues this to the
  * transport. Tests use fake timers to drive idle scheduling deterministically.
  *
- * **State semantics:** see spec §6.1. The `ready` state is the only one
- * accepting calls; `idle`/`starting` queue work; `dead`/`disposed` reject it.
+ * **State semantics:** The `ready` state is the only one accepting calls;
+ * `idle`/`starting` queue work; `dead`/`disposed` reject it. The workers
+ * README describes the full lifecycle.
  *
  * **Lazy reboot:** when the idle timer fires we call `onIdle` but do **not**
  * change the public state — `createWorkerHost` silently disposes the worker

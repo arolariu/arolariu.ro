@@ -15,6 +15,8 @@ consumers, and the nearest sibling test before applying any pattern below.
 | Management façade                    | Management service                                          | `IInvoiceProcessingService`                              | Delegation through the application boundary and Management classification                                          |
 | Broker provider mapping              | Real Broker and provider-neutral contract                   | Provider SDK client/transport only                       | Wire/provider record mapping, provider call, cancellation, and any error translation owned by that Broker contract |
 | HTTP result or DTO shape             | Real DTO mapper, endpoint, or `ExceptionToHttpResultMapper` | Downstream Management contract where needed              | Status, `ProblemDetails`, exact serialized fields, safe detail, or cancellation result                             |
+| Caller access and caller-scoped data | Access rule, response projection, and handler               | Management contract, for the handler                     | Every access outcome, and that other callers' data is removed                                                      |
+| Worker loop                          | `AnalysisWorker` and its scope per poll                     | Management contract                                      | Fresh scope per poll, survival of a failed iteration, and shutdown                                                 |
 | Constructor graph                    | Real reflected service types                                | None                                                     | Exact approved direct dependencies and adapter-to-Management direction                                             |
 | Registration/lifetime                | Real service collection and owning registration extension   | Only unavoidable external configuration/provider clients | Resolution, implementation, scope/lifetime, and worker scope behavior                                              |
 
@@ -24,7 +26,8 @@ classification being asserted.
 
 ## MSTest shape and AAA discipline
 
-- Use the current public `[TestClass]`/`[TestMethod]` shape and name methods `Method_Condition_Expected`.
+- Use the current public `[TestClass]`/`[TestMethod]` shape and name methods `Method_Condition_Expected`. Document public test types and
+  members: the test projects inherit warnings as errors from `sites/api.arolariu.ro/Directory.Build.props`.
 - Keep one visible Arrange, Act, and Assert story. Explicit `// Arrange`, `// Act`, and `// Assert` sections are useful when setup is
   non-trivial, as demonstrated by `InvoiceResponseTransportContractTests` and `InvoiceEndpointsTelemetryPrivacyTests`.
 - Arrange deterministic identifiers, timestamps, provider records, and aggregate state. Change only the value that selects the branch under
@@ -46,18 +49,23 @@ Read the exact method's live `*.Exceptions.cs` before choosing inner-depth asser
 | Current path                                           | Expected identity behavior                                                                                                  |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | Invoice Storage Foundation                             | The Foundation outer directly retains the injected Broker exception as `InnerException`.                                    |
+| Orchestration `Classify`                               | The Orchestration outer retains the Foundation exception's inner cause, not the injected Foundation outer.                  |
 | Processing `Classify` for ordinary Orchestration calls | The Processing outer generally retains the Orchestration exception's inner cause, not the injected Orchestration outer.     |
 | Processing `ClassifyAnalysis`                          | Analysis paths can retain the injected Orchestration outer, with its cause one level deeper.                                |
 | Management `Classify`                                  | Marker scanning chooses the Management category but the Management outer retains the injected Processing exception.         |
 | Shared HTTP mapper                                     | It walks the whole chain and maps the deepest classifiable exception; it does not preserve only the outer layer's category. |
 
+The [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md#which-inner-exception-survives) owns this
+table's rules.
+
 Keep separate variables such as `injectedDependencyException` and `expectedRetainedCause`, then use `Assert.AreSame` for every identity the
 live classifier promises. `Assert.IsExactInstanceOfType` proves type but not object identity; use it only when identity is not contractual.
 Also assert that an unwrapped wrapper is _not_ the retained inner object when that distinction is the regression risk.
 
-Cancellation is a separate branch. Current TryCatch partials catch `OperationCanceledException` before `Exception` and rethrow it unchanged.
-Assert the exact live subtype when relevant: the retry-delay test currently observes `TaskCanceledException`, while service boundaries
-generally promise uncategorized cancellation rather than a domain failure.
+Cancellation is a separate branch. Current TryCatch partials catch `OperationCanceledException` before `Exception` and rethrow it unchanged,
+except that `AnalysisFoundationService` reports a cancellation its caller did not request as a dependency `TimeoutException`. Assert the
+exact live subtype when relevant: the retry-delay test currently observes `TaskCanceledException`, while service boundaries generally
+promise uncategorized cancellation rather than a domain failure.
 
 ## Async and cancellation assertions
 
@@ -116,11 +124,14 @@ contracts are actually affected. Do not update an architecture expectation merel
   payload/receipt mapping, and renewed pop receipt.
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/DTOs/InvoiceResponseTransportContractTests.cs` — deterministic AAA and
   exact serialized transport shape.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Endpoints/MerchantCollectionAuthorizationTests.cs` and
+  `Integration/InvoiceEndpointsStatusCodeTests.cs` — caller rule and projection, then the real handler's outcomes.
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Workers/` — scope per poll, failed iterations, and cancellation.
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Integration/EndpointCancellationTests.cs` — client disconnect, server timeout,
   and write-scope protocol distinctions.
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceStandardLayeringArchitectureTests.cs` and
   `InvoiceUnifiedLayeringArchitectureTests.cs` — architecture contracts.
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Builders/ClassificationTestData.cs` and `Builders/InvoiceBuilder.cs` —
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Helpers/InvoiceScanTestData.cs` and `Builders/InvoiceBuilder.cs` —
   deterministic invariant builder versus random-data caveat.
 
 The governing intent is in RFC 2001's testing strategy, RFC 2002's observability/testing sections, and RFC 2003's testing and

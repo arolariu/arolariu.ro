@@ -1427,20 +1427,6 @@
           "fast": "Fast"
         }
       },
-      "merchantAnalysisControls": {
-        "capabilitiesLabel": "Capabilities",
-        "customLabel": "Custom",
-        "profilesLabel": "Analysis Profile",
-        "capabilities": {
-          "descriptionGeneration": "Description Generation",
-          "merchantClassification": "Merchant Classification"
-        },
-        "profiles": {
-          "balanced": "Balanced",
-          "comprehensive": "Comprehensive",
-          "fast": "Fast"
-        }
-      },
       "queuedAnalysisNotice": {
         "description": "Your analysis request has been queued and will be processed shortly.",
         "messageIdLabel": "Message ID:",
@@ -2482,30 +2468,6 @@
     },
     "invoices": {
       "editInvoice": {
-        "changeHistory": {
-          "changes": {
-            "categoryUpdated": "Category updated",
-            "descriptionChanged": "Description changed",
-            "importanceChanged": "Importance changed",
-            "markedImportant": "Marked as important",
-            "nameChanged": "Name changed",
-            "paymentTypeChanged": "Payment type changed",
-            "transactionDateChanged": "Transaction date changed",
-            "unmarkedImportant": "Unmarked as important"
-          },
-          "created": "Invoice created",
-          "modified": "Last modified",
-          "pending": "Pending",
-          "time": {
-            "daysAgo": "{days} days ago",
-            "hoursAgo": "{hours} hours ago",
-            "justNow": "Just now",
-            "minutesAgo": "{minutes} minutes ago",
-            "secondsAgo": "{seconds} seconds ago"
-          },
-          "title": "Change History",
-          "unsavedChanges": "Unsaved changes"
-        },
         "editInvoiceContext": {
           "console": {
             "saveFailed": "Failed to save invoice:"
@@ -2671,52 +2633,6 @@
           "tooltips": {
             "createRecipeWithIngredients": "Create a new recipe with these ingredients",
             "generateRecipeUsingAi": "Generate a recipe using AI!"
-          }
-        },
-        "triviaTips": {
-          "banner": {
-            "hint": "Apply these tips to save on your next visit to {merchantName}",
-            "potentialSavingsLabel": "Potential Savings"
-          },
-          "buttons": {
-            "viewMoreSavingsTips": "View More Savings Tips"
-          },
-          "completeLabel": "Invoice is fully complete!",
-          "completeness": "Invoice is {percentage}% complete",
-          "contextActions": {
-            "addDescription": "Add Description",
-            "analyze": "Run Analysis",
-            "setCategory": "Set Category"
-          },
-          "contextTips": {
-            "defaultCategory": "Change the category from 'Uncategorized' to track better",
-            "noCategory": "Set a category to track spending patterns",
-            "noDescription": "Add a description to help you remember this purchase",
-            "noItems": "Run AI analysis to extract items from your receipt",
-            "noRecipes": "AI can suggest recipes based on your grocery items"
-          },
-          "difficulty": {
-            "easy": "Easy",
-            "medium": "Medium"
-          },
-          "disclaimer": "Savings are estimates based on average prices and promotions",
-          "tips": {
-            "bulkPurchase": {
-              "description": "Purchase non-perishable items in bulk to save on per-unit costs.",
-              "title": "Buy in Bulk"
-            },
-            "digitalCoupons": {
-              "description": "Check {merchantName}'s app for digital coupons before shopping.",
-              "title": "Use Digital Coupons"
-            },
-            "loyaltyProgram": {
-              "description": "Sign up for {merchantName}'s loyalty program to earn points on every purchase.",
-              "title": "Join Loyalty Program"
-            }
-          },
-          "title": "Savings Tips",
-          "tooltips": {
-            "estimatedSavings": "Estimated savings with this tip"
           }
         }
       },
@@ -3401,12 +3317,6 @@
           "step3Title": "Create invoices",
           "title": "No scans yet",
           "uploadButton": "Upload Your First Scan"
-        },
-        "groupBanner": {
-          "createInvoice": "Create Invoice",
-          "dismiss": "Dismiss",
-          "subtitle": "Create an invoice from these scans?",
-          "title": "These {count} scans were uploaded together"
         },
         "header": {
           "invoices": "Invoices",
@@ -5179,27 +5089,6 @@
             "description": "Take a photo or upload a PDF of your receipt. Our system supports multiple formats and can process batches of receipts at once.",
             "title": "Upload Your Receipts"
           }
-        }
-      },
-      "preferences": {
-        "currency": "Currency",
-        "defaultView": "Default View",
-        "pageSize": "Items per Page",
-        "save": "Save Preferences",
-        "saved": "Preferences saved successfully",
-        "showStats": "Show statistics on home",
-        "sortBy": "Sort By",
-        "sortOptions": {
-          "amountAsc": "Amount (Low to High)",
-          "amountDesc": "Amount (High to Low)",
-          "dateAsc": "Date (Oldest First)",
-          "dateDesc": "Date (Newest First)",
-          "nameAsc": "Name (A to Z)"
-        },
-        "title": "Invoice Preferences",
-        "views": {
-          "grid": "Grid View",
-          "table": "Table View"
         }
       },
       "shortcuts": {

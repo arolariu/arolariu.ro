@@ -22,23 +22,28 @@ website-specific architecture.
 | `src/app/`                | App Router routes and route-local components                                               |
 | `src/app/**/_actions/`    | Route-local Server Actions, for example `src/app/domains/invoices/_actions/`               |
 | `src/components/`         | Site-wide components shared across routes                                                  |
+| `src/presentation/`       | Shared presentational pieces: the forbidden screen and rich text                           |
+| `src/contexts/`           | Site-wide React Context providers, such as `FontContext`                                   |
 | `src/hooks/`              | Reusable React hooks                                                                       |
 | `src/stores/`             | Persisted global client state                                                              |
 | `src/lib/`                | Shared helpers, including `server-only` modules such as `utils.server.ts` (HTTP transport) |
 | `src/lib/actions/`        | Cross-route Server Actions (cookies, email, user) and the `server-only` config reader      |
+| `src/data/categories/`    | Bundled category catalogs, read through `src/lib/categories/categoryCatalog.ts`            |
 | `src/types/`              | Website domain types                                                                       |
 | `src/workers/`            | Web Worker foundation; see `src/workers/README.md`                                         |
 | `src/styles/`             | Global SCSS architecture                                                                   |
 | `src/i18n/`               | next-intl request configuration                                                            |
 | `messages/`               | Localized messages                                                                         |
 | `emails/`                 | React Email templates; see `emails/readme.md`                                              |
-| `tests/`                  | Vitest stubs and helpers plus Playwright infrastructure; see `tests/README.md`             |
+| `tests/`                  | Vitest setup, stubs, and helpers plus Playwright infrastructure; see `tests/README.md`     |
 | `tests/helpers/builders/` | Shared test builders                                                                       |
+| `src/accessibility/`      | Playwright accessibility audit of the whole site                                           |
+| `scripts/`                | Build, clean, type-check, and standalone-server scripts                                    |
 
 ## Local Verification
 
 Use the website commands owned by root `AGENTS.md`. Select the targeted check that covers the changed behavior; full website tests and
-global lint are final-pass checks.
+global lint are final-pass checks. `DEBUGGING.md` explains how to attach a debugger to the server and the browser.
 
 ## Architecture References
 

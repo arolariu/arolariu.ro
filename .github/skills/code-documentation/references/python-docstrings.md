@@ -2,7 +2,8 @@
 
 Use this reference when documenting Python source in `sites/exp.arolariu.ro`. Derive every contract from the live signature, implementation,
 response model, consumer, and test. The generated API-doc configuration reads selected service modules and applies smart/cross-reference
-processing, so resolvable symbols and accurate module ownership matter.
+processing, so resolvable symbols and accurate module ownership matter. `pydoc-markdown.yml` lists those modules by name, so a new module
+appears in the reference only after it is added there.
 
 ## Match the live local style
 
@@ -119,7 +120,8 @@ Precedence is worth documenting where callers could otherwise misuse the API, bu
 - authorization mode and target selection belong in `security/authz.py`.
 
 Be precise: the single-key config resolver and run-time feature extractor do not inspect the same representations in the same order. Avoid a
-generic "feature flags prefer X" statement detached from the owning function.
+generic "feature flags prefer X" statement detached from the owning function. The
+[Python catalog](../../../instructions/references/python.md) holds the verified order of both readers.
 
 ## Cross-references and examples
 

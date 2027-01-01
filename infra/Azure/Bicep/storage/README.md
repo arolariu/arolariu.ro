@@ -96,6 +96,7 @@ graph TB
     end
 
     WEB_MAIN --> SA
+    WEB_MAIN --> ACR
 
     WEB_API --> SA
     WEB_API --> SQL_SERVER
@@ -103,6 +104,7 @@ graph TB
     WEB_API --> ACR
 
     WEB_DEV --> SA
+    WEB_DEV --> ACR
 
     SA --> BLOB
     SA --> TABLE
@@ -219,10 +221,12 @@ orchestrator does not re-export.
 - Restore policy: Enabled (30 days)
 - Container delete retention: 7 days
 - Blob delete retention: 90 days (no permanent delete)
-- CORS: Configured for production (`arolariu.ro`, `api.arolariu.ro`), `dev.arolariu.ro` and local development (`localhost`) origins
+- CORS: Configured for production (`arolariu.ro`, `api.arolariu.ro`), `dev.arolariu.ro` and local development (`localhost`) origins. The
+  rule for `arolariu.ro` and `dev.arolariu.ro` must keep `PUT`, because browsers upload invoice scans directly
 - Versioning: Enabled
 - Last access time tracking: Enabled (1 day)
-- Container: `invoices` (private), which holds invoice scans that the website uploads through short-lived user-delegation SAS URLs
+- Container: `invoices` (private), which holds invoice scans; browsers upload them through short-lived user-delegation SAS URLs that the
+  website creates
 
 **File Service:**
 
@@ -241,6 +245,8 @@ orchestrator does not re-export.
 
 - Move blobs to cool after 30 days, archive after 90 days, delete after 365 days
 - Delete snapshots after 90 days, versions after 365 days
+- The rule covers every block blob, including invoice scans. An archived blob cannot be read until someone rehydrates it, which can take
+  hours
 
 ### **Azure Container Registry**
 
@@ -262,8 +268,8 @@ orchestrator does not re-export.
 **Container Images:**
 
 - **Frontend applications**: React/Next.js production builds
-- **Backend APIs**: .NET Core application containers
-- **Experimental service**: exp.arolariu.ro (Python/FastAPI) container
+- **Backend APIs**: .NET 10 application containers
+- **Configuration service**: exp.arolariu.ro (Python/FastAPI) container
 
 CI pushes these images from `official-website-build.yml`, `official-api-trigger.yml` and `official-exp-trigger.yml` in `.github/workflows/`.
 
@@ -275,7 +281,10 @@ CI pushes these images from `official-website-build.yml`, `official-api-trigger.
 - **Secondary database**: General Purpose serverless `GP_S_Gen5_2` free offer (32 GB, auto-pause after 60 minutes)
 - **Authentication**: Azure AD integration
 - **TLS**: Minimum version 1.2
-- **Firewall**: No firewall rules are defined in Bicep (public network access enabled)
+- **Firewall**: Public network access is enabled, but Bicep defines no firewall rules; the server rejects connections until you add one for
+  each client, including the API
+- **Deployment order**: Server-level changes share one lock, and parallel changes fail with `ConflictingServerOperation`; keep the explicit
+  `dependsOn` lists in `sqlServer.bicep`
 
 ### **Azure Cosmos DB**
 
@@ -301,9 +310,10 @@ CI pushes these images from `official-website-build.yml`, `official-api-trigger.
 
 **SQL Database:**
 
-- **Authentication**: Azure AD (primary), SQL Auth (fallback)
+- **Authentication**: Azure AD (primary), SQL Auth (fallback). Set a new SQL administrator password after every deployment
 - **Authorization**: The manually run `../rbac/sql-rbac-uami.sql` adds the `backend` and `infra` database users to `db_datareader`,
-  `db_datawriter` and `db_ddladmin`; Bicep assigns only SQL DB Contributor (management) to the backend identity
+  `db_datawriter` and `db_ddladmin` (replace the user names first; see [`../rbac/README.md`](../rbac/README.md#sql-database-users)); Bicep
+  assigns only SQL DB Contributor (management) to the backend identity
 - **Network**: Public endpoint (no private endpoints, VNet rules or IP filters are configured)
 - **Always Encrypted**: Not configured
 
@@ -311,7 +321,8 @@ CI pushes these images from `official-website-build.yml`, `official-api-trigger.
 
 - **Authentication**: Entra ID only (local/key auth disabled)
 - **Authorization**: Bicep assigns only Cosmos DB Operator (management, no data access) to the backend identity; no Cosmos DB SQL role
-  assignment is defined (see [`../rbac/README.md`](../rbac/README.md#role-ids-that-differ-from-their-constant-names))
+  assignment is defined (see [`../rbac/README.md`](../rbac/README.md#role-ids-that-differ-from-their-constant-names)). After the first
+  deployment, give the backend identity a role that reads and writes documents with `az cosmosdb sql role assignment create`
 - **Network**: Public endpoint (no private endpoints, VNet rules or IP filters are configured)
 - **Encryption**: Automatic encryption at rest
 
@@ -376,6 +387,8 @@ keys.
 | `invoices`  | `/UserIdentifier`  | Invoice documents, read and written by the API's Cosmos DB broker  |
 | `merchants` | `/ParentCompanyId` | Merchant documents, read and written by the API's Cosmos DB broker |
 
+The partition keys must match the mapping in the API.
+
 ## 💰 **Cost Considerations**
 
 | Component          | Configuration                                      | Monthly Cost Estimate\* |
@@ -383,9 +396,9 @@ keys.
 | Storage Account    | Standard_LRS, Hot tier                             | €5-15                   |
 | Container Registry | Basic SKU                                          | €15-25                  |
 | SQL Database       | Standard 10 DTU primary, serverless free secondary | €20-40                  |
-| Cosmos DB          | Free tier (provisioned, 1000 RU/s cap)             | €10-30                  |
+| Cosmos DB          | Free tier (provisioned, 1000 RU/s cap)             | €0 (up to 25 GB)        |
 | **Data Transfer**  | Egress costs                                       | €2-10                   |
-| **Total**          |                                                    | **€52-120**             |
+| **Total**          |                                                    | **€42-90**              |
 
 \*Estimates based on moderate usage. Costs scale with data volume and operations.
 
@@ -395,7 +408,7 @@ keys.
 
 - **Lifecycle policies**: Automatically move old data to cool/archive tiers
 - **Reserved capacity**: Pre-purchase storage for predictable workloads
-- **Compression**: Enable compression for blob storage
+- **Compression**: Blob Storage does not compress data itself; compress files before you upload them
 
 **SQL Database:**
 
@@ -426,18 +439,19 @@ roles come from [`../rbac/storage-rbac.bicep`](../rbac/storage-rbac.bicep).
 ### **Application Configuration**
 
 The API reads no storage connection strings from `appsettings*.json`. At startup it loads these App Configuration keys through the exp
-configuration proxy (`sites/api.arolariu.ro/src/Core/Domain/General/Extensions/WebApplicationBuilderExtensions.cs`):
+configuration service (`sites/api.arolariu.ro/src/Core/Domain/General/Extensions/WebApplicationBuilderExtensions.cs`):
 
-| Key                        | Value in Azure                               | API option                            |
-| -------------------------- | -------------------------------------------- | ------------------------------------- |
-| `Endpoints:Database:SQL`   | SQL Database connection string               | `AzureOptions:SqlConnectionString`    |
-| `Endpoints:Database:NoSQL` | Cosmos DB account endpoint                   | `AzureOptions:NoSqlConnectionString`  |
-| `Endpoints:Storage:Blob`   | Blob endpoint (`storageAccountBlobEndpoint`) | `AzureOptions:StorageAccountEndpoint` |
+| Key                        | Value in Azure                                            | API option                            |
+| -------------------------- | --------------------------------------------------------- | ------------------------------------- |
+| `Endpoints:Database:SQL`   | SQL Database connection string                            | `AzureOptions:SqlConnectionString`    |
+| `Endpoints:Database:NoSQL` | Cosmos DB account URL, not a connection string with a key | `AzureOptions:NoSqlConnectionString`  |
+| `Endpoints:Storage:Blob`   | Blob endpoint (`storageAccountBlobEndpoint`)              | `AzureOptions:StorageAccountEndpoint` |
 
 [`../configuration/appConfiguration.json`](../configuration/appConfiguration.json) declares these keys under the `PRODUCTION` and
-`DEVELOPMENT` labels with empty values, so Bicep does not populate them. Resource names are fixed in code: the API uses the `primary` Cosmos
-DB database with its `invoices` and `merchants` containers and the `invoice-analysis` queue, and the website's scan Server Actions upload to
-the `invoices` blob container.
+`DEVELOPMENT` labels with empty values, so Bicep does not populate them (see
+[Seeded Key-Values](../configuration/README.md#seeded-key-values)). Resource names are fixed in code: the API uses the `primary` Cosmos DB
+database with its `invoices` and `merchants` containers and the `invoice-analysis` queue, and the website's scan Server Actions use the
+`invoices` blob container.
 
 ### **Managed Identity Integration**
 
@@ -471,7 +485,7 @@ public class StorageService
 
 **SQL Database:**
 
-- **Automated backups**: 7-day retention with point-in-time restore
+- **Automated backups**: 7-day retention with point-in-time restore (Azure default; Bicep sets no retention policy)
 - **Backup redundancy**: Local (no geo-restore)
 
 **Cosmos DB:**
@@ -539,7 +553,7 @@ az monitor metrics list \
    [`../rbac/container-registry-rbac.bicep`](../rbac/container-registry-rbac.bicep),
    [`../rbac/sql-server-rbac.bicep`](../rbac/sql-server-rbac.bicep) and [`../rbac/cosmos-db-rbac.bicep`](../rbac/cosmos-db-rbac.bicep)
 3. **SQL database users**: Database users for the managed identities are created by manually running `../rbac/sql-rbac-uami.sql`; no Bicep
-   module runs it
+   module runs it. The [Deployment Guide](../DEPLOYMENT_GUIDE.md#4-manual-steps-outside-bicep) lists every manual step in order
 
 ## 🚨 **Troubleshooting**
 
@@ -599,8 +613,7 @@ ORDER BY avg_cpu_time DESC;
 az monitor metrics list \
   --resource "/subscriptions/<subscription-id>/resourceGroups/arolariu-rg/providers/Microsoft.Storage/storageAccounts/<prefix>sacc" \
   --metric "Transactions" \
-  --dimension "ResponseType" \
-  --start-time "2024-01-01T00:00:00Z"
+  --dimension "ResponseType"
 ```
 
 ## 📚 **References**
@@ -615,5 +628,5 @@ az monitor metrics list \
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

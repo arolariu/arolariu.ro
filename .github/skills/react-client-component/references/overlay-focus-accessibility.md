@@ -11,7 +11,8 @@ Open only for a dialog, popover, tooltip, focus entry/return, or focus recovery 
 - Tooltip content supplements an already named trigger; it must also open for keyboard focus, not hover alone, and must not contain required
   interaction.
 - Inspect `packages/components/src/components/ui/dialog.test.tsx` and `packages/components/src/components/ui/tooltip.test.tsx`. If happy-dom
-  cannot prove browser-level focus behavior, retain a focused browser/story check rather than weakening the contract.
+  cannot prove browser-level focus behavior, retain a focused browser/story check rather than weakening the contract. Native `inert` always
+  needs that check: the dialog tests assert Base UI's markers, not the browser's behavior.
 
 ## Focus entry, return, and recovery
 

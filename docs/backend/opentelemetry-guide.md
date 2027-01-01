@@ -5,15 +5,20 @@ source under `src/Common/Telemetry` and current tests own implementation behavio
 
 ## Telemetry layers
 
-| Concern                                 | Current owner                                        |
-| --------------------------------------- | ---------------------------------------------------- |
-| Activity sources and generators         | `src/Common/Telemetry/Tracing/ActivityGenerators.cs` |
-| OpenTelemetry registration              | `src/Common/Telemetry/Tracing/TracingExtensions.cs`  |
-| Shared semantic tag helpers             | `src/Common/Telemetry/Tracing/ActivityExtensions.cs` |
-| Metrics registration/helpers            | `src/Common/Telemetry/Metering/`                     |
-| Logging providers/enrichment            | `src/Common/Telemetry/Logging/`                      |
-| Invoices source-generated events        | `src/Invoices/Modules/Log.cs`                        |
-| Endpoint exception/cancellation results | `src/Common/Http/` and Invoices endpoint helpers     |
+| Concern                                 | Current owner                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Activity sources and generators         | `src/Common/Telemetry/Tracing/ActivityGenerators.cs`                                                    |
+| OpenTelemetry registration              | `src/Common/Telemetry/Tracing/TracingExtensions.cs`                                                     |
+| Shared semantic tag helpers             | `src/Common/Telemetry/Tracing/ActivityExtensions.cs`                                                    |
+| Tags and default status of every span   | `src/Common/Telemetry/Tracing/ActivityEnrichingProcessor.cs`                                            |
+| Service description of every signal     | `src/Common/Telemetry/ResourceBuilderFactory.cs`                                                        |
+| Health probe suppression                | `src/Common/Telemetry/HealthTelemetryPolicy.cs`                                                         |
+| Metrics registration/helpers            | `src/Common/Telemetry/Metering/`                                                                        |
+| Metric instruments per context          | `src/Common/CommonMetrics.cs`, `src/Core.Auth/AuthMetrics.cs`, `src/Invoices/Modules/InvoiceMetrics.cs` |
+| Logging providers/enrichment            | `src/Common/Telemetry/Logging/`                                                                         |
+| Invoices source-generated events        | `src/Invoices/Modules/Log.cs`                                                                           |
+| Other source-generated events           | `src/Common/Log.cs`, `src/Core/Log.cs`, `src/Core.Auth/Log.cs`                                          |
+| Endpoint exception/cancellation results | `src/Common/Http/` and Invoices endpoint helpers                                                        |
 
 ASP.NET Core, HTTP, database, and configured provider instrumentation supply automatic spans. Manual Activities mark meaningful application,
 domain, and provider boundaries.
@@ -66,11 +71,13 @@ activity?.RecordSuccess();
 ```
 
 On an escaping failure, record the exception and set error status at the boundary that owns the failure. Do not mark a normal client
-disconnect as a server fault.
+disconnect as a server fault. Set the error status before the Activity ends: `ActivityEnrichingProcessor` marks an Activity that ends
+without a status or an `error` tag as `Ok`.
 
-The current shared `ActivityExtensions.RecordException` writes exception type, message, stack trace, and status description. Endpoint
-handlers use that helper. This is live telemetry-privacy debt: do not treat the recorder as redacted, and do not add new
-customer/provider-bearing exception messages without a separately tested redaction change.
+The current shared `ActivityExtensions.RecordException` writes exception type, message, stack trace, and status description. Every endpoint
+handler except the two analyze handlers uses that helper. Handlers declare their Activity inside `try`, so it has ended before `catch` runs
+and the exception lands on the ASP.NET Core request span. This is live telemetry-privacy debt: do not treat the recorder as redacted, and do
+not add new customer/provider-bearing exception messages without a separately tested redaction change.
 
 ## Endpoint Activities
 
@@ -127,6 +134,9 @@ Use ordinary logging only when no existing generated event owns the behavior and
 Metrics use bounded operation/entity/outcome labels and avoid identifiers or customer data as dimensions. Review both the instrument and
 every recording site when changing a metric name, unit, or label set.
 
+`InvoiceMetrics` also declares instruments that no application code records. Check for a caller before you build a chart or an alert on one;
+[RFC 2002](../rfc/2002-opentelemetry-backend-observability.md#223-metering-infrastructure) lists both groups.
+
 Health failures, endpoint outcomes, queue activity, and configuration refresh have separate owners. Do not merge them only because they
 share a numeric type.
 
@@ -145,13 +155,25 @@ Current anchors include:
 
 - `InvoiceEndpointsTelemetryPrivacyTests.cs`;
 - Activity assertions in `InvoiceProcessingServiceCurrentArchitectureTests.cs`;
-- tracing/metering/logging tests under the API test projects;
+- `AnalysisTelemetryTests.cs` for analysis log arguments and metric labels;
+- `HealthTelemetryPolicyTests.cs`, `HealthTraceFilterTests.cs`, `HealthTelemetrySuppressionMiddlewareTests.cs`, and
+  `HealthCheckMetricsTests.cs` for health probes;
+- the `InvoiceActivityRecorder` and `InvoiceMetricRecorder` helpers of the Invoices tests;
 - endpoint cancellation and timeout integration tests.
 
 ## Configuration
 
 The API reads current telemetry configuration through its typed options and registers OpenTelemetry from the Core builder. Azure export uses
 the configured Application Insights connection endpoint; local Aspire injects OTLP endpoints for the dashboard.
+
+An exporter is added only when its condition holds at startup:
+
+- Azure Monitor: the exp key `Endpoints:Observability:Telemetry` has a value. Any value that is not a valid connection string stops the API
+  at startup, so set the key to an empty string in the local `config.docker.json`; the template holds a placeholder.
+- OTLP: `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- Console: a debugger is attached.
+
+A later configuration refresh does not change a running exporter.
 
 Derive endpoint/protocol values from live AppHost and application configuration. Do not copy connection strings or assume an environment is
 configured because a documentation example exists.

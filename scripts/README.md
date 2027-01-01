@@ -48,15 +48,15 @@ group run without a subcommand (`arolariu`, `arolariu docs`, `arolariu dev`) pri
 
 Global flags are accepted before or after the subcommand.
 
-| Flag                                  | Meaning                                                                                                                                                                                                                                                                                      |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--json`                              | Writes one JSON document to stdout for each command run and usage failure (see [Failures and JSON output](#failures-and-json-output) for the exceptions); human output is suppressed and effect/cli help/error text goes to stderr                                                           |
-| `--verbose`                           | Also emits debug diagnostics (the log level becomes at least `debug`). It has no short form: `-v` is `--version`                                                                                                                                                                             |
-| `--log-level <level>`                 | effect/cli's minimum Effect log level (`all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `none`); default `info`. It filters the `[arolariu::…]` log lines (`none` also hides warnings and errors) but not presenter output such as tables, success lines, or the `--json` document |
-| `--help`, `-h`                        | Prints effect/cli help for the selected command and exits `0`                                                                                                                                                                                                                                |
-| `--version`, `-v`                     | Prints the root `package.json` version                                                                                                                                                                                                                                                       |
-| `--completions <bash\|zsh\|fish\|sh>` | Prints an effect/cli shell completion script; PowerShell is not supported                                                                                                                                                                                                                    |
-| `--wizard`                            | effect/cli's interactive wizard for building a command line                                                                                                                                                                                                                                  |
+| Flag                                                    | Meaning                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json`                                                | Writes one JSON document to stdout for each command run and usage failure (see [Failures and JSON output](#failures-and-json-output) for the exceptions); human output is suppressed and effect/cli help/error text goes to stderr                                                                        |
+| `--verbose`                                             | Also emits debug diagnostics (the log level becomes at least `debug`). It has no short form: `-v` is `--version`                                                                                                                                                                                          |
+| `--log-level <level>`                                   | effect/cli's minimum Effect log level (`all`, `trace`, `debug`, `info`, `warn` or `warning`, `error`, `fatal`, `none`); default `info`. It filters the `[arolariu::…]` log lines (`none` also hides warnings and errors) but not presenter output such as tables, success lines, or the `--json` document |
+| `--help`, `-h`                                          | Prints effect/cli help for the selected command and exits `0`, even next to an unknown flag                                                                                                                                                                                                               |
+| `--version`, `-v`                                       | Prints the root `package.json` version                                                                                                                                                                                                                                                                    |
+| `--completions <bash\|zsh\|fish\|powershell\|sh\|pwsh>` | Prints an effect/cli shell completion script; `sh` selects bash and `pwsh` selects PowerShell                                                                                                                                                                                                             |
+| `--wizard`                                              | effect/cli's interactive wizard for building a command line                                                                                                                                                                                                                                               |
 
 ### Exit codes
 
@@ -195,6 +195,8 @@ runtime. The existing provider still owns Nx isolation, its timeout, temporary s
   over the JSON-mode node layer, writes its single document through `Presenter.json`, and exits through `exitCodeFor` (a decode throw is a
   usage failure, exit `2`, with nothing on stdout); `runWorkerProgram` is its testable core.
 - [`testing.ts`](./platform/testing.ts) and [`testing.fs.ts`](./platform/testing.fs.ts) — the test harness (below).
+- [`devcontainer-testing.ts`](./platform/devcontainer-testing.ts) — support for the devcontainer contract tests: it reads the definitions
+  and runs each preparation hook in a temporary checkout with controlled installers.
 
 ### Test harness
 
@@ -266,13 +268,14 @@ Migrating the closure, and removing `execa` and `logger.ts` with it, is future w
 
 ### Full ESLint verification
 
-`npm run lint` is a mixed-tool, cached development runner: website/packages use ESLint, CV/status run Svelte checks before ESLint, and
-API/experimental targets use .NET/Ruff. It does not dispatch the root tooling rules. A Svelte check failure prevents that target's ESLint
+`npm run lint` is a mixed-tool, cached development runner: website/packages use ESLint, CV/status run Svelte checks before ESLint, and the
+API and exp targets use .NET and Ruff. A target whose tool (`dotnet` or Ruff) is not installed is skipped and does not fail the run. The
+runner does not dispatch the root tooling rules; use `npx eslint scripts` for those. A Svelte check failure prevents that target's ESLint
 step from running, and its synthetic failure count is not an ESLint diagnostic.
 
 For a full uncached ESLint check, use the existing hygiene provider's scope: website, components, CV, status, then the repository remainder
-without those four prefixes. Separate processes release typed-project state between projects. After the normal workspace setup (including
-component build and SvelteKit sync), the equivalent PowerShell commands are:
+without those four prefixes. Separate processes release typed-project state between projects. After the normal workspace setup
+(`npm run setup`, which syncs SvelteKit, plus `npm run build:components`), the equivalent PowerShell commands are:
 
 ```powershell
 $env:NODE_OPTIONS = "--max-old-space-size=8192"
@@ -335,29 +338,30 @@ The [shared repository helpers](#shared-repository-helpers) (for example `resolv
 
 ### Module map
 
-| Module                                                                                             | Responsibility                                                                                                                                                                                                                         |
-| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`commands/generate/cli.ts`](./commands/generate/cli.ts)                                           | `generate [env] [i18n] [gql] [artifacts]` and `generate --website-licenses-only` (a usage failure, exit `2`, when combined with task names); renders the stop line or the success lines                                                |
-| [`commands/generate/index.ts`](./commands/generate/index.ts)                                       | `runGenerate` orchestrator: runs the selected leaves silently, one at a time, in the fixed order `env`, `i18n`, `gql`, `artifacts`                                                                                                     |
-| [`commands/generate/env.ts`](./commands/generate/env.ts)                                           | Local/offline website `.env` utility; cloud website CI excludes this generator and injects public inputs directly. With `INFRA=azure`, fetches exp configuration; otherwise prompts for missing required keys. Secrets stay `Redacted` |
-| [`commands/generate/i18n.ts`](./commands/generate/i18n.ts)                                         | Synchronizes `ro`/`fr` locale files with the English source, adding missing keys as empty strings                                                                                                                                      |
-| [`commands/generate/gql.ts`](./commands/generate/gql.ts)                                           | Writes the GraphQL placeholder artifact under `scripts/__generated__/gql`                                                                                                                                                              |
-| [`commands/generate/artifacts.ts`](./commands/generate/artifacts.ts)                               | Writes Website license attribution from the installed packages                                                                                                                                                                         |
-| [`commands/generate/prepare-website-licenses.ts`](./commands/generate/prepare-website-licenses.ts) | `prepareWebsiteLicenses`: only the website license attribution, for `generate --website-licenses-only` (run by the website devcontainer); the JSON document is `{paths}`                                                               |
-| [`commands/rates/cli.ts`](./commands/rates/cli.ts)                                                 | `rates update [--year <y>] [--from <y>] [--to <y>]`; invalid years are usage failures (exit `2`)                                                                                                                                       |
-| [`commands/rates/update.ts`](./commands/rates/update.ts)                                           | `updateExchangeRates`: yearly Frankfurter averages merged into `sites/arolariu.ro/public/data/exchange-rates.csv`                                                                                                                      |
-| [`commands/docs/cli.ts`](./commands/docs/cli.ts)                                                   | `docs assemble` (renders the extractor and tier summary) and `docs prepare-site`                                                                                                                                                       |
-| [`commands/docs/assemble.ts`](./commands/docs/assemble.ts)                                         | `assembleDocumentation`: concurrent TypeDoc, pydoc-markdown, and DefaultDocumentation runs, tier validation, landing pages, prose mirroring                                                                                            |
-| [`commands/docs/normalize.ts`](./commands/docs/normalize.ts)                                       | Fills missing Docusaurus frontmatter (`title`, `sidebar_position`) without overwriting existing keys                                                                                                                                   |
-| [`commands/docs/prepare-site.ts`](./commands/docs/prepare-site.ts)                                 | `prepareSiteDocs`: prose-only preparation, without reference extractors or application builds, for the docs site's `prepare:site` script; the JSON document is `{scope: "prose-only"}`                                                 |
-| [`commands/docs/prose.ts`](./commands/docs/prose.ts)                                               | `syncProse`: mirrors authored `docs/` prose into `sites/docs.arolariu.ro/docs/monorepo/`, excluding ignored agent working artifacts; shared by `assemble` and `prepare-site`                                                           |
+| Module                                                                                             | Responsibility                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`commands/generate/cli.ts`](./commands/generate/cli.ts)                                           | `generate [env] [i18n] [gql] [artifacts]` and `generate --website-licenses-only` (a usage failure, exit `2`, when combined with task names); renders the stop line or the success lines                                                                                                       |
+| [`commands/generate/index.ts`](./commands/generate/index.ts)                                       | `runGenerate` orchestrator: runs the selected leaves silently, one at a time, in the fixed order `env`, `i18n`, `gql`, `artifacts`                                                                                                                                                            |
+| [`commands/generate/env.ts`](./commands/generate/env.ts)                                           | Local/offline website `.env` utility; cloud website CI excludes this generator and injects public inputs directly. With `INFRA=azure`, fetches exp configuration; otherwise prompts for missing required keys. Replaces the root `.env` and `sites/arolariu.ro/.env`. Secrets stay `Redacted` |
+| [`commands/generate/i18n.ts`](./commands/generate/i18n.ts)                                         | Synchronizes `ro`/`fr` locale files with the English source, adding missing keys as empty strings                                                                                                                                                                                             |
+| [`commands/generate/gql.ts`](./commands/generate/gql.ts)                                           | Writes only a placeholder file under `scripts/__generated__/gql`. Nothing reads it; setup only checks that it exists                                                                                                                                                                          |
+| [`commands/generate/artifacts.ts`](./commands/generate/artifacts.ts)                               | Writes Website license attribution from the installed packages                                                                                                                                                                                                                                |
+| [`commands/generate/prepare-website-licenses.ts`](./commands/generate/prepare-website-licenses.ts) | `prepareWebsiteLicenses`: only the website license attribution, for `generate --website-licenses-only` (run by the website devcontainer); the JSON document is `{paths}`                                                                                                                      |
+| [`commands/rates/cli.ts`](./commands/rates/cli.ts)                                                 | `rates update [--year <y>] [--from <y>] [--to <y>]`; invalid years are usage failures (exit `2`)                                                                                                                                                                                              |
+| [`commands/rates/update.ts`](./commands/rates/update.ts)                                           | `updateExchangeRates`: yearly Frankfurter averages merged into `sites/arolariu.ro/public/data/exchange-rates.csv`                                                                                                                                                                             |
+| [`commands/docs/cli.ts`](./commands/docs/cli.ts)                                                   | `docs assemble` (renders the extractor and tier summary) and `docs prepare-site`                                                                                                                                                                                                              |
+| [`commands/docs/assemble.ts`](./commands/docs/assemble.ts)                                         | `assembleDocumentation`: concurrent TypeDoc, pydoc-markdown, and DefaultDocumentation runs, tier validation, landing pages, prose mirroring                                                                                                                                                   |
+| [`commands/docs/normalize.ts`](./commands/docs/normalize.ts)                                       | Fills missing Docusaurus frontmatter (`title`, `sidebar_position`) without overwriting existing keys                                                                                                                                                                                          |
+| [`commands/docs/prepare-site.ts`](./commands/docs/prepare-site.ts)                                 | `prepareSiteDocs`: prose-only preparation, without reference extractors or application builds, for the docs site's `prepare:site` script; the JSON document is `{scope: "prose-only"}`                                                                                                        |
+| [`commands/docs/prose.ts`](./commands/docs/prose.ts)                                               | `syncProse`: mirrors authored `docs/` prose into `sites/docs.arolariu.ro/docs/monorepo/`, excluding ignored agent working artifacts; shared by `assemble` and `prepare-site`                                                                                                                  |
 
 ### Behavior
 
 - **`npm run generate -- <tasks…>`** (aliases `generate:env`, `generate:i18n`, `generate:gql`, `generate:artifacts`) logs
-  `Running <label>...` and each leaf summary. The first typed failure, or an i18n run that changed locale files, stops the run with
-  `Generation stopped at the <task> task.` (exit `1`); otherwise it prints `All requested generation tasks completed.` and the executed
-  count. Without a task it warns `No generation tasks selected. Nothing to do.`, prints the tip
+  `Running <label>...` and each leaf summary. The usual call is `npm run generate -- artifacts i18n`. The first typed failure, or an i18n
+  run that changed locale files, stops the run with `Generation stopped at the <task> task.` (exit `1`); otherwise it prints
+  `All requested generation tasks completed.` and the executed count. Without a task it warns
+  `No generation tasks selected. Nothing to do.`, prints the tip
   `Tip: Pass one or more tasks (e.g. npm run generate -- env i18n gql artifacts).`, and exits `0`. The JSON document is
   `{selected, completed, failed?}`. A terminal quit at an env prompt exits `130`.
 - **`npm run rates:update`** (`-- --year 2025`, or `-- --from 2020 --to 2025`) fetches each year from Frankfurter (2018 to the current year
@@ -380,10 +384,10 @@ npx eslint scripts\commands\generate scripts\commands\rates scripts\commands\doc
 `runCompose`) from [`container-runtime`](./container-runtime) on the [platform layer](#platform-layer). Each program resolves the container
 engine (`--engine`, then `AROLARIU_CONTAINER_ENGINE`, then the persisted `.arolariu/tooling.local.json` selection) and runs the shared
 preflight probes under the `<command>::preflight` log context (`prepareContainerEngine`), then drives the engine CLI, Compose provider, or
-AppHost through the `Process` service, so every test scripts the processes instead of spawning Docker, Podman, or AppHost. The image build
-(frontend and backend targets) and `dev selfhost start` run `generateArtifacts` silently first. Domain failures are `ContainerRuntimeError`;
-process failures stay `ProcessError`. Cancellation is fiber interruption: `runMain` interrupts the command, the `Process` scope finalizer
-stops the child (after the Ctrl+C grace period for the attached AppHost, Compose, image, and selfhost children, see
+AppHost through the `Process` service, so every test scripts the processes instead of spawning Docker, Podman, or AppHost. The frontend
+image build and `dev selfhost start` run `generateArtifacts` silently first. Domain failures are `ContainerRuntimeError`; process failures
+stay `ProcessError`. Cancellation is fiber interruption: `runMain` interrupts the command, the `Process` scope finalizer stops the child
+(after the Ctrl+C grace period for the attached AppHost, Compose, image, and selfhost children, see
 [Cancellation and cleanup](#cancellation-and-cleanup)), and the CLI exits `130` (`143` after `SIGTERM`).
 [`platform/cancellation.integration.test.ts`](./platform/cancellation.integration.test.ts) proves this end to end with
 [`platform/__fixtures__/cancellable-cli.ts`](./platform/__fixtures__/cancellable-cli.ts), whose inherited child spawns a grandchild. On
@@ -434,8 +438,11 @@ the processes it stops are gone within three seconds.
 [`commands/e2e/index.ts`](./commands/e2e/index.ts) `runE2e`, one Newman run per target. Typed failures are `NewmanFailed` and
 `NewmanReportFailed` ([`commands/e2e/errors.ts`](./commands/e2e/errors.ts)).
 
-- **Auth token.** `E2E_TEST_AUTH_TOKEN` is read as a `Redacted` value and unwrapped only for Newman's `--env-var authToken=…` argument,
-  because Newman has no environment channel. Tracked collection and environment files are never mutated.
+- **Environment.** `E2E_TEST_ENVIRONMENT` selects `production` (the default), `local`, or `aspire`; any other value means `production`. The
+  run reads `postman-environment.<name>.json` from the target's directory, and only the API has an `aspire` file.
+- **Auth token.** The token is required for `backend`, optional for `frontend`, and ignored for `cv`. `E2E_TEST_AUTH_TOKEN` is read as a
+  `Redacted` value and unwrapped only for Newman's `--env-var authToken=…` argument, because Newman has no environment channel. Tracked
+  collection and environment files are never mutated.
 - **Captured, redacted output.** Because its command line carries the token, the Newman run never echoes its command, captures its output,
   and writes it only after redaction (the runtime token, bearer values, and JWTs). There is no live Newman progress: each target's output
   appears when that run settles. Every `ProcessError` is rebuilt as a `NewmanFailed` from the redacted output alone, never from the error
@@ -463,7 +470,8 @@ through [`common/tooling-config.ts`](./common/tooling-config.ts). Setup restores
 artifacts; it never builds, type-checks, tests, or starts/stops a service. Every phase (workspace, .NET, React, Svelte, Python,
 infrastructure) is an Effect phase that reads every capability from platform services and submits every mutation through `SetupActions`. A
 required phase that failed (or was skipped by a blocking dependency, or outside a dry run) makes the command exit `1` after the summary
-table; with `--json`, the `{phases}` result is the single document. Cancellation (including a terminal quit at a consent prompt, exit `130`)
+table; with `--json`, the `{phases}` result is the single document. A phase that finishes `degraded`, such as `react` without a ready Clerk
+pair, keeps exit `0`, and the summary lists what is limited. Cancellation (including a terminal quit at a consent prompt, exit `130`)
 interrupts the whole run rather than failing the current phase.
 
 ### Module map
@@ -476,7 +484,7 @@ interrupts the whole run rather than failing the current phase.
 | [`commands/setup/actions.ts`](./commands/setup/actions.ts)                             | `SetupActions`: the consent-gated runner of every setup mutation                                                                                           |
 | [`commands/setup/phase-support.ts`](./commands/setup/phase-support.ts)                 | Native phase building blocks: `runPhaseCommand` (setup command defaults), `submitSetupAction`, and `phaseResult`                                           |
 | [`commands/setup/phase-testing.ts`](./commands/setup/phase-testing.ts)                 | Test support for the native phase tests: scripted commands, recording inspection/actions, and the counting clock                                           |
-| [`commands/setup/errors.ts`](./commands/setup/errors.ts)                               | `SetupActionFailed`, the typed failure of a setup action                                                                                                   |
+| [`commands/setup/errors.ts`](./commands/setup/errors.ts)                               | `SetupActionFailed` (a failed setup mutation) and `SetupPhaseFailed` (a failed phase precondition)                                                         |
 | [`commands/setup/types.ts`](./commands/setup/types.ts)                                 | `SetupInput`, `SetupContext`, `SetupPhaseDefinition`, `SetupAction`, `SetupRequirements`, and the status/scope/disposition contracts                       |
 | [`commands/setup/phases/workspace.ts`](./commands/setup/phases/workspace.ts)           | Prerequisite validation, root dependency-tree validation (run `npm ci` first), `.github/scripts` npm restore, and Website license/GraphQL/i18n preparation |
 | [`commands/setup/phases/dotnet.ts`](./commands/setup/phases/dotnet.ts)                 | .NET SDK install, workload/solution/tool restore, AppHost user secrets, and the local HTTPS dev certificate                                                |
@@ -530,11 +538,11 @@ Each decision renders exactly one action line under the invocation context `[aro
 | `user`       | Never prompts (still only planned under `--dry-run`)                         | .NET local tool restore, AppHost local-development user-secret generation, HTTPS dev certificate creation, selfhost certificate generation                                                                                                                                                               |
 | `system`     | Requires an interactive confirm unless `--yes`; without a TTY it is declined | .NET SDK install, .NET workload restore, HTTPS certificate trust, Playwright system dependency install, Python interpreter install, container engine install, mkcert install/trust                                                                                                                       |
 
-`--yes` approves only `system`-scoped actions; it never selects a container engine, invents prompted text, or supplies a secret. Under
-`--dry-run`, no phase mutates the repository, the invoking user's profile, or the host — every action reports `planned` instead.
-`commands/setup/index.test.ts` pins this end to end: `setup --dry-run --yes` over the production phases records only read-only probes
-(pinned exactly, and checked against an installer/mutation denylist), leaves the in-memory filesystem unchanged, and renders only
-`Planned setup action` lines.
+`--yes` approves only `system`-scoped actions; it never selects a container engine, invents prompted text, or supplies a secret. Setup takes
+the engine from `--engine`, then `AROLARIU_CONTAINER_ENGINE`, then the persisted selection, and otherwise asks. Under `--dry-run`, no phase
+mutates the repository, the invoking user's profile, or the host — every action reports `planned` instead. `commands/setup/index.test.ts`
+pins this end to end: `setup --dry-run --yes` over the production phases records only read-only probes (pinned exactly, and checked against
+an installer/mutation denylist), leaves the in-memory filesystem unchanged, and renders only `Planned setup action` lines.
 
 ### Setup test commands
 
@@ -574,7 +582,7 @@ outside that boundary.
 | [`commands/doctor/types.ts`](./commands/doctor/types.ts)                                   | Shared `DiagnosticResult`/`DoctorContext`/`DoctorInput`/`DoctorRequirements` contracts and diagnostic-result helpers                                                     |
 | [`commands/doctor/diagnostics.ts`](./commands/doctor/diagnostics.ts)                       | Shared diagnostic helpers for bounded evidence, error normalization, and diagnostic-result factories                                                                     |
 | [`commands/doctor/NetworkProbe.ts`](./commands/doctor/NetworkProbe.ts)                     | The bounded, `GET`-only `NetworkProbe` service (10 MiB body bound, one deadline for request and body)                                                                    |
-| [`commands/doctor/reporter.ts`](./commands/doctor/reporter.ts)                             | Stable per-check score weights, schema-v1 validation (`createDoctorReport`), and human rendering through `Presenter`                                                     |
+| [`commands/doctor/reporter.ts`](./commands/doctor/reporter.ts)                             | Stable per-check score weights, report validation (`createDoctorReport`), and human rendering through `Presenter`                                                        |
 | [`commands/doctor/modules/workspace.ts`](./commands/doctor/modules/workspace.ts)           | Repository root, git, Node/npm runtime, dependency trees, Nx workspace graph (read from repository metadata, see below), config files, host capacity, npm audit/outdated |
 | [`commands/doctor/modules/dotnet.ts`](./commands/doctor/modules/dotnet.ts)                 | .NET SDK/host/workloads, NuGet state, solution, local tools, HTTPS certificate trust, AppHost configuration and required local parameters, NuGet feed reachability       |
 | [`commands/doctor/modules/react.ts`](./commands/doctor/modules/react.ts)                   | Website packages, registry component dependency, environment, i18n, category inputs/licenses, Playwright, framework config                                               |
@@ -668,7 +676,7 @@ Focused validation for doctor, its reporter, every specialist module, `commands/
 
 ```powershell
 npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false scripts\commands\doctor scripts\commands\status scripts\inspection scripts\architecture.test.ts
-npx eslint scripts\commands\doctor scripts\commands\status scripts\inspection scripts\common\category-catalog-parity.test.ts
+npx eslint scripts\commands\doctor scripts\commands\status scripts\inspection
 git --no-pager diff --check
 ```
 
@@ -684,6 +692,9 @@ Run the complete root-tooling suite through the scripts-scoped Vitest configurat
 
 ```powershell
 npx vitest run --config scripts\vitest.config.ts --coverage.enabled=false
+npx tsc --project scripts\tsconfig.json --noEmit
 npx eslint scripts
 git --no-pager diff --check
 ```
+
+`npm run test` does not include this suite. CI runs it without coverage and does not type-check `scripts/`, so run these commands locally.

@@ -31,8 +31,6 @@ internal static class CategoryCatalog
 
   internal static CategoryDefinition<MerchantCategory> GetMerchant(MerchantCategory id) => Merchants.First(entry => entry.Id == id);
 
-  internal static CategoryDefinition<InvoiceCategory> GetInvoice(InvoiceCategory id) => Invoices.First(entry => entry.Id == id);
-
   internal static bool IsFood(ProductCategory? id) => id is { } category && GetProduct(category).IsFood;
 
   private static ReadOnlyCollection<CategoryDefinition<TCategory>> LoadDefinitions<TCategory>(string name) where TCategory : struct, Enum =>

@@ -79,7 +79,6 @@ import styles from "./loading.module.scss";
  *
  * @see {@link Skeleton} - Shared skeleton component from @arolariu/components
  * @see {@link ViewScansPage} - Target page triggering this loading state
- * @see RFC 1001 - OpenTelemetry observability (loading states traced)
  */
 export default function Loading(): React.JSX.Element {
   return (

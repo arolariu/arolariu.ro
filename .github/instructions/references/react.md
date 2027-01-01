@@ -2,8 +2,8 @@
 
 Owner: `.github/instructions/react.instructions.md`. This catalog holds extensive React-specific examples, anti-patterns, edge cases, and
 rationale for `**/*.tsx`/`**/*.jsx` across the monorepo (website and component library). It does not define a workflow. The generic
-instruction routes to artifact skills; client/server runtime edge cases live in `react-client.md` and `react-server.md`, while
-Next.js/product architecture belongs to `frontend.md` and `nextjs.md`.
+instruction's Artifact Routing table selects the skill, and the table below adds how to prove which artifact you have; client/server runtime
+edge cases live in `react-client.md` and `react-server.md`, while Next.js/product architecture belongs to `frontend.md` and `nextjs.md`.
 
 ## Artifact workflow decisions
 

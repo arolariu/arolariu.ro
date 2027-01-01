@@ -73,7 +73,7 @@
 </p>
 
 <p align="center">
-  <a href="https://sass-lang.com"><img src="https://img.shields.io/badge/Sass-1.106-CC6699?style=for-the-badge&logo=sass&logoColor=white" alt="Sass"/></a>
+  <a href="https://sass-lang.com"><img src="https://img.shields.io/badge/Sass-1.108-CC6699?style=for-the-badge&logo=sass&logoColor=white" alt="Sass"/></a>
   <a href="https://azure.microsoft.com"><img src="https://img.shields.io/badge/Azure-Cloud-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white" alt="Azure"/></a>
   <a href="https://nx.dev"><img src="https://img.shields.io/badge/Nx-Monorepo-143055?style=for-the-badge&logo=nx&logoColor=white" alt="Nx"/></a>
   <a href="https://storybook.js.org"><img src="https://img.shields.io/badge/Storybook-10-FF4785?style=for-the-badge&logo=storybook&logoColor=white" alt="Storybook"/></a>
@@ -89,9 +89,9 @@
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./readme/desktop-platform.png">
-  <source media="(prefers-color-scheme: light)" srcset="./readme/desktop-platform.png">
-  <img src="./readme/desktop-platform.png" alt="Platform Screenshot" width="90%" style="border-radius: 12px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);">
+  <source media="(prefers-color-scheme: dark)" srcset="./sites/arolariu.ro/docs/screenshots/05-home-desktop-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./sites/arolariu.ro/docs/screenshots/02-home-desktop-light.webp">
+  <img src="./sites/arolariu.ro/docs/screenshots/02-home-desktop-light.webp" alt="The arolariu.ro home page" width="90%" style="border-radius: 12px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);">
 </picture>
 
 <br/>
@@ -246,7 +246,10 @@ npm install
 # 3️⃣ One-command onboarding — validates root dependencies and prepares every toolchain
 npm run setup
 
-# 4️⃣ Start the full stack via Aspire with the engine setup selected/persisted
+# 4️⃣ Create the local configuration for the exp service (Git ignores it), then edit it as described below
+cp sites/exp.arolariu.ro/config.template.json sites/exp.arolariu.ro/config.docker.json
+
+# 5️⃣ Start the full stack via Aspire with the engine setup selected/persisted
 npm run dev
 # → Aspire dashboard auto-opens at https://localhost:17080
 # → Website https://localhost:3000 · API https://localhost:5000 · CV http://localhost:4173
@@ -255,6 +258,10 @@ npm run dev
 # Or start a single service standalone (no orchestration):
 npm run dev:website        # Next.js only
 ```
+
+> [!IMPORTANT] Aspire and selfhost do not start without `config.docker.json`. Before the first start, replace its Clerk and JWT placeholders
+> and set `Endpoints:Observability:Telemetry` to an empty string. The API reads any other value as an Azure Monitor connection string and
+> stops at startup when it is not one.
 
 > 💡 **F5 in VS Code or Visual Studio 2026** launches the Aspire AppHost with debuggers attached for all runtimes (.NET, Node.js, Python).
 
@@ -385,7 +392,7 @@ AppHost orchestrates the entire dev stack:
 - **Native website certificate preflight** — the website uses `next dev --experimental-https`; a certificate-free first run can download/run
   certificate tooling and install a local CA. Confirm that trust-store change before starting.
 - **Apps run native** — .NET via `dotnet run`, Next.js / SvelteKit / status via their `dev` scripts, Docusaurus via its `start` script,
-  Python `exp` via `uvicorn`. Hot reload is preserved on every runtime.
+  Python `exp` via `uvicorn`. JavaScript and Python apps hot-reload; .NET changes need a resource restart or IDE-debugger Hot Reload.
 - **Infrastructure runs in containers** — SQL Server, Cosmos DB vNext emulator, Azurite (Blob/Queue/Table), and Redis are spawned as native
   Aspire integrations through the selected Rancher Desktop or Podman Desktop engine (no Docker Compose required).
 - **Aspire dashboard** auto-opens at `https://localhost:17080` with live OpenTelemetry traces, metrics, logs, clickable URLs, and
@@ -445,8 +452,9 @@ $env:MSSQL_SA_PASSWORD = "<local strong password>"
 Keep `MSSQL_SA_PASSWORD` in your shell/session environment only. Do not commit it to `.env` files, VS Code launch profiles, or source
 control.
 
-`npm run dev:selfhost -- --engine rancher` or `npm run dev:selfhost -- --engine podman` brings up the **full Compose stack** including the
-apps themselves. Use this when you need to:
+`npm run dev:selfhost -- --engine rancher` or `npm run dev:selfhost -- --engine podman` brings up the **full Compose stack**: the databases,
+Traefik, and the website, API and exp images. The CV, docs and status sites are not part of it. Before the first start, point the endpoints
+in `config.docker.json` at the Compose network, as the [selfhost guide](infra/Local/readme.md) describes. Use this mode when you need to:
 
 - Audit container behavior or validate CI parity
 - Test a deploy-mock-of-prod configuration
@@ -487,6 +495,15 @@ The API waits for the local scenario bootstrap to complete successfully and for 
 resources have their own SQL, Cosmos, and Azurite dependency gates. If exp remains Starting, inspect its dependency health and the **exp
 resource's console logs** in the dashboard. `ExpConfigGenerator` runs synchronously before AppHost starts the dashboard;
 configuration-generation failures appear in **AppHost startup output**, not dashboard resource logs.
+
+</details>
+
+<details>
+<summary><b>🛑 The API stops right after it starts</b></summary>
+
+If its log ends with an error about parsing the connection string, `Endpoints:Observability:Telemetry` in
+`sites/exp.arolariu.ro/config.docker.json` still holds the placeholder from the template. Set it to an empty string and restart. The API
+then exports to the Aspire dashboard only.
 
 </details>
 
@@ -608,7 +625,7 @@ arolariu.ro/
 │   │
 │   ├── cv.arolariu.ro/             # 📄 Standalone SvelteKit CV/Resume
 │   ├── status.arolariu.ro/         # 📟 Standalone SvelteKit service status
-│   ├── exp.arolariu.ro/            # 🐍 Experimental FastAPI config service
+│   ├── exp.arolariu.ro/            # 🐍 FastAPI configuration service
 │   └── docs.arolariu.ro/           # 📚 Docusaurus documentation site
 │
 ├── 🏗️ infra/                      # Infrastructure
@@ -634,7 +651,8 @@ arolariu.ro/
 │   ├── extensions/                 #    Optional CLI context and diagnostics
 │   ├── memory/                     #    Durable non-source-derived context
 │   ├── mcp.json                    #    Workspace MCP client configuration
-│   └── ISSUE_TEMPLATE/             #    Issue templates
+│   ├── ISSUE_TEMPLATE/             #    Issue templates
+│   └── PULL_REQUEST_TEMPLATE.md    #    Pull request template
 │
 └── 🔧 Configuration Files
     ├── nx.json                     # Nx workspace config
@@ -646,16 +664,16 @@ arolariu.ro/
 
 Each sub-project has its own detailed documentation:
 
-|           Project           |                                      README                                      | Description                              |
-| :-------------------------: | :------------------------------------------------------------------------------: | :--------------------------------------- |
-|       🎨 **Website**        |           [`sites/arolariu.ro/README.md`](sites/arolariu.ro/README.md)           | Next.js frontend architecture & patterns |
-|         ⚙️ **API**          |       [`sites/api.arolariu.ro/README.md`](sites/api.arolariu.ro/README.md)       | .NET backend DDD architecture            |
-|      🧩 **Components**      |         [`packages/components/README.md`](packages/components/README.md)         | Shared component library usage           |
-|          📄 **CV**          |        [`sites/cv.arolariu.ro/README.md`](sites/cv.arolariu.ro/README.md)        | SvelteKit CV site                        |
-|        📟 **Status**        |    [`sites/status.arolariu.ro/README.md`](sites/status.arolariu.ro/README.md)    | Service-status site                      |
-| 🐍 **Experimental Service** |       [`sites/exp.arolariu.ro/README.md`](sites/exp.arolariu.ro/README.md)       | FastAPI configuration proxy              |
-|    📚 **Documentation**     |      [`sites/docs.arolariu.ro/README.md`](sites/docs.arolariu.ro/README.md)      | Docusaurus documentation pipeline        |
-|    🏗️ **Infrastructure**    | [`infra/Azure/Bicep/DEPLOYMENT_GUIDE.md`](infra/Azure/Bicep/DEPLOYMENT_GUIDE.md) | Azure deployment guide                   |
+|           Project            |                                      README                                      | Description                              |
+| :--------------------------: | :------------------------------------------------------------------------------: | :--------------------------------------- |
+|        🎨 **Website**        |           [`sites/arolariu.ro/README.md`](sites/arolariu.ro/README.md)           | Next.js frontend architecture & patterns |
+|          ⚙️ **API**          |       [`sites/api.arolariu.ro/README.md`](sites/api.arolariu.ro/README.md)       | .NET backend DDD architecture            |
+|      🧩 **Components**       |         [`packages/components/README.md`](packages/components/README.md)         | Shared component library usage           |
+|          📄 **CV**           |        [`sites/cv.arolariu.ro/README.md`](sites/cv.arolariu.ro/README.md)        | SvelteKit CV site                        |
+|        📟 **Status**         |    [`sites/status.arolariu.ro/README.md`](sites/status.arolariu.ro/README.md)    | Service-status site                      |
+| 🐍 **Configuration Service** |       [`sites/exp.arolariu.ro/README.md`](sites/exp.arolariu.ro/README.md)       | FastAPI configuration proxy              |
+|     📚 **Documentation**     |      [`sites/docs.arolariu.ro/README.md`](sites/docs.arolariu.ro/README.md)      | Docusaurus documentation pipeline        |
+|    🏗️ **Infrastructure**     | [`infra/Azure/Bicep/DEPLOYMENT_GUIDE.md`](infra/Azure/Bicep/DEPLOYMENT_GUIDE.md) | Azure deployment guide                   |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -680,7 +698,8 @@ This platform follows a **modular monolith** architecture deployed on **Microsof
 
 <br/>
 
-_Azure Cloud Architecture — Deployed using Infrastructure as Code (Bicep)_
+_Azure Cloud Architecture — Deployed using Infrastructure as Code (Bicep). The picture shows an earlier state of the templates; the
+[diagram under Azure Infrastructure](#azure-infrastructure) is current._
 
 </div>
 
@@ -703,8 +722,8 @@ graph LR
 
     subgraph "☁️ Azure Cloud"
         AFD["🌐 Azure Front Door<br/><i>Edge routing + WAF</i>"]
-        DNS["🌍 Azure DNS<br/><i>CNAME records</i>"]
-        DATA["📦 Data Layer<br/><i>SQL + Cosmos DB + Blob</i>"]
+        DNS["🌍 Azure DNS<br/><i>alias and CNAME records</i>"]
+        DATA["📦 Data Layer<br/><i>SQL + Cosmos DB + Blob + Queue</i>"]
         AI["🤖 Azure AI Foundry<br/><i>AIServices account + project</i>"]
     end
 
@@ -715,6 +734,7 @@ graph LR
     API --> DATA
     API --> AI
     AFD --> WEB
+    DNS -.->|alias| AFD
     DNS -.->|CNAME| API
     DNS -.->|CNAME| CV
     DNS -.->|CNAME| DOCS
@@ -781,7 +801,7 @@ Core.Auth is a deliberate exception: framework Identity routes and the custom lo
 |     🌍 **Sites**     | App Services and Static Web Apps                                                  | Web applications                                               |
 |   🔐 **Identity**    | User-Assigned Managed Identities                                                  | Workload identity                                              |
 | ⚙️ **Configuration** | Key Vault, App Configuration                                                      | Secrets & feature flags                                        |
-|    📦 **Storage**    | Blob Storage, SQL Server, Cosmos DB, ACR                                          | Data persistence                                               |
+|    📦 **Storage**    | Blob Storage, Storage queue, SQL Server, Cosmos DB, ACR                           | Data persistence, analysis queue and container images          |
 | 📊 **Observability** | Log Analytics, App Insights (Grafana dashboards in Azure Monitor, portal-managed) | Monitoring & alerting                                          |
 |      🤖 **AI**       | Azure AI Foundry (AIServices account + project)                                   | Generative invoice analysis for the API (`AzureFoundryBroker`) |
 
@@ -813,7 +833,7 @@ graph TB
         subgraph DAT["📦 Data Layer"]
             SQL["Azure SQL"]
             CDB["Cosmos DB"]
-            BLB["Blob Storage"]
+            BLB["Storage Account<br/><i>Blob + Queue</i>"]
             OAI["Azure AI Foundry<br/><i>AIServices account + project</i>"]
         end
 
@@ -830,7 +850,7 @@ graph TB
         end
     end
 
-    AFD --> DNS
+    DNS -.->|alias| AFD
     AFD --> S1
     DNS -.->|CNAME| S2
     DNS -.->|CNAME| S3
@@ -840,14 +860,19 @@ graph TB
     S2 --> CDB
     S2 --> BLB
     S2 --> OAI
-    S2 --> KV
-    S1 --> AC
+    S1 --> S2
+    S1 --> BLB
+    S1 -->|config| S6
+    S2 -->|config| S6
     S6 --> AC
     S6 --> KV
     S1 --> AI
     S2 --> AI
+    S6 --> AI
+    AI --> LA
     MI -.->|authenticates| S1
     MI -.->|authenticates| S2
+    MI -.->|authenticates| S6
 
     style SUB fill:#f0f9ff,stroke:#0078d4,color:#000
     style NET fill:#dbeafe,stroke:#3b82f6,color:#000
@@ -886,17 +911,17 @@ Automated pipelines enforce repository quality gates and environment-scoped buil
 
 ### 📦 Additional Pipelines
 
-|         Pipeline         |                                                                                                     Status                                                                                                      | Purpose                                                                      |
-| :----------------------: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------- |
-|      **Components**      | [![Components](https://github.com/arolariu/arolariu.ro/actions/workflows/official-components-publish.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-components-publish.yml) | Publish @arolariu/components                                                 |
-|       **CV Site**        |             [![CV](https://github.com/arolariu/arolariu.ro/actions/workflows/official-cv-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-cv-trigger.yml)             | Deploy SvelteKit CV                                                          |
-|     **Status Site**      |       [![Status](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-trigger.yml)       | Deploy the SvelteKit status site                                             |
-| **Experimental Service** |   [![Experimental Service](https://github.com/arolariu/arolariu.ro/actions/workflows/official-exp-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-exp-trigger.yml)   | Build, test, and deploy the FastAPI configuration service                    |
-|         **Docs**         |          [![Docs](https://github.com/arolariu/arolariu.ro/actions/workflows/official-docs-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-docs-trigger.yml)          | Deploy Docusaurus site                                                       |
-|      **E2E Tests**       |            [![E2E](https://github.com/arolariu/arolariu.ro/actions/workflows/official-e2e-action.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-e2e-action.yml)             | Daily Newman live tests (frontend, backend, CV)                              |
-|       **Hygiene**        |    [![Hygiene](https://github.com/arolariu/arolariu.ro/actions/workflows/official-hygiene-check-v2.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-hygiene-check-v2.yml)     | Format check, ESLint, unit tests (Vitest/.NET/pytest), and repo stats on PRs |
-|     **Status Probe**     |      [![Status Probe](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-probe.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-probe.yml)      | Probe service health endpoints every 30 minutes and publish status data      |
-| **Copilot Setup Steps**  |    [![Copilot Setup Steps](https://github.com/arolariu/arolariu.ro/actions/workflows/copilot-setup-steps.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/copilot-setup-steps.yml)     | Prepare the Copilot coding agent environment                                 |
+|         Pipeline          |                                                                                                     Status                                                                                                      | Purpose                                                                      |
+| :-----------------------: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------- |
+|      **Components**       | [![Components](https://github.com/arolariu/arolariu.ro/actions/workflows/official-components-publish.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-components-publish.yml) | Publish @arolariu/components                                                 |
+|        **CV Site**        |             [![CV](https://github.com/arolariu/arolariu.ro/actions/workflows/official-cv-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-cv-trigger.yml)             | Deploy SvelteKit CV                                                          |
+|      **Status Site**      |       [![Status](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-trigger.yml)       | Deploy the SvelteKit status site                                             |
+| **Configuration Service** |  [![Configuration Service](https://github.com/arolariu/arolariu.ro/actions/workflows/official-exp-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-exp-trigger.yml)   | Build, test, and deploy the FastAPI configuration service                    |
+|         **Docs**          |          [![Docs](https://github.com/arolariu/arolariu.ro/actions/workflows/official-docs-trigger.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-docs-trigger.yml)          | Deploy Docusaurus site                                                       |
+|       **E2E Tests**       |            [![E2E](https://github.com/arolariu/arolariu.ro/actions/workflows/official-e2e-action.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-e2e-action.yml)             | Daily Newman live tests (frontend, backend, CV)                              |
+|        **Hygiene**        |    [![Hygiene](https://github.com/arolariu/arolariu.ro/actions/workflows/official-hygiene-check-v2.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-hygiene-check-v2.yml)     | Format check, ESLint, unit tests (Vitest/.NET/pytest), and repo stats on PRs |
+|     **Status Probe**      |      [![Status Probe](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-probe.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/official-status-probe.yml)      | Probe service health endpoints every 30 minutes and publish status data      |
+|  **Copilot Setup Steps**  |    [![Copilot Setup Steps](https://github.com/arolariu/arolariu.ro/actions/workflows/copilot-setup-steps.yml/badge.svg)](https://github.com/arolariu/arolariu.ro/actions/workflows/copilot-setup-steps.yml)     | Prepare the Copilot coding agent environment                                 |
 
 </div>
 
@@ -1129,7 +1154,8 @@ pie title Codebase by Language (Code Lines, scc 2026-11-17)
 Contributions make the open source community an amazing place to learn, inspire, and create. Any contributions are **greatly appreciated**!
 
 > [!NOTE] Please read the **[Contributing Guide](CONTRIBUTING.md)** for detailed instructions on how to fork, branch, and submit pull
-> requests. By participating, you agree to abide by our **[Code of Conduct](CODE_OF_CONDUCT.md)**.
+> requests. By participating, you agree to abide by our **[Code of Conduct](CODE_OF_CONDUCT.md)**. Not sure where to ask? See
+> **[Support](SUPPORT.md)**.
 
 <details>
 <summary><b>Quick Contribution Steps</b></summary>

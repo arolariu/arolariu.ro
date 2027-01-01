@@ -48,8 +48,8 @@ are outside that count. During extraction:
   style. Do not convert a validating constructor to a primary constructor merely to shorten it.
 - Update interface, constructor, registration, lifetime, consumer, and architecture expectation as one coherent unit only when that graph
   change is the approved refactor.
-- Preserve scoped lifetimes for ordinary Brokers/services. The live taxonomy Broker singleton has an immutable-startup-state rationale and
-  is not a default for extracted services.
+- Preserve scoped lifetimes for Brokers and services. Only long-lived SDK clients (`CosmosClient`, `AzureOpenAIClient`) are shared as
+  singletons; that is not a default for extracted services.
 - Preserve `AnalysisWorker`'s singleton-hosted/fresh-async-scope-per-poll model and its Management-only resolution.
 
 `InvoiceStandardLayeringArchitectureTests` pins all concrete constructor dependencies. `InvoiceUnifiedLayeringArchitectureTests` adds
@@ -62,7 +62,8 @@ The Invoices services and endpoint surface use partial classes to separate respo
 
 - service operation bodies in the principal `*.cs`;
 - TryCatch and classification in `*.Exceptions.cs`;
-- validation in the service's validation partials;
+- validation helpers or retained empty extension points in `*.Validations.cs`, as described in
+  [RFC 2003](../../../../docs/rfc/2003-the-standard-implementation.md#validation-and-exception-classification);
 - endpoint handlers, mappings, metadata, and internals in dedicated `InvoiceEndpoints.*.cs` files;
 - some Brokers split provider regions/concerns across partial files.
 
@@ -84,11 +85,14 @@ Behavior preservation requires more than retaining a catch block:
 
 - `OperationCanceledException` remains before `Exception` in every TryCatch chain and is rethrown unchanged for caller/host cancellation.
 - Exact marker categories and inner-object retention remain unchanged. Ordinary Processing classification and analysis classification have
-  different retention depth; do not consolidate them without proof of equivalence for every caller.
+  different retention depth; do not consolidate them without proof of equivalence for every caller. The
+  [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md#which-inner-exception-survives) lists what each
+  classifier keeps.
 - Management continues to scan nested markers while retaining the injected Processing exception as its immediate inner object.
 - `ExceptionToHttpResultMapper` continues to select the deepest classifiable marker and apply safe details.
 - `ExecuteWithVisibilityRenewalAsync` continues to convert renewal-owned cancellation back to the recorded dependency failure after awaiting
   cleanup.
+- `AnalysisFoundationService` continues to report a cancellation its caller did not request as a dependency `TimeoutException`.
 - Tokens continue through every layer and provider call. Do not replace a supplied token with `CancellationToken.None`, a fresh unrelated
   source, or a token with a different ownership lifetime.
 - Async library/service work remains fully awaited with `.ConfigureAwait(false)`; never introduce `.Result` or `.Wait()`.
@@ -103,7 +107,7 @@ An internal move can still break observability. Preserve the existing observable
 - Activity source, operation name, `ActivityKind`, parent/remote context, and success/error status;
 - safe semantic tags and their layer/operation values;
 - queue `TraceParent`, correlation identifier, and logical attempt continuity;
-- source-generated log event ownership and level;
+- source-generated log event ownership, event ID, and level; remove a declaration together with its last call;
 - metric outcome/category and ordering relative to domain side effects.
 
 Do not duplicate an Activity at both the old and new helper, silently remove one, or add a new tracing abstraction. Do not move payload

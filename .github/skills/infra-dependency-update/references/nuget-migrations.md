@@ -16,8 +16,10 @@ Load only after live inspection establishes NuGet ownership.
   the API catalog. Tooling projects declare package use, including [`AppHost.csproj`](../../../../tooling/src/AppHost/AppHost.csproj),
   [`LocalDevelopment.Bootstrap.csproj`](../../../../tooling/src/LocalDevelopment.Bootstrap/LocalDevelopment.Bootstrap.csproj),
   [`LocalDevelopment.Data.csproj`](../../../../tooling/src/LocalDevelopment.Data/LocalDevelopment.Data.csproj), and
-  [`LocalDevelopment.Identity.csproj`](../../../../tooling/src/LocalDevelopment.Identity/LocalDevelopment.Identity.csproj). The AppHost SDK
-  declaration remains project-local. No `packages.lock.json` is committed for those tooling owners.
+  [`LocalDevelopment.Identity.csproj`](../../../../tooling/src/LocalDevelopment.Identity/LocalDevelopment.Identity.csproj).
+  `LocalDevelopment.Common` declares no packages. `LocalDevelopment.Data` references the API's `Invoices` and `Core.Auth` projects, so an
+  API package change also reaches the tooling graph. The AppHost SDK declaration remains project-local. No `packages.lock.json` is committed
+  for those tooling owners.
 
 Inspect MSBuild import boundaries, the actual version owner, every consuming project, and only lockfiles that exist. API and tooling central
 ownership remain separate; do not add inline PackageReference versions to either centrally managed subtree or assume the API catalog governs
@@ -62,6 +64,9 @@ blocked before approval.
 5. Run the smallest consuming builds/tests after each cohort. Include current contract tests for provider records, DTO transport,
    persistence serialization, or HTTP mapping when those surfaces are affected.
 6. Verify warnings-as-errors, DI composition, runtime startup, and any provider/emulator boundary required by the exact migration.
+
+Rollback restores the prior versions at their owner, restores the projects, and regenerates only locks that existed. The API locks make the
+exact graph restorable. For tooling, compare the restored graph with the recorded one and state the limit.
 
 Representative contract locations include:
 

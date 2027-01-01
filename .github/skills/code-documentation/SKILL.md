@@ -75,7 +75,7 @@ Load only the resource required by the current decision or failure:
 | Before completing every documentation change                                                                             | [Source-and-link audit](checklists/source-and-link-audit.md)                       |
 | Only after a concrete generator, compiler documentation warning, TypeDoc, link, frontmatter, or RFC/source-drift failure | [Documentation troubleshooting](references/troubleshooting.md)                     |
 
-Do not preload both API-comment catalogs or troubleshooting.
+Do not preload more than one API-comment catalog, or troubleshooting.
 
 ## Verification
 
@@ -85,8 +85,8 @@ Do not preload both API-comment catalogs or troubleshooting.
 - README and operational steps use live paths and invocations selected from their owning configuration rather than copied repository
   snapshots.
 - RFC status, context, decision, alternatives, consequences, and source alignment are explicit, and no unapproved decision was introduced.
-- Relative links and anchors resolve from the edited file; source pointers, symbols, examples, locales, versions, counts, and commands were
-  rechecked.
+- Relative links and anchors resolve from the edited file with the exact case, and nothing still links to a renamed or removed file.
+- Source pointers, symbols, examples, locales, versions, counts, and commands were rechecked.
 - The relevant current documentation validation passes, generated output was not edited, and the final diff contains no behavior or
   out-of-scope changes.
 

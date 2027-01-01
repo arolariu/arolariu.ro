@@ -3,7 +3,8 @@
 - **Status**: Implemented
 - **Date**: 2025-01-26
 - **Authors**: Alexandru Olariu
-- **Related Components**: `sites/arolariu.ro`, `eslint.config.ts`, `typedoc.website.json`, `typedoc.components.json`
+- **Related Components**: `sites/arolariu.ro`, `packages/components/scripts/check-jsdoc-contracts.ts`, `eslint.config.ts`,
+  `typedoc.website.json`, `typedoc.components.json`
 - **Related RFCs**: RFC 1001 (OpenTelemetry Observability), RFC 2004 (XML Documentation Standard)
 
 ---
@@ -39,7 +40,7 @@ standalone prop/state names accompany supported namespaces through explicit pack
 Version-scoped MIGRATION/README/EXAMPLES/CHANGELOG entries must distinguish canonical APIs from removed ones, with exact before/after
 imports and composition. Preserve historical guides rather than overwriting old-version instructions. Document breaking defaults, native
 tags, error/count limits, value/nullability, callback/render ownership, retained extensions and intentional no-ops. Private underscore
-helpers must not appear as advertised package APIs.
+helpers must not appear as advertised package APIs. The docs site publishes their reference pages only because public pages link to them.
 
 Source tests/types, built/packed declarations/modules/CSS, React-floor source evidence, React-floor packed evidence and physical-browser
 limits are different claims; attribute each to its own evidence. Shipped documentation and RFCs state the verification commands and what
@@ -51,7 +52,8 @@ Every public prop that an `@arolariu/components` component declares or re-declar
 declared in an interface, a type alias or an intersection member. An optional prop with a default states it with `@default`, matching the
 implementation, and the tag changes whenever the default does; required props have no `@default`. A wrapper that overrides an inherited
 default (for example Base UI placement) re-declares that prop with its own description and `@default` instead of inheriting the primitive's
-documentation. Props passed through unchanged may rely on the primitive's documentation.
+documentation. Props passed through unchanged may rely on the primitive's documentation. A test enforces the descriptions and compares
+existing `@default` tags with the code; see [Component Package Contract Test](#5-component-package-contract-test).
 
 ```typescript
 export type ExampleTriggerProps = Readonly<{
@@ -135,6 +137,7 @@ Our JSDoc/TSDoc standard addresses these challenges by:
 | **Detailed Explanation** | Developers       | Multi-paragraph context, usage, design decisions     | `@remarks`, `@description` |
 | **Parameter Context**    | API Consumers    | Parameter types, constraints, valid ranges, defaults | `@param`                   |
 | **Return Value**         | API Consumers    | What gets returned, when undefined, edge cases       | `@returns`                 |
+| **Failures**             | API Consumers    | Which errors are thrown, and when                    | `@throws`                  |
 | **Examples**             | Learners         | Real code samples showing typical usage              | `@example`                 |
 | **Cross-References**     | Architects       | Links to related types, components, patterns, RFCs   | `@see`, `@link`            |
 | **Type Context**         | TypeScript Users | Generic type parameters, constraints, variance       | `@template`                |
@@ -175,7 +178,7 @@ Our JSDoc/TSDoc standard addresses these challenges by:
  * ```
  *
  * @see {@link RelatedType}
- * @see {@link https://nextjs.org/docs/app/building-your-application/rendering/server-components}
+ * @see {@link https://nextjs.org/docs/app/getting-started/server-and-client-components}
  */
 ````
 
@@ -191,7 +194,7 @@ Use `@fileoverview` for comprehensive module documentation:
  * - Distributed tracing with automatic and manual instrumentation
  * - Metrics collection (counters, histograms, up/down counters)
  * - Structured logging with trace correlation
- * - OTLP HTTP exporters for traces and metrics
+ * - Azure Monitor or OTLP HTTP exporters for traces, metrics, and logs
  *
  * @module telemetry
  * @see {@link https://opentelemetry.io/docs/languages/js/getting-started/nodejs/}
@@ -206,10 +209,10 @@ Use `@fileoverview` for comprehensive module documentation:
  * // Use in application code
  * import { withSpan, createCounter, logWithTrace } from "@/instrumentation.server";
  *
- * const counter = createCounter('requests.total', 'Total number of requests');
+ * const counter = createCounter('api.requests', 'Total number of requests');
  * counter.add(1, { method: 'GET' });
  *
- * await withSpan('operation.name', async (span) => {
+ * await withSpan('api.operation.run', async (span) => {
  *   span.setAttribute('user.id', userId);
  *   logWithTrace('info', 'Processing request', { userId });
  *   return await doWork();
@@ -242,7 +245,7 @@ Use `@fileoverview` for comprehensive module documentation:
 export function formatCurrency(possibleAmount: number, options: FormatCurrencyOptions): string {}
 
 /**
- * Extracts a Base64-encoded string from a Blob object.
+ * Reads a browser `Blob` as a Base64 data URL.
  */
 export async function extractBase64FromBlob(blob: Blob): Promise<string> {}
 
@@ -384,6 +387,7 @@ export function formatCurrency(possibleAmount: number, options: FormatCurrencyOp
 - `@see {@link TypeName}` - Link to local type/function/class
 - `@see {@link https://example.com}` - Link to external URL
 - Inline: `{@link TypeName}` - Link within prose
+- `@see RFC 1003 - Internationalization System` - Cite an RFC as plain text
 
 **Examples**:
 
@@ -446,7 +450,8 @@ export type RenderContext = "server" | "client" | "edge" | "api";
 
 ### 1. Type Parameters (`@template`)
 
-Document generic type parameters with `@template`:
+Document generic type parameters with `@template` or its TSDoc equivalent `@typeParam`. TypeDoc accepts both, and the website source uses
+both:
 
 ```typescript
 /**
@@ -507,11 +512,11 @@ Group related exports with `@module`:
  * - Screen information retrieval
  * - Base64 encoding from Blob objects
  *
- * @module utils.client
+ * @module sites/arolariu.ro/src/lib/utils.client
  *
  * @remarks
- * **Important**: All functions in this module are client-side only and will throw
- * in server/edge environments. Use feature detection before calling.
+ * **Important**: The module imports `client-only`, so importing it from a
+ * Server Component fails the build.
  */
 ```
 
@@ -538,7 +543,17 @@ Use Markdown for hierarchical information:
  *
  * @see {@link https://opentelemetry.io/docs/specs/semconv/}
  */
-export type SpanOperationType = `http.server.${string}` | `http.client.${string}` | `db.${string}` | `cache.${string}`;
+export type SpanOperationType =
+  | `http.server.${string}`
+  | `http.client.${string}`
+  | `db.${string}`
+  | `cache.${string}`
+  | `api.${string}`
+  | `component.${string}`
+  | `page.${string}`
+  | `auth.${string}`
+  | `validation.${string}`
+  | `business.${string}`;
 ```
 
 ---
@@ -697,7 +712,7 @@ export async function myServerAction(param: Type): Promise<Result> {
 }
 ````
 
-**Real Example**:
+**Example based on `src/app/domains/invoices/_actions/invoices/fetchInvoice.ts`** (the source comment uses different wording):
 
 ```typescript
 /**
@@ -708,14 +723,14 @@ export async function myServerAction(param: Type): Promise<Result> {
  *
  * **RPC Boundary**: Browser-callable export; treat input as untrusted.
  *
- * **Authentication**: Derives the current identity and token server-side,
- * then enforces resource authorization independently.
+ * **Authentication**: Derives the current identity and token server-side;
+ * the API enforces access to the invoice.
  *
  * **Side Effects**: Makes authenticated API call to backend REST endpoint.
  *
  * **Error Handling**: Returns the established discriminated result contract.
  *
- * @param input - The validated action input.
+ * @param input - Browser-controlled input validated at the action boundary.
  * @param input.invoiceId - The UUID of the invoice to fetch.
  * @returns A typed success/error result containing the invoice when authorized.
  */
@@ -753,11 +768,12 @@ export type MyType = {
 };
 ````
 
-**Real Examples**:
+**Real Examples** (excerpts from `src/types/index.ts`):
 
 ```typescript
 /**
- * The type of the object that represents information about a user.
+ * Consolidated user authentication and authorization information.
+ * …
  */
 export type UserInformation = {
   user: User | null;
@@ -766,12 +782,13 @@ export type UserInformation = {
 };
 
 /**
- * The status of an upload operation.
- * This is used to track the status of an upload operation.
+ * Tracks the lifecycle state of a file upload operation.
  *
  * @remarks
- * Status follows a two-phase pattern: client-side → server-side.
- * Each phase can be PENDING, SUCCESS, or FAILURE.
+ * **State Machine**: Represents a two-stage upload process:
+ * 1. **Client-side stage**: File validation, preparation, initial processing
+ * 2. **Server-side stage**: API upload, storage persistence, metadata generation
+ * …
  */
 export type UploadStatus =
   | "UNKNOWN"
@@ -809,7 +826,8 @@ export type UploadStatus =
 export function myUtility(param: Type): Result {}
 ````
 
-**Real Examples**:
+**Examples from `src/lib/utils.generic.ts` and `src/lib/utils.client.ts`** (the signatures match the source; the second comment adds the
+recommended `@remarks` and `@param`, which the source comment lacks):
 
 ````typescript
 /**
@@ -898,7 +916,7 @@ component body:
  *
  * **Client-Side Storage**: Persists font preference to localStorage.
  *
- * **Hydration Safety**: Initializes state server-side with default, hydrates with localStorage value client-side.
+ * **Hydration**: The server uses the default font; the first client render reads the stored preference from localStorage.
  *
  * @returns A provider component that supplies the font context to its children.
  *
@@ -922,12 +940,12 @@ export function FontContextProvider({children}: Readonly<{children: React.ReactN
  *
  * @remarks
  * **Performance Optimization**: This component is memoized with `React.memo()` to prevent
- * unnecessary re-renders when parent components (layout) re-render due to route changes.
+ * unnecessary re-renders when a parent component re-renders.
  *
  * **Why Memoize?**
- * - Header is static for most navigation (no prop changes)
- * - Re-rendering triggers expensive responsive layout calculations
- * - Improves Core Web Vitals (reduces layout shifts)
+ * - Header takes no props, so a parent re-render never changes its input
+ * - A skipped render also skips the navigation and the buttons inside it
+ * - Its hooks still re-render it when the viewport size or the messages change
  *
  * **When Not to Memoize?**
  * - If header needs to react to every route change (dynamic breadcrumbs)
@@ -973,9 +991,9 @@ export default function ContextProviders({locale, messages, featureFlags, childr
 
 ### Type-Safe JSDoc
 
-TypeScript infers types from JSDoc when no TypeScript types are present:
+In JavaScript files, TypeScript infers types from JSDoc:
 
-```typescript
+```javascript
 /**
  * @param {string} name - User's name
  * @param {number} age - User's age
@@ -986,7 +1004,7 @@ function greet(name, age) {
 }
 ```
 
-But in TypeScript files, **use TypeScript types directly**:
+But in TypeScript files, **use TypeScript types directly** and do not repeat them in the comment:
 
 ```typescript
 /**
@@ -1017,7 +1035,7 @@ function greet(name: string, age: number): string {
  * const users = filterItems(allUsers, user => user.isActive);
  * ```
  */
-export function filterItems<T extends BaseEntity>(items: T[], predicate: (item: T) => boolean): T[] {
+export function filterItems<T extends BaseEntity<string>>(items: T[], predicate: (item: T) => boolean): T[] {
   return items.filter(predicate);
 }
 ````
@@ -1197,9 +1215,10 @@ interface FontContextValueType {
  *
  * **State Persistence**: Font preference is saved to localStorage for cross-session persistence.
  *
- * **Hydration Safety**:
- * - Server-side: Returns default "normal" font to avoid hydration mismatch
- * - Client-side: Reads the stored preference in the lazy `useState` initializer on the first client render
+ * **Hydration**:
+ * - Server-side: Returns the default "normal" font because `localStorage` is unavailable
+ * - Client-side: Reads the stored preference in the lazy `useState` initializer on the first client render,
+ *   so markup that depends on `fontType` can differ from the server HTML
  *
  * **Multi-Tab Sync**: Listens to `storage` events to sync font changes across browser tabs.
  *
@@ -1233,8 +1252,8 @@ export function FontContextProvider({children}: Readonly<{children: React.ReactN
 
   /**
    * Function to handle font change.
-   * This function takes a font type as an argument and updates the selectedFont state
-   * accordingly. It will also trigger the useEffect call, since the selectedFont state is a dependency.
+   * This function takes a font type as an argument and updates the fontType state
+   * accordingly. It will also trigger the useEffect call, since the fontType state is a dependency.
    * @param fontType - The type of font to set (normal or dyslexic).
    */
   const handleFontChange = useCallback((fontType: "normal" | "dyslexic") => {
@@ -1257,16 +1276,16 @@ export function FontContextProvider({children}: Readonly<{children: React.ReactN
 **How it Works**:
 
 - JSDoc comments appear in IntelliSense tooltips when hovering over types/functions
-- First line (summary) shows in quick info
+- First line (summary) shows first in quick info, followed by the tags
 - `@param`, `@returns` show in signature help
-- `@example` code blocks can be viewed in expanded documentation
-- TypeScript compiler validates JSDoc type annotations
+- `@example` code blocks render as code in the same tooltip
+- TypeScript checks JSDoc type annotations only in JavaScript files (`checkJs` is on in the root `tsconfig.json`)
 
 **Best Practices**:
 
 - Keep summary concise (80 chars) for tooltip readability
-- Use `@remarks` for extended information (users can expand)
-- Provide `@example` for complex APIs (shows in "Examples" section)
+- Use `@remarks` for extended information (shows below the summary)
+- Provide `@example` for complex APIs (shows as a code block)
 
 ### 2. TypeDoc Documentation Generation
 
@@ -1274,9 +1293,12 @@ export function FontContextProvider({children}: Readonly<{children: React.ReactN
 
 - TypeDoc parses TypeScript files and extracts JSDoc comments
 - Generates a Markdown API reference (via `typedoc-plugin-markdown`) into the git-ignored `sites/docs.arolariu.ro/_generated/ts-reference/`
-  folder, which the docs site renders under `/reference/typescript`
+  folder, which the docs site renders under `/reference/typescript`, including the pages of `_`-prefixed modules
 - Supports Markdown in JSDoc comments
-- Cross-references resolve automatically
+- `{@link}` references resolve to symbols that the generated reference documents
+- Publishes a file header only when it contains `@module` (or `@packageDocumentation`, which this repository does not use); the `@module`
+  value becomes the module name
+- Logs an unknown-tag warning for `@fileoverview`, which TypeDoc does not define; the text is kept
 
 **Configuration** (`typedoc.website.json`, abridged):
 
@@ -1307,18 +1329,20 @@ npm run docs:typedoc:website
 npm run docs:typedoc:components
 ```
 
+`npm run docs:assemble` runs both configurations before the docs site is built or started.
+
 ### 3. GitHub Copilot Context
 
 **How it Works**:
 
-- Copilot reads JSDoc comments to understand function purpose
-- Uses `@param` and `@returns` for autocomplete suggestions
+- AI assistants such as GitHub Copilot can read JSDoc comments as context for the purpose of a function
+- `@param` and `@returns` tell an assistant which inputs are valid and what comes back
 - `@example` blocks provide usage patterns for AI suggestions
-- Better JSDoc = Better Copilot suggestions
+- This repository does not measure the effect on suggestions
 
 **Best Practices**:
 
-- Include realistic `@example` blocks for AI training
+- Include realistic `@example` blocks
 - Explain edge cases and error handling
 - Document type constraints beyond TypeScript types
 
@@ -1327,8 +1351,9 @@ npm run docs:typedoc:components
 **Current State**:
 
 - JSDoc is not lint-enforced: `eslint-plugin-jsdoc` is not installed or configured in `eslint.config.ts`, and no `jsdoc/*` rules are enabled
-- The only documentation-comment rule in `eslint.config.ts` turns off `unicorn/no-asterisk-prefix-in-documentation-comments`, so standard
-  `*`-prefixed JSDoc blocks are allowed
+- `eslint.config.ts` turns off the unicorn rules that would restrict comment blocks (`no-asterisk-prefix-in-documentation-comments`,
+  `single-line-block-comment-style`, `comment-content`, and `no-manually-wrapped-comments`), so standard `*`-prefixed JSDoc blocks are
+  allowed
 
 **Not configured** (rules originally described by this RFC; using them would require adding the `eslint-plugin-jsdoc` dependency):
 
@@ -1352,6 +1377,21 @@ export default [
   },
 ];
 ```
+
+### 5. Component Package Contract Test
+
+`packages/components/src/jsdoc-contracts.test.ts` runs `packages/components/scripts/check-jsdoc-contracts.ts` with the package's unit tests
+(`npm run test:unit` in `packages/components`). The script inspects the exports of `src/index.ts` with the TypeScript compiler and fails
+when:
+
+- a package-declared export has no summary;
+- a component has no `@example` (components re-exported from a dependency are exempt);
+- a hook or utility leaves a named parameter without `@param`, or returns a value without `@returns`;
+- a prop or type member that the package declares has no description;
+- a `@default` tag differs from the component's destructured default;
+- a `{@link}` in the package source does not resolve.
+
+It does not report a missing `@default` tag. No equivalent check covers `sites/arolariu.ro`.
 
 ---
 
@@ -1433,7 +1473,7 @@ export default [
 **Consistent Phrasing**:
 
 - Start function summaries with verbs: "Fetches", "Formats", "Validates", "Provides"
-- Start type summaries with nouns: "Represents", "Defines", "Type for"
+- Start type summaries with "Represents", "Defines", or "Type for"
 - Start `@param` with description: "The [noun] to [verb]..."
 
 ### 5. Depth
@@ -1442,7 +1482,7 @@ export default [
 
 ```typescript
 /**
- * Persists invoice data to backend API with optimistic UI updates.
+ * Persists invoice data to the backend API.
  *
  * @remarks
  * **Execution Context**: Browser-callable Server Action implemented on the server.
@@ -1486,7 +1526,7 @@ export async function fetchInvoice(id: string): Promise<Invoice> {}
  *
  * @remarks
  * **Execution Context**: Browser-callable RPC implemented on the server.
- * **Authentication**: Derives the current identity/token server-side and
+ * **Authentication**: Derives the current identity/token server-side; the API
  * enforces invoice ownership or sharing.
  * **Caching**: Uses the current no-store authenticated transport contract.
  *
@@ -1538,7 +1578,7 @@ export default function Layout() {}
  * **Suspense**: Uses React Suspense for streaming HTML with loading fallback.
  * **Metadata**: Generates Open Graph tags via Next.js metadata API.
  */
-export default async function Layout(props: LayoutProps) {}
+export default async function Layout(props: Readonly<LayoutProps<"/">>) {}
 ```
 
 ### ❌ Anti-Pattern 4: Implementation Details in Summary
@@ -1624,7 +1664,7 @@ Use this checklist when documenting new code:
 
 ### Server Actions Checklist
 
-- [ ] Execution context documented (server-side only)
+- [ ] Execution context documented (browser-callable RPC implemented on the server)
 - [ ] Authentication requirements specified
 - [ ] Side effects listed (DB writes, API calls, cache invalidation)
 - [ ] Error handling explained
@@ -1648,8 +1688,8 @@ self-documenting, educational material. This documentation serves as:
 1. **Living Architecture Documentation**: Next.js patterns, React best practices, design decisions embedded in code
 2. **API Reference Material**: IntelliSense tooltips, TypeDoc-generated sites for API consumers
 3. **Onboarding Material**: New developers learn App Router, Server Components, Server Actions through inline docs
-4. **Quality Enforcement**: Documentation reviews catch design inconsistencies
-5. **AI Training Data**: Better JSDoc = Better GitHub Copilot suggestions
+4. **Quality Enforcement**: An automated contract test for `@arolariu/components`; code review for the website
+5. **AI Context**: Assistants such as GitHub Copilot can read it alongside the code
 
 ### Key Takeaways
 
@@ -1667,8 +1707,9 @@ self-documenting, educational material. This documentation serves as:
 
 ✅ **Document Framework Patterns**: Server/Client Components, Server Actions, SSR/CSR, dynamic imports, Suspense
 
-This standard ensures that every piece of TypeScript/React code is **self-documenting, contextually rich, and pedagogically
-valuable**—transforming the frontend codebase into a **living technical manual** that teaches Next.js/React patterns while it functions.
+This standard aims for TypeScript/React code that is **self-documenting, contextually rich, and pedagogically valuable**, so that the
+frontend codebase works as a **living technical manual** that teaches Next.js/React patterns while it functions. Only the public API of
+`@arolariu/components` is checked automatically; website coverage depends on review.
 
 ---
 
@@ -1685,4 +1726,4 @@ valuable**—transforming the frontend codebase into a **living technical manual
 
 ---
 
-**Document Version**: 1.1.0 **Last Updated**: 2026-11-17 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))
+**Document Version**: 1.1.0 **Last Updated**: 2026-12-31 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))

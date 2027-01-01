@@ -99,9 +99,6 @@ public sealed partial class AnalysisFoundationService
     }
   }
 
-  private static void ValidateExtractionIsSet(ReceiptExtraction extraction) =>
-    ArgumentNullException.ThrowIfNull(extraction);
-
   private static void ValidateProductCategoriesCoverProducts(
     IReadOnlyList<ProductAnalysisInput> products,
     IReadOnlyDictionary<string, ProductCategory?> categories)

@@ -17,6 +17,12 @@ function pluginIds(config: Config): readonly string[] {
   });
 }
 
+function pluginOptions(config: Config, id: string): unknown {
+  return (config.plugins ?? [])
+    .map((plugin): unknown => (Array.isArray(plugin) ? plugin[1] : undefined))
+    .find((options) => typeof options === "object" && options !== null && "id" in options && options.id === id);
+}
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
@@ -91,5 +97,11 @@ describe("documentation site mode", () => {
     const {default: config} = await import("../../docusaurus.config.ts");
     expect(pluginIds(config)).toEqual(["monorepo", "dotnet-internals", "ts-reference", "python-internals"]);
     expect(config.customFields).toMatchObject({docsSiteOnly: false});
+  });
+
+  it("publishes reference pages for underscore-prefixed modules, which Docusaurus excludes by default", async () => {
+    vi.stubEnv("AROLARIU_DOCS_SITE_ONLY", undefined);
+    const {default: config} = await import("../../docusaurus.config.ts");
+    expect(pluginOptions(config, "ts-reference")).toMatchObject({exclude: []});
   });
 });

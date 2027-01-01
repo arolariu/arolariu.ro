@@ -7,7 +7,8 @@ Inspect these files directly before every audit because configuration can change
 - `package.json`
 - `package-lock.json`
 
-The root manifest currently declares `eslint-plugin-react-compiler`. Presence in the manifest is availability only.
+The root manifest currently declares `eslint-plugin-react-compiler`. Presence in the manifest is availability only. The lockfile holds no
+`babel-plugin-react-compiler`, so check the official Next.js page for the packages that the transform needs.
 
 ## ESLint
 
@@ -17,15 +18,16 @@ The website config currently registers React, React DOM, React Hooks, React X, R
 register `eslint-plugin-react-compiler`, so that package currently contributes no explicit plugin diagnostics through this config.
 Compiler-derived diagnostics still run: the `[@arolariu/website]` block spreads the installed `eslint-plugin-react-hooks` `recommended` and
 `recommended-latest` presets, which include React Compiler rules such as `react-hooks/purity`, `refs`, `immutability`,
-`preserve-manual-memoization`, and `error-boundaries` (`react-x/purity` and `react-x/error-boundaries` are off as duplicates). The
-`[@arolariu/packages]` block spreads only `recommended` and turns off `refs`, `purity`, `immutability`, and `preserve-manual-memoization`.
+`preserve-manual-memoization`, and `error-boundaries` (`react-x/purity` and `react-x/error-boundaries` are off as duplicates), and no later
+website override turns a `react-hooks` rule off. The `[@arolariu/packages]` block spreads only `recommended` and turns off `refs`, `purity`,
+`immutability`, and `preserve-manual-memoization`.
 
 ## Next.js transform
 
 - `sites/arolariu.ro/next.config.ts`
 
-There is no top-level `reactCompiler` option. The existing `compiler` object contains SWC `removeConsole` and `reactRemoveProperties`
-settings; it must not be counted as React Compiler adoption.
+There is no `reactCompiler` option, neither at the top level nor under `experimental`. The existing `compiler` object contains SWC
+`removeConsole` and `reactRemoveProperties` settings; it must not be counted as React Compiler adoption.
 
 ## Source probes
 

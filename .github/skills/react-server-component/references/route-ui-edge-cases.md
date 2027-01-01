@@ -6,8 +6,11 @@ Open only for loading/error/empty/not-found behavior or route-level accessibilit
 
 - A loading fallback should approximate final geometry and must not introduce a second `main` landmark.
   `sites/arolariu.ro/src/app/loading.tsx` documents this constraint.
+- `Skeleton` is decorative: mark it `aria-hidden="true"` and give it no role or label. To announce loading, use a status region that is
+  mounted before loading starts, and test it.
 - An error boundary is a Client Component. Give recovery controls semantic labels, log only safe diagnostics, and make `reset` observable in
-  a test.
+  a test. Every live `error.tsx` logs with its own file prefix and renders `sites/arolariu.ro/src/app/_components/RouteErrorContent.tsx`,
+  which owns the alert region, copy, digest, and retry. Reuse it, and pass `scope` for a segment; the root boundary leaves it out.
 - Empty data is usually a successful state with explanation and a next action.
 - Not-found copy and return navigation must remain route-appropriate and localized; inspect
   `sites/arolariu.ro/src/app/domains/invoices/view-invoice/[id]/not-found.tsx` and its colocated test.

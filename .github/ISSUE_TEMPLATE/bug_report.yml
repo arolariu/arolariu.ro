@@ -1,7 +1,7 @@
 name: 🐛 Bug Report
 description: Report a bug or unexpected behavior in the application
 title: "[BUG] "
-labels: ["bug", "needs-triage"]
+labels: ["bug"]
 assignees:
   - arolariu
 
@@ -13,6 +13,8 @@ body:
 
         Please fill out the sections below to help us understand and reproduce the issue.
         The more details you provide, the faster we can identify and fix the problem.
+
+        Found a vulnerability? Please [report it privately](https://github.com/arolariu/arolariu.ro/security/advisories/new) instead of using this form.
 
   - type: checkboxes
     id: preflight
@@ -41,7 +43,10 @@ body:
         - Backend API (api.arolariu.ro)
         - Documentation (docs.arolariu.ro)
         - CV Site (cv.arolariu.ro)
+        - Status Page (status.arolariu.ro)
+        - Configuration Service (exp.arolariu.ro)
         - Component Library (packages/components)
+        - Local Setup, Scripts or Tooling
         - Infrastructure/Deployment
         - Authentication/Authorization
         - Invoice Processing
@@ -123,8 +128,8 @@ body:
       label: Environment
       description: Please provide your environment details.
       value: |
-        - **Browser**: [e.g., Chrome 120, Firefox 121, Safari 17]
-        - **Operating System**: [e.g., Windows 11, macOS Sonoma, Ubuntu 22.04]
+        - **Browser**: [e.g., Chrome, Firefox or Safari, with its version]
+        - **Operating System**: [e.g., Windows, macOS or Ubuntu, with its version]
         - **Device Type**: [e.g., Desktop, Mobile, Tablet]
         - **Screen Resolution**: [e.g., 1920x1080]
         - **Network**: [e.g., WiFi, Mobile Data, VPN]

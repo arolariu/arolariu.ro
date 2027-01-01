@@ -18,4 +18,6 @@ routes each cache hit back through that contract.
 
 Both npm lockfiles feed the same download store. Omitting the scripts lockfile would leave that cache key unchanged on a scripts-only
 dependency update, causing repeated downloads. With caching disabled, setup-node's automatic package-manager cache is also disabled. GitHub
-still applies branch/tag scope and cache-version rules to enabled caches.
+still applies branch/tag scope and cache-version rules to enabled caches. The upstream setup actions build and match these keys. The
+exact-match rule in the [caching model](../setup-workspace/readme.md#caching-model) covers only the two caches that `setup-workspace`
+manages itself.

@@ -9,7 +9,7 @@ the rationale behind these decisions.
 
 | Context                           | Rule                                      | Rationale                                                   |
 | --------------------------------- | ----------------------------------------- | ----------------------------------------------------------- |
-| **Production Code**               | ✅ **Always use** `ConfigureAwait(false)` | Prevents deadlocks, improves performance                    |
+| **Production Code**               | ✅ **Always use** `ConfigureAwait(false)` | CA2007 is a build error in `src`; keeps library style       |
 | **Test Methods**                  | **Optional**                              | CA2007 is suppressed in test projects; tests use both forms |
 | **Minimal API endpoint handlers** | ✅ **Use** `ConfigureAwait(false)`        | CA2007 is a build error in `src`; keeps code context-free   |
 | **Library Code**                  | ✅ **Use** `ConfigureAwait(false)`        | Should not assume execution context                         |
@@ -83,6 +83,18 @@ public async Task<ProcessedData> ProcessAsync(InputData data)
     var step2 = await TransformAsync(step1).ConfigureAwait(false);
     var step3 = await EnrichAsync(step2).ConfigureAwait(false);
     return await FinalizeAsync(step3).ConfigureAwait(false);
+}
+```
+
+For `await using`, configure the scope itself:
+
+```csharp
+// ✅ CORRECT - Async disposal of a service scope (from AnalysisWorker.cs)
+AsyncServiceScope scope = serviceScopeFactory.CreateAsyncScope();
+await using (scope.ConfigureAwait(false))
+{
+    var management = scope.ServiceProvider.GetRequiredService<IInvoiceManagementService>();
+    processed = await management.ProcessAnalysisAsync(stoppingToken).ConfigureAwait(false);
 }
 ```
 
@@ -162,7 +174,7 @@ public async Task<Invoice> AnalyzeInvoiceAsync(Invoice invoice)
 }
 ```
 
-### Scenario 2: Repository/Data Access
+### Scenario 2: Broker/Data Access
 
 ```csharp
 // ✅ CORRECT
@@ -182,11 +194,11 @@ public async Task<Invoice> GetByIdAsync(Guid id, Guid? userId)
 
 ```csharp
 // ✅ CORRECT - ConfigureAwait inside the TryCatch wrapper (InvoiceOrchestrationService.Exceptions.cs)
-private async Task<Invoice> TryCatchAsync(ReturningInvoiceFunction returningInvoiceFunction)
+private async Task<TResult> TryCatchAsync<TResult>(Func<Task<TResult>> operation)
 {
     try
     {
-        return await returningInvoiceFunction().ConfigureAwait(false);
+        return await operation().ConfigureAwait(false);
     }
     catch (OperationCanceledException)
     {
@@ -202,9 +214,9 @@ private async Task<Invoice> TryCatchAsync(ReturningInvoiceFunction returningInvo
 
 ### Scenario 4: Integration-Style Endpoint Tests
 
-Integration-style tests invoke Minimal API handler delegates directly instead of using `WebApplicationFactory<Program>`, because the
-production `Program.cs` boots Azure Key Vault, Cosmos DB, SQL Server, and Application Insights at startup. As in other tests,
-`ConfigureAwait` is optional.
+Integration-style tests invoke Minimal API handlers directly, or host them in a test-built `WebApplication` with `TestServer`, instead of
+using `WebApplicationFactory<Program>`. The production `Program.cs` needs the exp configuration service at startup and wires Cosmos DB, SQL
+Server, and Azure Monitor. As in other tests, `ConfigureAwait` is optional.
 
 ```csharp
 // ✅ CORRECT - Direct handler invocation (from InvoiceEndpointsStatusCodeTests)
@@ -228,6 +240,9 @@ public async Task RetrieveSpecificInvoiceAsync_WhenServiceThrowsNotFound_Returns
 
 ## Performance Implications
 
+These effects apply where a `SynchronizationContext` or custom `TaskScheduler` exists. ASP.NET Core has none, so in the API the rule is
+about analyzer compliance and library style.
+
 ### With ConfigureAwait(false)
 
 - ✅ Avoids unnecessary context switches
@@ -241,6 +256,9 @@ public async Task RetrieveSpecificInvoiceAsync_WhenServiceThrowsNotFound_Returns
 - ❌ Unnecessary context captures
 - ❌ Reduced throughput due to context switches
 - ❌ Higher memory allocation
+
+The only blocking call in `src` is the startup configuration fetch in Core's `WebApplicationBuilderExtensions`. It runs before the host
+exists, so it is not a pattern for other code.
 
 ### Without ConfigureAwait (in tests)
 
@@ -302,7 +320,7 @@ await SomeMethodAsync().ConfigureAwait(false);
 | Context               | ConfigureAwait              | Reason                           |
 | --------------------- | --------------------------- | -------------------------------- |
 | **Service layer**     | ✅ `.ConfigureAwait(false)` | Library code                     |
-| **Repository layer**  | ✅ `.ConfigureAwait(false)` | Data access code                 |
+| **Brokers**           | ✅ `.ConfigureAwait(false)` | Data access code                 |
 | **Endpoint handlers** | ✅ `.ConfigureAwait(false)` | CA2007 is a build error in `src` |
 | **Domain logic**      | ✅ `.ConfigureAwait(false)` | Pure business logic              |
 | **Unit tests**        | Optional                    | CA2007 suppressed in tests       |

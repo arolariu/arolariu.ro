@@ -28,7 +28,7 @@ description:
 - The source or public behavior under test and its current consumers.
 - The expected observable outcome and the authority for that expectation.
 - The nearest colocated or sibling test, current builders/fixtures, and test setup for the affected stack.
-- Root and local testing guidance plus matching TypeScript/React/frontend/ Svelte, C#/backend, or Python instructions.
+- Root and local testing guidance plus matching TypeScript/React/frontend/Svelte, C#/backend, or Python instructions.
 - The smallest existing runner selection that can exercise the behavior.
 
 ## Decision Points
@@ -41,8 +41,9 @@ Before writing assertions, decide:
 3. Which runtime artifact applies: TypeScript/React/Svelte/Node, .NET/MSTest, or Python/FastAPI/pytest; do not preload unrelated stack
    guidance.
 4. Whether any test double is truly required. Vitest module replacement, configured aliases to repository substitutes, and fake
-   implementations of repository code are prohibited seams and cannot prove behavior owned by the replaced module. An injected C#
-   direct-layer contract is a unit seam only when coordination or classification owned by the real service is the behavior being proved.
+   implementations of repository code are prohibited seams and cannot prove behavior owned by the replaced module. So is
+   `unittest.mock.patch` on the exp service's own modules. An injected C# direct-layer contract is a unit seam only when coordination or
+   classification owned by the real service is the behavior being proved.
 5. Which fixture values must be deterministic and which current builder preserves the production type's invariants.
 6. Whether the requested test exposes a production defect. A test-only task reports that defect instead of changing application code.
 

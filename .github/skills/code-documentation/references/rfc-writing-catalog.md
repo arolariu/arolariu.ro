@@ -6,8 +6,8 @@ existing decision may proceed, but it must still distinguish live implementation
 ## Current Structural Owners
 
 - `docs/rfc/README.md` owns the index, placement, and current numbering guidance.
-- `docs/RFC_TEMPLATE.md` and representative current RFC siblings establish the supported status vocabulary and document shape; the template
-  is not authority for the decision itself.
+- The [canonical RFC template](../../../../docs/RFC_TEMPLATE.md) and representative current RFC siblings establish the supported status
+  vocabulary and document shape; the template is not authority for the decision itself.
 - The closest accepted/implemented RFC owns terminology and local precedent.
 - Live source and configuration own current implementation.
 
@@ -59,6 +59,8 @@ Use headings that fit the current RFC family, but preserve these semantics.
 6. Treat examples as illustrative unless they are explicitly normative.
 7. Record alternatives and negative consequences honestly.
 8. Link live implementation owners rather than embedding volatile versions, commands, inventories, or generated output.
+9. Add the RFC to both indexes, `docs/rfc/README.md` and `docs/README.md`, and to the RFC map in root `AGENTS.md`. The documentation site
+   needs no entry: it mirrors `docs/` and builds its sidebar and the RFC list in `llms.txt` from the files.
 
 ## Source-Alignment Rules
 

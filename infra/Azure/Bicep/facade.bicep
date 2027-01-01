@@ -12,10 +12,10 @@ targetScope = 'resourceGroup'
 // 3. Observability → Creates monitoring resources (depends on: Identity, Configuration)
 // 4. Storage       → Creates storage, databases, ACR (depends on: Identity)
 // 5. Compute       → Creates App Service Plans (depends on: Identity)
-// 6. Sites         → Deploys web applications (depends on: Storage, Configuration)
+// 6. Sites         → Deploys web applications (depends on: Identity, Configuration, Observability, Storage, Compute)
 // 7. Network       → Creates Front Door, DNS (depends on: Sites)
-// 8. Bindings      → Configures custom domains (depends on: Sites, Network)
-// 9. AI            → Deploys Azure OpenAI (depends on: Configuration)
+// 8. Bindings      → Configures custom domains (depends on: Compute, Sites, Network)
+// 9. AI            → Deploys Azure AI Foundry (no dependencies)
 // 10. RBAC         → Resource-scoped role assignments (depends on: respective resources)
 //
 // Identity Array Convention:
@@ -109,7 +109,7 @@ module computeDeployment 'compute/deploymentFile.bicep' = {
 }
 
 // =====================================================================================
-// 6. Sites — Deploys web applications (depends on: Storage, Configuration)
+// 6. Sites — Deploys web applications (depends on: Identity, Configuration, Observability, Storage, Compute)
 // =====================================================================================
 
 module websiteDeployment 'sites/deploymentFile.bicep' = {
@@ -151,7 +151,7 @@ module networkDeployment 'network/deploymentFile.bicep' = {
 }
 
 // =====================================================================================
-// 8. Bindings — Configures custom domains (depends on: Sites, Network)
+// 8. Bindings — Configures custom domains (depends on: Compute, Sites, Network)
 // =====================================================================================
 
 module bindingsDeployment 'bindings/deploymentFile.bicep' = {
@@ -172,7 +172,7 @@ module bindingsDeployment 'bindings/deploymentFile.bicep' = {
 }
 
 // =====================================================================================
-// 9. AI — Deploys Azure OpenAI (depends on: Configuration)
+// 9. AI — Deploys Azure AI Foundry (no dependencies)
 // =====================================================================================
 
 module aiDeployment 'ai/deploymentFile.bicep' = {

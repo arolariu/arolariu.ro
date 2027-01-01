@@ -21,16 +21,6 @@ internal static class AnalysisContractGuards
   internal static string? NormalizeOptionalText(string? value) =>
     string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-  internal static Guid RequireNonDefault(Guid value, string parameterName)
-  {
-    if (value == Guid.Empty)
-    {
-      throw new ArgumentException("Value must not be an empty GUID.", parameterName);
-    }
-
-    return value;
-  }
-
   internal static int RequireNonNegative(int value, string parameterName)
   {
     if (value < 0)

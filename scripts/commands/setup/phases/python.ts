@@ -228,7 +228,7 @@ function virtualEnvironmentDirectory(expRoot: string, platform: NodeJS.Platform)
 /**
  * Resolves the isolated `exp.arolariu.ro` virtual-environment interpreter path.
  *
- * @param expRoot - Absolute path to the experimental service root.
+ * @param expRoot - Absolute path to the exp service root.
  * @param platform - Target process platform.
  * @returns A process request whose executable is the venv-owned Python interpreter.
  */

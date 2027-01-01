@@ -75,7 +75,9 @@ Azure — no `NODE_AUTH_TOKEN` is set anywhere, and the publish step comment say
 # .github/workflows/official-components-publish.yml
 - name: 🚀 Publish to npm
   if: inputs.dry-run != true
-  run: npm publish --provenance --tag ${{ inputs.tag || 'latest' }} --access public
+  env:
+    DIST_TAG: ${{ inputs.tag || 'latest' }}
+  run: npm publish "$TARBALL" --provenance --tag "$DIST_TAG" --access public
   # Note: No NODE_AUTH_TOKEN needed - using Trusted Publishing (OIDC)
 ```
 
@@ -156,17 +158,15 @@ target sets `dependsOn: []`. Do not copy that filter as canonical. Derive a prop
 called setup/build input; at a minimum, account for build-owning root files. Changing the live trigger remains approval-gated.
 
 Not every workflow uses a path filter, and several exceptions are deliberate: `official-hygiene-check-v2.yml` runs on every `pull_request`
-regardless of path and computes its own `git diff` in a dedicated `detect` job instead, because it needs one shared "did anything change"
-gate feeding six parallel provider jobs across the whole repo, not a single-directory scope. Cron- and tag-triggered workflows
-(`official-status-probe.yml`'s `schedule: "9,39 * * * *"`, `official-components-publish.yml`'s `push: { tags: ["components-v*"] }`) have no
-`paths:` filter at all, because their trigger is time- or tag-based, not file-change-based — adding a path filter to either would be a no-op
-at best and a functional regression at worst (a scheduled probe must always run; a version-tag push rarely touches `packages/components/**`
-in the same commit).
+regardless of path and plans its own scope in a dedicated `detect` job instead, because it needs one shared plan feeding six parallel
+provider jobs across the whole repo, not a single-directory scope. Cron- and tag-triggered workflows (`official-status-probe.yml`'s
+`schedule: "9,39 * * * *"`, `official-components-publish.yml`'s `push: { tags: ["components-v*"] }`) have no `paths:` filter, because GitHub
+applies path filters only to branch pushes and pull requests; on a schedule or a tag push the filter would do nothing.
 
 ## Concurrency
 
-The RFC 0001 baseline concurrency group is `${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true`, but live workflows
-tune the group key to the actual collision they need to prevent:
+RFC 0001 §3.3 asks for a concurrency group appropriate to the workflow's side effects. Live workflows tune the group key and cancellation to
+the actual collision they need to prevent:
 
 ```yaml
 # .github/workflows/official-hygiene-check-v2.yml
@@ -192,7 +192,8 @@ concurrency:
 The status-probe group is a fixed string (not templated on `ref` or PR number) and explicitly sets `cancel-in-progress: false` — the job
 pushes to a shared orphan `status-data` branch, and cancelling a run mid-push (or letting a second run race the same branch) risks a
 corrupted or lost commit. That is the concrete counter-example to "always cancel in progress": a workflow that performs a stateful,
-non-idempotent push to shared data should serialize (queue), not cancel.
+non-idempotent push to shared data should serialize (queue), not cancel. CV and status deployments also queue (`deploy-cv` and
+`deploy-status`, `cancel-in-progress: false`), while their LOCAL runs use a per-run group.
 
 ## Artifacts and secrets
 
@@ -220,15 +221,15 @@ subdirectories. The download is best-effort only to let the verifier publish an 
     path: artifacts/hygiene/outcomes
     merge-multiple: false
 
-- name: Run projections and gate
-  env:
+- name: 🎯 Run projections & gate
+  env: # excerpt; GITHUB_TOKEN is also set
     HYGIENE_OUTCOME_DOWNLOAD_FAILED: ${{ steps.download-outcomes.outcome == 'failure' && 'true' || 'false' }}
   working-directory: .github/scripts
   run: node --experimental-strip-types src/hygiene/pipeline/runProjections.ts --plan "$GITHUB_WORKSPACE/artifacts/hygiene/plan.json"
 ```
 
-`if-no-files-found` is chosen per situation, not defaulted: `warn` for a best-effort outcome file, `error` for
-`official-website-build.yml`'s test-report upload where a missing report means the test phase itself is broken, not merely quiet.
+`if-no-files-found` is chosen per situation: `warn` for a best-effort outcome file, `error` for `official-website-build.yml`'s test-report
+upload where a missing report means the test phase itself is broken, not merely quiet.
 
 New or changed shell steps should thread secrets and expression-derived values through `env:` rather than interpolate them directly into a
 `run:` string. `setup-workspace/action.yml` states this as its own rule:
@@ -245,9 +246,9 @@ env:
   E2E_TEST_AUTH_TOKEN: ${{ secrets.E2E_TEST_AUTH_TOKEN }}
 ```
 
-**Live drift, not a safety guarantee:** API, experimental-service, and website deployment scripts currently interpolate the Azure Container
-Registry address expression directly into shell commands. Do not copy that pattern or assume all existing `run:` blocks are already safe.
-Moving those values through step-level environment variables is a workflow security change and requires explicit approval.
+**Live drift, not a safety guarantee:** API, configuration-service, and website image build and push steps currently interpolate the Azure
+Container Registry address expression directly into shell commands. Do not copy that pattern or assume all existing `run:` blocks are
+already safe. Moving those values through step-level environment variables is a workflow security change and requires explicit approval.
 
 Setting `GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}` in a step's `env:` block makes the value available to that step. It does not reduce
 capabilities; only the nearest job/workflow `permissions` block does that.
@@ -285,20 +286,20 @@ proves no approval behavior. Query current repository environment settings whene
 rules as a production workflow/repository-settings decision.
 
 `official-components-publish.yml` applies the same job-level scoping principle even without a development/production choice: only the
-`publish` job carries an `environment: { name: npm-publish }` block, while the preceding `validate` job (build, version check, dry-run pack)
-runs with no environment. Whether that environment currently enforces reviewers must be verified from repository settings rather than
-inferred.
+`publish` job carries an `environment: { name: npm-publish }` block, while the preceding `validate` job (version check, build, pack, and
+packed-contract tests) runs with no environment. Whether that environment currently enforces reviewers must be verified from repository
+settings rather than inferred.
 
-`official-api-trigger.yml` is the trigger-pattern counter-example — one workflow does test → build → deploy in sequence with `needs:`
-chaining rather than a separate release workflow, because RFC 0001 classifies API deployments as lower-risk than the website's user-facing
-release:
+`official-api-trigger.yml` is the trigger-pattern counter-example — one workflow does revision → test → build → deploy in sequence with
+`needs:` chaining rather than a separate release workflow, because RFC 0001 classifies API deployments as lower-risk than the website's
+user-facing release:
 
 ```yaml
 # .github/workflows/official-api-trigger.yml
-build:
-  needs: test
-deploy:
-  needs: build
+build-azure:
+  needs: [revision, test]
+deploy-azure:
+  needs: [revision, build-azure]
   environment:
     name: ${{ inputs.environment || 'production' }}
     url: ${{ steps.deploy-to-webapp.outputs.webapp-url }}
@@ -344,39 +345,39 @@ strategy shows the same "provision only what's needed" discipline at the workflo
 
 ## RFC 0001 patterns at a glance
 
-| Pattern                  | Shape                                                                                           | Live example                                                                       |
-| ------------------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Build-Release            | `push/manual build → validate → workflow_run/manual release → [configured protection] → deploy` | `official-website-build.yml` + `official-website-release.yml`                      |
-| Trigger                  | `push/manual → test → build-azure → deploy-azure` (docs: single build-and-deploy job)           | `official-api-trigger.yml`, `official-cv-trigger.yml`, `official-docs-trigger.yml` |
-| PR validation            | `PR/manual → detect → provider matrix → gate/report`                                            | `official-hygiene-check-v2.yml`                                                    |
-| Scheduled E2E validation | `schedule/manual → E2E → failure reporting`                                                     | `official-e2e-action.yml`                                                          |
+| Pattern                  | Shape                                                                                            | Live example                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Build-Release            | `push/manual build → validate → workflow_run/manual release → [configured protection] → deploy`  | `official-website-build.yml` + `official-website-release.yml`                      |
+| Trigger                  | `push/manual → revision → test → build-azure → deploy-azure` (docs: single build-and-deploy job) | `official-api-trigger.yml`, `official-cv-trigger.yml`, `official-docs-trigger.yml` |
+| PR validation            | `PR/manual → detect → provider matrix → gate/report`                                             | `official-hygiene-check-v2.yml`                                                    |
+| Scheduled E2E validation | `schedule/manual → E2E → failure reporting`                                                      | `official-e2e-action.yml`                                                          |
 
 Use this table to classify which pattern a proposed workflow change belongs to before comparing it against the wrong example — a
 trigger-pattern workflow gaining a manual-approval gate is effectively becoming a build-release workflow, which is a deployment-behavior
 change, not a small tweak.
 
-**Live drift, not a template:** `official-website-release.yml` currently has no top-level or job-level concurrency key. Do not copy that
-absence into a new deployment workflow. Adding concurrency to the existing release workflow is still a production-workflow behavior change
-and requires explicit approval; the catalog records the gap but does not authorize correcting it.
+**Live drift, not a template:** the website build and release, API, EXP, docs, and components-publish workflows currently have no
+concurrency key. Do not copy that absence into a new deployment workflow. Adding concurrency to an existing deployment workflow is still a
+production-workflow behavior change and requires explicit approval; the catalog records the gap but does not authorize correcting it.
 
 ## Anti-pattern corrections summary
 
-| Anti-pattern                                                                                              | Why it fails here                                                                                                                 | Correction                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Adding `restore-keys:` to the `node_modules` or Playwright cache                                          | Allows a changed lock hash to fall back to artifacts from an older dependency graph                                               | Keep exact-match restoration                                                                                                                                                                |
-| Renaming/adding a GitHub Environment on an Azure-login job without a matching Bicep federated credential  | The pinned `azure/login` action's OIDC token exchange fails against a subject claim that does not exist                           | Add the matching `federatedIdentityCredentials` entry in `identity/federatedCredentials.bicep` in the same approved change; do not add Azure federation for npm/SWA-token-only environments |
-| Interpolating a secret directly into a `run:` shell string                                                | Script-injection risk; violates `setup-workspace`'s own documented convention                                                     | Pass the value through an `env:` block and reference the environment variable inside `run:`                                                                                                 |
-| Bumping one workflow's pinned action version without checking siblings                                    | Can break shared output, cache, artifact, or authentication contracts                                                             | Check related callers and update only the approved cohort                                                                                                                                   |
-| Adding a deploy step to a currently build/test-only trigger workflow                                      | Silently converts a lower-risk trigger pattern into a production deployment behavior change                                       | Treat as a deployment-safety/environment change requiring confirmation, not a routine step addition                                                                                         |
-| Setting `cancel-in-progress: true` on a workflow that pushes to shared state (e.g. an orphan data branch) | Can cancel mid-write and corrupt or lose the push                                                                                 | Use a fixed concurrency group with `cancel-in-progress: false` to serialize instead                                                                                                         |
-| Adding a `paths:` filter to a schedule- or tag-triggered workflow                                         | `schedule`/tag-push triggers are time- or version-based, not file-change-based; a path filter can silently suppress required runs | Leave schedule/tag workflows without a `paths:` filter                                                                                                                                      |
+| Anti-pattern                                                                                              | Why it fails here                                                                                       | Correction                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Adding `restore-keys:` to the `node_modules` or Playwright cache                                          | Allows a changed lock hash to fall back to artifacts from an older dependency graph                     | Keep exact-match restoration                                                                                                                                                                |
+| Renaming/adding a GitHub Environment on an Azure-login job without a matching Bicep federated credential  | The pinned `azure/login` action's OIDC token exchange fails against a subject claim that does not exist | Add the matching `federatedIdentityCredentials` entry in `identity/federatedCredentials.bicep` in the same approved change; do not add Azure federation for npm/SWA-token-only environments |
+| Interpolating a secret directly into a `run:` shell string                                                | Script-injection risk; violates `setup-workspace`'s own documented convention                           | Pass the value through an `env:` block and reference the environment variable inside `run:`                                                                                                 |
+| Bumping one workflow's pinned action version without checking siblings                                    | Can break shared output, cache, artifact, or authentication contracts                                   | Check related callers and update only the approved cohort                                                                                                                                   |
+| Adding a deploy step to a currently build/test-only trigger workflow                                      | Silently converts a lower-risk trigger pattern into a production deployment behavior change             | Treat as a deployment-safety/environment change requiring confirmation, not a routine step addition                                                                                         |
+| Setting `cancel-in-progress: true` on a workflow that pushes to shared state (e.g. an orphan data branch) | Can cancel mid-write and corrupt or lose the push                                                       | Use a fixed concurrency group with `cancel-in-progress: false` to serialize instead                                                                                                         |
+| Adding a `paths:` filter to a schedule- or tag-triggered workflow                                         | GitHub applies path filters only to branch pushes and pull requests, so the filter does nothing         | Leave schedule/tag workflows without a `paths:` filter                                                                                                                                      |
 
 ## Live source pointers
 
 - `docs/rfc/0001-github-actions-workflows.md` — workflow pattern taxonomy, caching philosophy, and the "why no fallback keys" rationale
 - `.github/actions/setup-runtime/action.yml` — internal toolchain provisioning and built-in cache configuration
 - `.github/actions/setup-workspace/action.yml` — workspace bootstrap, input validation guard, and explicit cache steps
-- `.github/workflows/official-api-trigger.yml` — trigger-pattern test→build→deploy chain with OIDC and environment gating
+- `.github/workflows/official-api-trigger.yml` — trigger-pattern revision→test→build→deploy chain with OIDC and environment gating
 - `.github/workflows/official-website-build.yml`, `official-website-release.yml` — build-release split and `workflow_run` chaining
 - `.github/workflows/official-hygiene-check-v2.yml` — matrix fan-out, artifact fan-in, and job-scoped toolchain provisioning
 - `.github/workflows/official-e2e-action.yml` — scheduled live testing, matrix strategy, and a job-scoped `permissions` override

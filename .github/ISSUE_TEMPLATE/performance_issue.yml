@@ -1,7 +1,7 @@
 name: ⚡ Performance Issue
 description: Report a performance problem such as slow load times, memory issues, or lag
 title: "[PERF] "
-labels: ["performance", "needs-triage"]
+labels: ["bug"]
 assignees:
   - arolariu
 
@@ -57,6 +57,9 @@ body:
         - Backend API (api.arolariu.ro)
         - Documentation (docs.arolariu.ro)
         - CV Site (cv.arolariu.ro)
+        - Status Page (status.arolariu.ro)
+        - Configuration Service (exp.arolariu.ro)
+        - Component Library (packages/components)
         - Specific Page/Feature (describe below)
     validations:
       required: true
@@ -66,7 +69,7 @@ body:
     attributes:
       label: Affected URL/Endpoint
       description: Which specific URL or API endpoint is affected?
-      placeholder: "e.g., https://arolariu.ro/invoices or /api/v1/invoices"
+      placeholder: "e.g., https://arolariu.ro/domains/invoices or /rest/v1/invoices"
     validations:
       required: true
 
@@ -106,7 +109,7 @@ body:
         - Page Load Time: X seconds
         - Time to First Byte (TTFB): X ms
         - Largest Contentful Paint (LCP): X seconds
-        - First Input Delay (FID): X ms
+        - Interaction to Next Paint (INP): X ms
         - Cumulative Layout Shift (CLS): X
         - API Response Time: X ms
         - Memory Usage: X MB
@@ -156,8 +159,8 @@ body:
       label: Environment
       description: Please provide your environment details.
       value: |
-        - **Browser**: [e.g., Chrome 120, Firefox 121]
-        - **Operating System**: [e.g., Windows 11, macOS Sonoma]
+        - **Browser**: [e.g., Chrome or Firefox, with its version]
+        - **Operating System**: [e.g., Windows or macOS, with its version]
         - **Device**: [e.g., Desktop, MacBook Pro M2, iPhone 15]
         - **Network Speed**: [e.g., 100 Mbps, 4G, WiFi]
         - **RAM**: [e.g., 16 GB]

@@ -20,10 +20,14 @@ behavior.
 | New or changed service constructor within the approved graph | Architecture reflection test                                              | Constructors depend only on approved next-layer contracts and remain within the domain dependency budget                                         | `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceStandardLayeringArchitectureTests.cs`                |
 | No unused layer is needed                                    | Diff/architecture review                                                  | No empty service, interface, exception, registration, or test double exists solely to complete the hierarchy                                     | `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceUnifiedLayeringArchitectureTests.cs`                 |
 
+For ownership and partition, the anchor covers the caller rule and the redacted projection. Handler outcomes are in
+`Integration/InvoiceEndpointsStatusCodeTests.cs`, and partition selection is in `Invoices/Brokers/InvoiceNoSqlBrokerComprehensiveTests.cs`.
+
 ## Assertion Rules
 
 - Use `Assert.ThrowsExactly` or `Assert.ThrowsExactlyAsync` for exception contracts; do not allow a derived type accidentally.
-- For classification, assert the outer layer type and the meaningful exact inner type.
+- For classification, assert the outer layer type and the meaningful exact inner type. The
+  [exception catalog](../references/exception-telemetry-catalog.md#which-inner-exception-survives) shows which object each classifier keeps.
 - Mock the direct dependency contract at a service unit boundary. Do not mock unrelated repository modules.
 - Use deterministic builders and explicit operation lists for ordering.
 - Verify cancellation tokens when propagation is part of the change.

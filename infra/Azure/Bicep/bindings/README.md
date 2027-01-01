@@ -10,6 +10,8 @@ ensures correct sequencing and secure configuration for domain and certificate p
 - Deploys subdomain bindings for api, dev (App Service + managed certificate) and cv, docs (Static Web App, free SSL); apex/www are bound
   via Front Door in the network module
 - Supports both App Services (api, dev) and Static Web Apps (cv, docs)
+- Does not cover `exp.arolariu.ro`: its DNS records, hostname binding and certificate are created by hand (see
+  [Custom Domains](../sites/README.md#custom-domains))
 - Ensures dependencies: App Service/Static Web App and DNS must exist before bindings
 - Modular structure for each site type
 
@@ -38,7 +40,7 @@ ensures correct sequencing and secure configuration for domain and certificate p
 | `dev-arolariu-ro-certificate-bindings.bicep` | Re-binds the Dev hostname with SNI SSL using the managed certificate thumbprint (nested module) |
 | `cv-arolariu-ro-bindings.bicep`              | CV Static Web App domain binding                                                                |
 | `docs-arolariu-ro-bindings.bicep`            | Docs Static Web App domain binding                                                              |
-| `status-arolariu-ro-bindings.bicep`          | Status Static Web App domain binding; present but not wired (not deployed)                      |
+| `status-arolariu-ro-bindings.bicep`          | Status Static Web App domain binding; present but not wired (not deployed by Bicep)             |
 
 ---
 
@@ -50,13 +52,15 @@ ensures correct sequencing and secure configuration for domain and certificate p
 | resourceLocation            | string | ✅       | Azure region for resources                                       | francecentral, northeurope, westeurope, swedencentral |
 | resourceConventionPrefix    | string | ✅       | Prefix for resource names (currently unused)                     | -                                                     |
 | dnsZoneName                 | string | ✅       | The name of the Azure DNS Zone resource                          | -                                                     |
-| devWebsiteAppServicePlanId  | string | ✅       | Dev App Service Plan resource ID                                 | -                                                     |
+| devWebsiteAppServicePlanId  | string | ✅       | Dev App Service Plan resource ID (dev and api certificates)      | -                                                     |
 | prodWebsiteAppServicePlanId | string | ✅       | Prod App Service Plan resource ID (currently unused)             | -                                                     |
 | apiWebsiteHostname          | string | ✅       | Resource name of the API site (used as an `existing` reference)  | -                                                     |
 | devWebsiteHostname          | string | ✅       | Resource name of the Dev site (used as an `existing` reference)  | -                                                     |
 | docsWebsiteHostname         | string | ✅       | Resource name of the Docs site (used as an `existing` reference) | -                                                     |
 | cvWebsiteHostname           | string | ✅       | Resource name of the CV site (used as an `existing` reference)   | -                                                     |
 | prodWebsiteHostname         | string | ✅       | Resource name of the production website (currently unused)       | -                                                     |
+
+`deploymentFile.bicep` passes the development plan to the api certificate, although the api app runs on the production plan.
 
 ---
 
@@ -136,7 +140,8 @@ flowchart TD
 
 ## 🔗 Dependencies
 
-- **Requires:** App Services and DNS zones to exist before binding.
+- **Requires:** App Services, Static Web Apps and the DNS zone to exist before binding, and `arolariu.ro` to be delegated to the zone's name
+  servers, because Azure checks the hostnames through public DNS.
 - **Used by:** `facade.bicep` (deployed after the Sites, Compute and Network modules)
 
 ---
@@ -151,12 +156,12 @@ flowchart TD
 
 ## 🚨 Troubleshooting
 
-| Issue                     | Solution                                                            |
-| ------------------------- | ------------------------------------------------------------------- |
-| Binding fails             | Ensure App Service and DNS are deployed and propagated              |
-| Certificate not issued    | Check DNS CNAME records and domain ownership                        |
-| Resource naming conflicts | Check for existing DNS records or custom domains with the same name |
-| Permission errors         | Verify deployment identity has sufficient permissions               |
+| Issue                     | Solution                                                                                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Binding fails             | Ensure App Service and DNS are deployed and propagated. On a first deployment, delegate the domain, then deploy again with the same `resourceDeploymentDate` |
+| Certificate not issued    | Check DNS CNAME records and domain ownership (the `asuid` TXT record for App Services)                                                                       |
+| Resource naming conflicts | Check for existing DNS records or custom domains with the same name                                                                                          |
+| Permission errors         | Verify deployment identity has sufficient permissions                                                                                                        |
 
 ---
 
@@ -169,5 +174,5 @@ flowchart TD
 ---
 
 **Module Version**: 2.0.0\
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

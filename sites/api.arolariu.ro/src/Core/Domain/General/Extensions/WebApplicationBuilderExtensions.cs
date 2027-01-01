@@ -60,28 +60,6 @@ internal static class WebApplicationBuilderExtensions
   private const string ExpScope = "api://950ac239-5c2c-4759-bd83-911e68f6a8c9/.default";
 
   /// <summary>
-  /// Configures the application to use local configuration sources instead of Azure services.
-  /// Retained as an explicit override for special test or tooling scenarios only.
-  /// </summary>
-  /// <param name="builder">The <see cref="WebApplicationBuilder"/> instance to configure.</param>
-  /// <remarks>
-  /// <para>
-  /// This method is <strong>not</strong> wired into the normal startup switch. All runtime modes
-  /// (azure, proxy, local) now route through <see cref="AddProxyConfiguration"/> so that even a
-  /// local Docker deployment reaches the exp service at <c>http://exp</c>. This method is preserved
-  /// only for scenarios where a developer explicitly opts into file-only configuration.
-  /// </para>
-  /// </remarks>
-  private static void AddLocalConfiguration(this WebApplicationBuilder builder)
-  {
-    var services = builder.Services;
-    var configuration = builder.Configuration;
-
-    services.AddSingleton<IOptionsManager, LocalOptionsManager>();
-    services.Configure<LocalOptions>(configuration.GetSection(nameof(LocalOptions)));
-  }
-
-  /// <summary>
   /// Configures the application to fetch configuration values from the exp proxy service using individual key lookups.
   /// </summary>
   /// <param name="builder">The <see cref="WebApplicationBuilder"/> instance to configure.</param>
@@ -97,7 +75,7 @@ internal static class WebApplicationBuilderExtensions
   /// <para>
   /// <strong>Startup sequence</strong> (sync-over-async is safe here — composition root, no SynchronizationContext):
   /// <list type="number">
-  ///   <item><description>Fetch each of the 11 config keys individually via <c>GET /api/v1/config?name={key}</c>.</description></item>
+  ///   <item><description>Fetch each config key individually via <c>GET /api/v1/config?name={key}</c>.</description></item>
   ///   <item><description>Seed <see cref="FeatureSnapshotCache"/> (empty — no feature flags for API currently) and <see cref="AzureOptions"/>.</description></item>
   ///   <item><description>Register <see cref="ConfigRefreshHostedService"/> to keep config values current.</description></item>
   /// </list>

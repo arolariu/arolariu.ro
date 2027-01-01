@@ -51,7 +51,8 @@ npm run containers:run -- --engine rancher --target frontend
 npm run containers:run -- --engine podman --target backend
 ```
 
-The helper builds from the repository root and routes build/run commands through the selected runtime adapter.
+The helper builds from the repository root and routes build/run commands through the selected runtime adapter. It tags the image
+`arolariu-<target>`, and `containers:run` publishes it on host port 3000 (frontend), 5000 (backend), 4173 (CV), or 5002 (exp).
 
 Podman image and Compose build commands select Docker image format explicitly so `HEALTHCHECK` survives serialization. Direct Podman builds
 must also use `--format docker`.
@@ -91,6 +92,7 @@ npm run containers:run -- --engine rancher --target frontend
 
 ```bash
 npm run containers:build -- --engine podman --target backend
+# This run passes only INFRA=local, so the API looks for http://exp and stops at startup without it. Use selfhost for a working API.
 npm run containers:run -- --engine podman --target backend
 
 # CI owns tests; image recipes only restore/build/publish.
@@ -101,11 +103,12 @@ podman build --format docker -f infra/containers/Dockerfile.backend --target=sec
 ### CV Site (cv.arolariu.ro)
 
 ```bash
+# This image serves the static pages only, not the site's JSON API.
 npm run containers:build -- --engine rancher --target cv
 npm run containers:run -- --engine rancher --target cv
 ```
 
-### Experimentation Service (exp.arolariu.ro)
+### Configuration Service (exp.arolariu.ro)
 
 ```bash
 npm run containers:build -- --engine rancher --target exp
@@ -128,7 +131,7 @@ The frontend, backend, and CV Dockerfiles declare these arguments; `Dockerfile.e
 
 | Argument                            | Description                                                                  | Default   |
 | ----------------------------------- | ---------------------------------------------------------------------------- | --------- |
-| `NODE_VERSION`                      | Node.js major version                                                        | `24`      |
+| `NODE_VERSION`                      | Node.js major version (`Dockerfile.cv` declares it too)                      | `24`      |
 | `AZURE_TENANT_ID`                   | Azure AD tenant ID                                                           | -         |
 | `AZURE_SUBSCRIPTION_ID`             | Azure subscription ID                                                        | -         |
 | `AZURE_CLIENT_ID`                   | Azure managed identity client ID                                             | -         |
@@ -244,7 +247,7 @@ and the exp service. The backend build arguments only set overridable `ENV` defa
 | `INFRA`                  | `azure`, `proxy`, or `local`; the image default `unknown` stops startup                                             | Yes      |
 | `EXP_PROXY_URL`          | exp URL override                                                                                                    | No       |
 | `AZURE_CLIENT_ID`        | Unless `EXP_PROXY_URL` is set: present selects `https://exp.arolariu.ro` with Entra ID, absent selects `http://exp` | No       |
-| `ASPNETCORE_ENVIRONMENT` | Selects `appsettings.{env}.json`; defaults to `Development`                                                         | No       |
+| `ASPNETCORE_ENVIRONMENT` | `Development` (the default) or `Production`; selects `appsettings.{env}.json`, which must exist                     | No       |
 
 ### CV Site
 
@@ -312,9 +315,9 @@ podman build --format docker -f infra/containers/Dockerfile.backend --target=sec
 
 ## Compose Stacks
 
-The maintained multi-container definitions are the selfhost Compose files under `infra/Local`: `Storage` (including the profile-gated exp
-service), `Backend`, and `Frontend`. Start them with `npm run dev:selfhost -- --engine <rancher|podman>`; see the
-[local environment guide](../Local/readme.md).
+The maintained multi-container definitions are the selfhost Compose files under `infra/Local`: `Management` (Traefik and Healthchecks; it
+also creates the shared network), `Storage` (including the profile-gated exp service), `Backend`, and `Frontend`. Start them with
+`npm run dev:selfhost -- --engine <rancher|podman>`; see the [local environment guide](../Local/readme.md).
 
 A hand-written Compose file must supply what those files do:
 
@@ -322,7 +325,8 @@ A hand-written Compose file must supply what those files do:
   These values are baked into the bundle, so a runtime-only `SITE_ENV` cannot replace them.
 - `INFRA=local` and `EXP_PROXY_URL=http://exp:8080` on both applications. The backend image default `INFRA=unknown` stops API startup, and
   without the override both applications target `http://exp` on port 80 while exp listens on 8080.
-- An exp service built from `Dockerfile.exp` with `sites/exp.arolariu.ro/config.docker.json` mounted read-only.
+- An exp service built from `Dockerfile.exp` with `sites/exp.arolariu.ro/config.docker.json` mounted read-only. Its endpoint values must use
+  Compose host names; the [local environment guide](../Local/readme.md#3-create-local-config-files) lists them.
 - A frontend probe on `/api/health/`: with `trailingSlash: true`, `/api/health` answers with a 308 redirect, which `curl -f` treats as
   success.
 
@@ -336,9 +340,11 @@ Ensure you're building from the repository root, not from a subdirectory.
 
 1. Check container logs: `containers:run` streams them in the foreground; for the selfhost exp, API, and website containers, use
    `npm run dev:selfhost:logs -- --engine rancher` or `npm run dev:selfhost:logs -- --engine podman`
-2. Verify the application started correctly
-3. Probe the image's endpoint manually: backend `curl http://localhost:5000/health`, frontend `curl http://localhost:3000/api/health/`, exp
-   `curl http://localhost:5002/api/health`, or CV `curl http://localhost:4173/`
+2. Verify the application started correctly. The API stops when exp is unreachable or serves no keys, when `INFRA` is not `azure`, `proxy`,
+   or `local`, and when `Endpoints:Observability:Telemetry` in exp is neither empty nor an Azure Monitor connection string. The website
+   stops when its image was built without `SITE_ENV` and, in Azure, when it cannot load its settings from exp
+3. Probe the image's endpoint manually: selfhost backend `curl http://localhost:5000/health`, frontend
+   `curl http://localhost:3000/api/health/`, exp `curl http://localhost:5002/api/health`, or CV `curl http://localhost:4173/`
 
 ### Large Image Size
 

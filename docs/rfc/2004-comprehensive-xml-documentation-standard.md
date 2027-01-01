@@ -24,7 +24,8 @@ exists, **how** it should be used, **when** it applies, and **what** trade-offs 
 ## Documentation Accuracy Note
 
 If any example in this RFC diverges from the live implementation, source code in this repository is the source of truth and this RFC must be
-updated.
+updated. Examples labelled "Real Example", "File", or "excerpt" are abridged: attributes, members, and method bodies are omitted, and text
+is re-wrapped. Treat the remaining comment examples as illustrative, not as evidence of live behavior.
 
 ---
 
@@ -179,7 +180,7 @@ Method/Property Documentation:
 
 **Guidelines**:
 
-- **80 characters maximum** (keep it concise)
+- **80 characters maximum** (keep it concise). No tool checks the limit, and many existing summaries are longer
 - Start with a verb (Provides, Represents, Performs, Validates, etc.)
 - Be specific and descriptive
 - No implementation details
@@ -207,6 +208,7 @@ Method/Property Documentation:
 **Guidelines**:
 
 - Use `<para>` tags to separate logical sections
+- Start each topic with a bold label, such as `<b>Thread-safety:</b>`, so that readers can scan it
 - Start with high-level context ("why does this exist?")
 - Explain architectural alignment (DDD, The Standard, etc.)
 - Document thread-safety, mutability, performance characteristics
@@ -261,9 +263,8 @@ Method/Property Documentation:
 /// Returns true if valid, false otherwise.
 /// </param>
 
-/// <param name="original">
-/// The persisted (authoritative) invoice snapshot.
-/// Must not be null. Serves as the base for merge operations.
+/// <param name="existing">
+/// The existing invoice to apply patches to. Must not be null.
 /// </param>
 ```
 
@@ -282,12 +283,13 @@ Method/Property Documentation:
 
 ```csharp
 /// <returns>
-/// A new <see cref="Invoice"/> instance with immutable identity and sentinel defaults.
-/// Never returns null. Collections are initialized to empty (not null).
+/// A new <see cref="Invoice"/> instance with merged values from this DTO and
+/// the existing invoice. Never returns null.
 /// </returns>
 
 /// <returns>
-/// The matching invoice or null when not found or soft-deleted.
+/// The matching invoice, or null when a cross-partition query finds none.
+/// A soft-deleted invoice raises InvoiceLockedException instead.
 /// </returns>
 
 /// <returns>
@@ -319,6 +321,8 @@ Method/Property Documentation:
 /// Validation occurs before broker calls in the Foundation layer.
 /// </exception>
 ```
+
+`RequestCancellation.ForWrite` is a good live model: it states who owns the result, what a null argument does, and both failures.
 
 ### 6. Example Tag (`<example>`)
 
@@ -367,7 +371,7 @@ Use `<list>` tags for hierarchical or tabular information.
 /// <b>Responsibilities:</b>
 /// <list type="bullet">
 ///   <item><description>Create, read, update, delete (CRUD) invoice aggregates in the underlying store.</description></item>
-///   <item><description>Enforce basic domain invariants prior to persistence (e.g., non-null identifiers, monetary value ranges).</description></item>
+///   <item><description>Enforce basic domain invariants prior to persistence: identifiers are set, the scan collection exists, and categories are defined.</description></item>
 ///   <item><description>Propagate domain / validation failures via strongly typed exceptions.</description></item>
 /// </list>
 /// </para>
@@ -392,25 +396,27 @@ Use `<list>` tags for hierarchical or tabular information.
 
 #### Table Lists (Advanced)
 
+No live comment uses a table today. This example shows two update rules of `PatchInvoiceRequestDto`:
+
 ```csharp
 /// <list type="table">
 /// <listheader>
 ///   <term>Field</term>
-///   <term>Partial Considered Non-Default When</term>
+///   <term>Applied When</term>
 ///   <term>Merge Behavior</term>
 ///   <term>Notes</term>
 /// </listheader>
 /// <item>
-///   <term>UserIdentifier</term>
-///   <term>!= Guid.Empty</term>
+///   <term>MerchantReference</term>
+///   <term>Has a value other than Guid.Empty</term>
 ///   <term>Replace</term>
-///   <term>Owner transfer possible; no authorization guard here.</term>
+///   <term>Null and Guid.Empty keep the existing merchant.</term>
 /// </item>
 /// <item>
-///   <term>Items</term>
-///   <term>Count > 0</term>
-///   <term>Concatenate (original + partial)</term>
-///   <term>No de-duplication; may introduce duplicates.</term>
+///   <term>AdditionalMetadata</term>
+///   <term>Not null</term>
+///   <term>Key-wise overwrite</term>
+///   <term>Keys that the request omits are kept.</term>
 /// </item>
 /// </list>
 ```
@@ -435,7 +441,7 @@ Link to related types, methods, properties, and members.
 /// </para>
 /// <para>
 /// <b>Sentinel Defaults:</b> <see cref="Guid.Empty"/> for <c>UserIdentifier</c> and <c>MerchantReference</c>,
-/// and <see langword="null"/> for <c>Classification</c> indicate an unenriched or unlinked state.
+/// and <see langword="null"/> for <c>Category</c> indicate an unenriched or unlinked state.
 /// </para>
 /// </remarks>
 ```
@@ -444,7 +450,7 @@ Link to related types, methods, properties, and members.
 
 ```csharp
 /// <para>
-/// <b>Merge Semantics:</b> See <see cref="Merge(Invoice, Invoice)"/> for partial update precedence rules.
+/// <b>Merge Strategy:</b> Uses <see cref="ApplyTo(Invoice, Guid)"/> which performs a non-destructive merge.
 /// </para>
 ```
 
@@ -511,6 +517,8 @@ public sealed class Invoice : NamedEntity<Guid>
 }
 ```
 
+Do not replace a comment with `<inheritdoc/>` when the implementation documents something that the interface does not.
+
 ### 5. Value Property Documentation
 
 For properties, use `<value>` tag to describe what the property represents:
@@ -524,10 +532,9 @@ For properties, use `<value>` tag to describe what the property represents:
 /// </value>
 /// <remarks>
 /// This activity source covers:
-/// - Configuration loading and management
-/// - Key Vault secret retrieval operations
-/// - Validation and utility operations
-/// - Shared service interactions
+/// - Fetching configuration values from the exp service (<c>exp.config.fetch</c>)
+/// - The availability check of the exp service (<c>exp.ping</c>)
+/// - The background refresh cycle of the configuration
 /// </remarks>
 public static readonly ActivitySource CommonPackageTracing = new("arolariu.Backend.Common");
 ```
@@ -580,7 +587,8 @@ public class MyClass { }
 ```csharp
 /// <summary>
 /// Represents the main entry point for the arolariu.ro backend API.
-/// This class configures and bootstraps a .NET 10.0 LTS modular monolith web application.
+/// This class configures and starts the modular monolith web application
+/// that provides invoice management and authentication services.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -644,7 +652,8 @@ public interface IMyService { }
 /// <b>Responsibilities:</b>
 /// <list type="bullet">
 ///   <item><description>Create, read, update, delete (CRUD) invoice aggregates in the underlying store.</description></item>
-///   <item><description>Enforce basic domain invariants prior to persistence.</description></item>
+///   <item><description>Enforce basic domain invariants prior to persistence: identifiers are set,
+///   the scan collection exists, and categories are defined.</description></item>
 ///   <item><description>Propagate domain / validation failures via strongly typed exceptions.</description></item>
 /// </list>
 /// </para>
@@ -688,8 +697,8 @@ public void MyMethod(string parameterName) { }
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Validation:</b> Ensures invoice id is non-empty, required collections initialized,
-/// and monetary totals non-negative.
+/// <b>Validation:</b> Ensures that the invoice and its owner have identifiers, the scan collection exists,
+/// and every category is defined.
 /// </para>
 /// <para>
 /// <b>Failure Modes:</b> Throws validation exception on invariant breach; throws dependency
@@ -910,7 +919,8 @@ Document telemetry integration:
 ```csharp
 /// <remarks>
 /// <para>
-/// <b>Telemetry:</b> Activity scopes started for helper methods to ensure consistent trace spans.
+/// <b>Telemetry:</b> An activity scope is started for the helper method
+/// <c>RetrieveUserIdentifierClaimFromPrincipal</c> to ensure consistent trace spans.
 /// See RFC 1001 and RFC 2002 for OpenTelemetry integration details.
 /// </para>
 /// </remarks>
@@ -941,7 +951,7 @@ Explain why certain decisions were made:
 ```csharp
 /// <summary>
 /// Represents the main entry point for the arolariu.ro backend API.
-/// This class configures and bootstraps a .NET 10.0 LTS modular monolith web application
+/// This class configures and starts the modular monolith web application
 /// that provides invoice management and authentication services.
 /// </summary>
 /// <remarks>
@@ -993,57 +1003,52 @@ internal static class Program
 }
 ```
 
-### Example 2: Aggregate Root with Merge Semantics
+### Example 2: Request DTO with Merge Semantics
 
-**File**: `sites/api.arolariu.ro/src/Invoices/DDD/AggregatorRoots/Invoices/Invoice.cs`
+**File**: `sites/api.arolariu.ro/src/Invoices/DTOs/Requests/PatchInvoiceRequestDto.cs`
 
 ```csharp
 /// <summary>
-/// Produces a new invoice aggregate representing a non-destructive merge of an original invoice
-/// and a set of partial updates.
+/// Applies this partial update to an existing <see cref="Invoice"/> instance.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Identity:</b> The original <c>id</c> is preserved.
+/// <b>Immutable Operation:</b> Creates a new invoice instance with merged values.
+/// The original <paramref name="existing"/> invoice is not mutated.
 /// </para>
 /// <para>
-/// <b>Precedence Rules:</b> A field in <paramref name="partialUpdates"/> replaces the original
-/// when it is non-sentinel / non-empty; otherwise the original value is retained. Collections
-/// are <em>concatenated</em> without de-duplication.
-/// </para>
-/// <list type="table">
-/// <listheader>
-///   <term>Field</term>
-///   <term>Partial Considered Non-Default When</term>
-///   <term>Merge Behavior</term>
-///   <term>Notes</term>
-/// </listheader>
-/// <item>
-///   <term>UserIdentifier</term>
-///   <term>!= Guid.Empty</term>
-///   <term>Replace</term>
-///   <term>Owner transfer possible; no authorization guard here.</term>
-/// </item>
-/// <item>
-///   <term>Items</term>
-///   <term>Count > 0</term>
-///   <term>Concatenate (original + partial)</term>
-///   <term>No de-duplication; may introduce duplicates.</term>
-/// </item>
+/// <b>Field Update Rules:</b>
+/// <list type="bullet">
+///   <item><description><see cref="Name"/>: Applied only if non-null and non-whitespace.</description></item>
+///   <item><description><see cref="Description"/>: Applied only if non-null and non-whitespace.</description></item>
+///   <item><description>Category: Omitted or null preserves; -1 clears.</description></item>
+///   <item><description><see cref="PaymentInformation"/>: Applied only if non-null.</description></item>
+///   <item><description><see cref="MerchantReference"/>: Applied only if has value and not <c>Empty</c>.</description></item>
+///   <item><description><see cref="IsImportant"/>: Applied only if has value.</description></item>
 /// </list>
-/// <para>
-/// <b>Side Effects:</b> Original instances are left unmodified (pure functional merge).
-/// Returned instance has updated audit counters (<c>NumberOfUpdates</c>, <c>LastUpdatedAt</c>).
 /// </para>
 /// <para>
-/// <b>Thread-safety:</b> Not thread-safe; callers must ensure exclusive access to original
-/// references during merge decision workflow.
+/// <b>Collection Handling:</b> Scans and Items are copied from the existing invoice.
+/// PossibleRecipes is replaced when <see cref="PossibleRecipes"/> is supplied (including
+/// an explicitly empty list to clear), and preserved from the existing invoice when null.
+/// SharedWith follows the same null-means-preserve semantics.
+/// </para>
+/// <para>
+/// <b>Metadata Merge:</b> Existing metadata is copied first, then DTO metadata
+/// is overlaid, allowing selective key updates without losing other entries.
 /// </para>
 /// </remarks>
-/// <param name="original">The persisted (authoritative) invoice snapshot.</param>
-/// <param name="partialUpdates">A partially populated invoice carrying candidate replacement values.</param>
-/// <returns>A new invoice instance with merged state.</returns>
-internal static Invoice Merge(Invoice original, Invoice partialUpdates) { }
+/// <param name="existing">
+/// The existing invoice to apply patches to. Must not be null.
+/// </param>
+/// <returns>
+/// A new <see cref="Invoice"/> instance with merged values from this DTO and
+/// the existing invoice.
+/// </returns>
+/// <exception cref="ArgumentNullException">
+/// Thrown when <paramref name="existing"/> is null.
+/// </exception>
+public Invoice ApplyTo(Invoice existing, Guid updatedBy) { }
 ```
 
 ### Example 3: Generic Validator with Multiple Audiences
@@ -1154,10 +1159,10 @@ Do not hand-edit generated Markdown or introduce a parallel DocFX configuration.
 
 **How it Works**:
 
-- `<summary>` becomes operation description
+- `<summary>` becomes the operation summary, and `<remarks>` becomes its description
 - `<param>` becomes parameter description
-- `<returns>` becomes response description
-- `<remarks>` can be included in extended info
+- `<returns>` is not used; response descriptions come from the `[SwaggerResponse]` attributes on the Invoices handler declarations. Describe
+  401 as "not authenticated" and 403 as "not authorized"
 
 The live Swashbuckle configuration is centralized in `SwaggerConfigurationService.GetSwaggerGenOptions` and includes the XML files for
 Common, Core, Core.Auth, and Invoices:
@@ -1182,7 +1187,10 @@ options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "arolariu.Back
 </PropertyGroup>
 ```
 
-CS1591 is not suppressed. Missing required public XML documentation fails the build through the repository's warning policy.
+CS1591 is not suppressed. Missing required public XML documentation fails the build through the repository's warning policy. The API test
+projects inherit these settings, so their public types and members need comments too.
+
+The compiler checks that a comment exists, not that it is true. Reviewers have to compare it with the code.
 
 ---
 
@@ -1200,7 +1208,7 @@ CS1591 is not suppressed. Missing required public XML documentation fails the bu
 ❌ **Skip**:
 
 - Private implementation details (unless complex algorithms)
-- Trivial getters/setters without logic
+- Trivial non-public getters/setters without logic (public ones still need documentation because of CS1591)
 - Auto-generated code
 
 ### 2. Clarity
@@ -1234,7 +1242,8 @@ CS1591 is not suppressed. Missing required public XML documentation fails the bu
 
 ```csharp
 /// <returns>
-/// The matching invoice or null when not found or soft-deleted.
+/// The matching invoice, or null when a cross-partition query finds none.
+/// A soft-deleted invoice raises InvoiceLockedException instead.
 /// </returns>
 ```
 
@@ -1243,6 +1252,8 @@ CS1591 is not suppressed. Missing required public XML documentation fails the bu
 ```csharp
 /// <returns>Invoice</returns>
 ```
+
+Change a comment in the same commit as the behavior, and move it together with its member.
 
 ### 4. Consistency
 
@@ -1272,8 +1283,8 @@ CS1591 is not suppressed. Missing required public XML documentation fails the bu
 /// Validates input and delegates to database broker.
 /// </para>
 /// <para>
-/// <b>Validation:</b> Structural validation (non-null id, initialized collections)
-/// and logical validation (non-negative amounts, valid currency).
+/// <b>Validation:</b> Structural validation (identifiers set, scan collection present)
+/// and logical validation (every category is defined).
 /// </para>
 /// <para>
 /// <b>Idempotency:</b> NOT idempotent. Duplicate invocations create duplicate invoices
@@ -1498,4 +1509,4 @@ into a **living technical manual** that teaches while it functions.
 
 ---
 
-**Document Version**: 1.1.0 **Last Updated**: 2026-11-17 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))
+**Document Version**: 1.1.0 **Last Updated**: 2026-12-31 **Maintainer**: Alexandru Olariu ([@arolariu](https://github.com/arolariu))

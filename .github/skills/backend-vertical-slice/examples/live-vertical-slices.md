@@ -27,8 +27,10 @@ handler -> Management.ReadInvoice -> Processing.ReadInvoice
 **Inspect guidance**
 
 - Locate `RetrieveSpecificInvoiceAsync` and follow the exact argument and cancellation token through every signature.
-- Compare missing, forbidden, owner, shared, and public outcomes with endpoint tests.
-- Inspect the Broker's partition branch; do not infer null-partition semantics from a higher layer.
+- Compare every visibility outcome in the handler with the endpoint tests, and add a test for each outcome you change.
+  `InvoiceEndpointsStatusCodeTests.cs` calls the real handler with a Management double.
+- Inspect the Broker's partition branch; do not infer null-partition semantics from a higher layer. The owner's point read throws a typed
+  not-found, while the cross-partition query returns null.
 - Choose another sibling when the change is a collection operation, a write, or does not share this visibility contract.
 
 ## Durable Invoice Analysis

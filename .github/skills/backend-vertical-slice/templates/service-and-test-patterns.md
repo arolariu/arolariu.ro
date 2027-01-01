@@ -73,7 +73,8 @@ public partial class {{Capability}}Service : I{{Capability}}Service
 
 - Cancellation is rethrown unchanged before general classification.
 - Only direct-dependency and current-layer failures are classified.
-- The original exception remains reachable through the inner chain.
+- The root cause remains reachable through the inner chain. Orchestration and ordinary Processing classification drop the dependency's own
+  wrapper; the other classifiers keep it.
 - Logging is coupled to classification, not duplicated by every public method.
 - Result and no-result overloads follow the same classification semantics.
 
@@ -123,6 +124,7 @@ public partial class {{Capability}}Service
 ### Provenance
 
 - `sites/api.arolariu.ro/src/Invoices/Services/Foundation/InvoiceStorage/InvoiceStorageFoundationService.Validations.cs`
+- `sites/api.arolariu.ro/src/Invoices/Services/Foundation/MerchantStorage/MerchantStorageFoundationService.Validations.cs`
 - `sites/api.arolariu.ro/src/Invoices/Services/Foundation/Analysis/AnalysisFoundationService.Validations.cs`
 
 ### Invariants
@@ -140,7 +142,9 @@ validation belongs on the domain type instead.
 ### Invalidated when
 
 Do not use when the rule is protocol binding, authorization, cross-capability sequencing, provider response translation, or already enforced
-by the aggregate without a service guard.
+by the aggregate without a service guard. Preserve the existing validation boundaries and approved empty extension points described in
+[RFC 2003](../../../../docs/rfc/2003-the-standard-implementation.md#validation-and-exception-classification); add a new validation partial
+only for required validation logic, not for symmetry.
 
 ```csharp
 public partial class {{Capability}}Service
@@ -221,6 +225,7 @@ Do not use when the behavior requires the real HTTP mapper, provider serializati
 external boundary; choose the matching live test category instead.
 
 Use the [MSTest service pattern](../../code-unit-test/templates/stable-test-patterns.md#mstest-service-pattern) and select its classifier
-variant for the exact method. Name the injected dependency exception separately from the expected retained cause: ordinary Processing
-classification unwraps its dependency exception, while other paths retain it. Assert the appropriate reference identity and exact types; do
-not change production classification to fit a generic test template.
+variant for the exact method. Name the injected dependency exception separately from the expected retained cause: Orchestration and ordinary
+Processing classification unwrap their dependency exception, while Foundation, Processing `ClassifyAnalysis`, and Management retain the
+exception they caught. Assert the appropriate reference identity and exact types; do not change production classification to fit a generic
+test template.

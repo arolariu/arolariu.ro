@@ -5,12 +5,12 @@ without copying a volatile event-by-event inventory.
 
 ## Live owners
 
-| Area                           | Source owner                                        | Identifier families                        |
-| ------------------------------ | --------------------------------------------------- | ------------------------------------------ |
-| Common configuration/telemetry | `sites/api.arolariu.ro/src/Common/Log.cs`           | `0`–`2`, `410_1xx`, `410_2xx`              |
-| Core host/middleware/health    | `sites/api.arolariu.ro/src/Core/Log.cs`             | `500_1xx`–`500_3xx`                        |
-| Core.Auth                      | `sites/api.arolariu.ro/src/Core.Auth/Log.cs`        | `600_1xx`–`600_3xx`                        |
-| Invoices                       | `sites/api.arolariu.ro/src/Invoices/Modules/Log.cs` | `100_xxx`–`600_xxx`, `900_xxx` (see below) |
+| Area                        | Source owner                                        | Identifier families                                                            |
+| --------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Common configuration        | `sites/api.arolariu.ro/src/Common/Log.cs`           | `410_1xx` (configuration refresh), `410_2xx` (configuration client errors)     |
+| Core host/middleware/health | `sites/api.arolariu.ro/src/Core/Log.cs`             | `500_2xx` (request pipeline setup), `500_3xx` (health checks)                  |
+| Core.Auth                   | `sites/api.arolariu.ro/src/Core.Auth/Log.cs`        | `600_1xx` (logout), `600_2xx` (token validation), `600_3xx` (middleware setup) |
+| Invoices                    | `sites/api.arolariu.ro/src/Invoices/Modules/Log.cs` | `100_xxx`–`300_xxx`, `500_1xx`, `600_1xx` (see below)                          |
 
 Declarations use both the positional form (`[LoggerMessage(600_100, LogLevel.Debug, "...")]`, occasionally split so the identifier sits on
 the next line) and the named form (`EventId = 600_100,` on the line after `[LoggerMessage(`). List every declaration with its following line
@@ -26,31 +26,32 @@ Do not choose an identifier from this document alone.
 
 The Invoices log module groups established families by broad role:
 
-| Prefix family | Current use                                                        |
-| ------------- | ------------------------------------------------------------------ |
-| `100_xxx`     | Foundation/capability failures                                     |
-| `200_xxx`     | Orchestration failures                                             |
-| `300_xxx`     | Processing, worker, queue, and durable-analysis events             |
-| `400_xxx`     | Classifier/generative-provider events (declared; currently unused) |
-| `500_xxx`     | Management classification                                          |
-| `600_xxx`     | Provider call lifecycle                                            |
-| `900_xxx`     | Shared validation warnings (declared; currently unused)            |
+| Prefix family | Current use                                                |
+| ------------- | ---------------------------------------------------------- |
+| `100_xxx`     | Foundation/capability failures                             |
+| `200_xxx`     | Orchestration failures                                     |
+| `300_xxx`     | Processing, worker, queue, and durable-analysis events     |
+| `400_xxx`     | None. The classifier events were never raised and are gone |
+| `500_xxx`     | Management classification                                  |
+| `600_xxx`     | Provider call lifecycle                                    |
+| `900_xxx`     | None. The validation warning was never raised and is gone  |
 
 These are conventions observed in the live module, not reserved global numeric ranges. Confirm uniqueness across all compiled
 `[LoggerMessage]` declarations before adding an event.
 
 ### Known collisions
 
-Some live identifiers are already declared more than once:
+Two live identifiers are declared more than once:
 
 - `600_100` and `600_101` are shared by Core.Auth (`LogUserLoggedOut`, `LogLogoutFailed`) and Invoices (`LogStructuredGenerationStarted`,
-  `LogQueueOperationStarted`). Both declarations in each pair have live call sites.
-- `500_100`–`500_103` are declared in both `src/Core/Log.cs` and `src/Invoices/Modules/Log.cs`. The Core declarations currently have no call
-  sites.
-- `src/Common/Log.cs:29` declares `LogOptionValueIsCompletelyMissing` with event ID `0`, the same ID used by log calls that do not specify
-  one.
+  `LogQueueOperationStarted`). Both declarations in each pair have live call sites, so filter on the logger category as well as the ID.
 
-Do not copy these collisions when adding events. Renumbering any of them is an observable contract change (see below).
+Two earlier collisions are resolved, because the unused declarations were removed:
+
+- `500_100`–`500_103` now belong to Invoices only. Core uses `500_2xx` and `500_3xx`.
+- Common no longer declares event ID `0`, which log calls without an explicit ID use.
+
+Do not add another shared ID. Renumbering an event is an observable contract change (see below).
 
 ## Adding or changing an event
 
@@ -92,7 +93,7 @@ another correlation scheme.
 
 ## Metrics are separate
 
-Metric instrument names and label contracts are owned by the current metering source under `src/Common/Telemetry/Metering` and Invoices
-metrics helpers. They are not event IDs and should not be copied into this registry.
+Metric instrument names and label contracts are owned by the current metering source under `src/Common/Telemetry/Metering` and by
+`CommonMetrics`, `AuthMetrics`, and `InvoiceMetrics`. They are not event IDs and should not be copied into this registry.
 
 See [RFC 2002](../rfc/2002-opentelemetry-backend-observability.md) and the [OpenTelemetry guide](./opentelemetry-guide.md).

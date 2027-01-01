@@ -15,7 +15,7 @@ Owns API-specific DDD, service-layer, telemetry, exception, endpoint, and persis
 - `sites/api.arolariu.ro/AGENTS.md`
 - C# instructions
 - One sibling implementation in the same bounded context and layer
-- RFC 2001-2004 when architecture, observability, exceptions, or docs change
+- RFC 2001-2004 when architecture, observability, exceptions, or docs change, and the matching guide in `docs/backend/`
 
 ## Rules
 
@@ -35,7 +35,8 @@ Endpoints -> Management -> Processing -> Orchestration -> Foundation -> Brokers
 - Never make Foundation-to-Foundation calls.
 - Apply the direct-domain collaborator budget owned by root `AGENTS.md`; framework/support dependencies such as `ILoggerFactory` do not
   count.
-- Follow the existing partial-class structure for validations and TryCatch classification.
+- Follow the existing partial-class structure for validations and TryCatch classification, retaining approved layer extension points. Create
+  additional `*.Validations.cs` files when validation logic needs that boundary.
 - Start an Activity for observable service work and add non-sensitive domain tags.
 - Use existing marker interfaces and exception-to-HTTP mapping.
 - Register new services in the owning bounded-context extension.
@@ -50,7 +51,8 @@ Open `references/backend.md` only when the task needs one of:
 
 - confirming or extending the Management-to-Broker dependency graph for a bounded context;
 - a CRUD, analysis-composition, durable-queue, or partial-failure architecture pattern not resolved by the rules above;
-- a service-layer exception-classification, internal Activity, persistence, partition, ownership-flow, or DI-registration decision.
+- a service-layer exception-classification, internal Activity, persistence, partition, ownership-flow, or DI-registration decision;
+- a new queue-message field, or a new constructor dependency, which the architecture tests check.
 
 Open `references/minimal-apis.md` only when the task needs one of:
 
@@ -59,7 +61,10 @@ Open `references/minimal-apis.md` only when the task needs one of:
 - aligning `Accepts`, `Produces`, endpoint naming, authorization, rate-limit, request-timeout, Swagger, or OpenAPI metadata with live
   handler behavior;
 - deciding endpoint or global exception-to-ProblemDetails mapping, including timeout-versus-client-disconnect handling;
-- changing endpoint Activity ownership, protocol tags, result telemetry, or telemetry privacy behavior.
+- changing endpoint Activity ownership, protocol tags, result telemetry, or telemetry privacy behavior;
+- choosing the test that protects an endpoint contract.
+
+Read `docs/backend/event-id-registry.md` before you add or change a log event.
 
 Open both catalogs only when a change crosses the endpoint-to-Management boundary and needs both protocol and domain-architecture decisions.
 Neither catalog replaces `backend-vertical-slice`, the `code-*` skills, or the rules and escalation below.

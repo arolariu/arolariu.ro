@@ -1,7 +1,8 @@
 # GitHub Actions scripts
 
 Repository-local brokers and workflow services for GitHub Actions. Runtime, repository, and risk contracts are owned by
-[AGENTS.md](../../AGENTS.md).
+[AGENTS.md](../../AGENTS.md). This folder is a separate npm package with its own lockfile. The
+[entry-point table](../INFO.md#workflow-scripts) shows which workflow calls what.
 
 ## Boundaries
 
@@ -12,24 +13,27 @@ src entrypoints -> lib services/contracts -> helpers -> helpers/sdk -> @actions/
 `src` is CLI/imported-workflow glue. `lib` owns immutable context, planning, normalization, evidence, reporting, and publication policy.
 Helpers own external SDK/resource operations and raw reporter decoding; they never import `lib`. Only `helpers/sdk` imports the Actions
 packages, including type-only and dynamic imports. Pure path/URL/data operations remain ordinary code.
+`scripts/ci-scripts-architecture.test.ts` rejects `@actions/*` imports outside `helpers/sdk`, and file, process, and network imports in
+`src` and `lib`.
 
 The [native facade catalog](helpers/sdk/fixtures/public-entrypoints.json) is a test-owned contract checked against the installed public
 export maps. Facades preserve native values, types, overloads, defaults, errors, and sentinels; decorators add documented stricter behavior.
 See the [helper guide](helpers/README.md).
 
-| Area                                                                                       | Owner                                                   |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| Native Actions APIs                                                                        | `helpers/sdk/`                                          |
-| Checked exec, Git, filesystem, HTTP, cache, artifacts, GitHub                              | Narrow helper modules                                   |
-| Serialized Newman/Playwright/Vitest/JUnit/TRX/ESLint decoding                              | `helpers/newman/`, `playwright/`, `vitest/`, `reports/` |
-| Context, clock, and Actions/local identity                                                 | `lib/context.ts`                                        |
-| Graph wire validation and affected selection                                               | `lib/planning/`                                         |
-| Provider metadata, payloads, execution, outcomes, aggregation                              | `lib/hygiene/`                                          |
-| Workflow suite normalization (JUnit/TRX/Vitest to suites and findings)                     | `lib/testing/`                                          |
-| Independent required/optional publication                                                  | `lib/reporting/`                                        |
-| Reporting policy constants (comment markers, report limits; other values are legacy hints) | `lib/workflow-constants.ts`                             |
-| Live and unit report applications                                                          | `lib/live-tests/`, `lib/unit-tests/`                    |
-| Compatible shared type re-exports                                                          | `types/`                                                |
+| Area                                                                            | Owner                                                         |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Native Actions APIs                                                             | `helpers/sdk/`                                                |
+| Checked exec, Git, filesystem, HTTP, cache, artifacts, GitHub                   | Narrow helper modules                                         |
+| Serialized Newman/Playwright/Vitest/JUnit/TRX/ESLint decoding                   | `helpers/newman/`, `playwright/`, `vitest/`, `reports/`       |
+| Context, clock, and Actions/local identity                                      | `lib/context.ts`                                              |
+| Graph wire validation and affected selection                                    | `lib/planning/`                                               |
+| Provider metadata, payloads, execution, outcomes, aggregation                   | `lib/hygiene/`                                                |
+| Workflow suite normalization (JUnit/TRX/Vitest to suites and findings)          | `lib/testing/`                                                |
+| Independent required/optional publication                                       | `lib/reporting/`                                              |
+| Reporting policy constants (hygiene comment marker and live-report limits)      | `lib/workflow-constants.ts`                                   |
+| Live and unit report applications                                               | `lib/live-tests/`, `lib/unit-tests/`                          |
+| Shared types                                                                    | The module that owns them, such as `lib/hygiene/contracts.ts` |
+| Deployment revision validation and checkout for API, EXP, CV, and status (Bash) | `resolve-deploy-revision.sh`                                  |
 
 Importing either `runLiveTestAction.ts` or `runUnitTestAction.ts` does not run it. Their default functions retain the existing workflow
 invocation style:
@@ -60,11 +64,12 @@ does **not** measure production bundles, compressed downloads, or deployed artif
 the net change across measured folders, while details retain per-folder deltas and exact bytes. This baseline is independent of the PR
 target.
 
-Affected mode checks changed supported existing files first. Tests select owners and reverse graph consumers: a component change includes
-website tests. Renames retain both owners; deleted paths still affect tests but are not passed to path-based tools. CI scripts and root
-tooling are explicit suites. The planner reads shared inputs from the live `nx.json`, not a copied root list. Unknown
-diff/graph/shared-input evidence broadens scope with diagnostics. Manual dispatch exposes `scope: affected | full`, defaulting to
-`affected`.
+Affected mode checks changed supported existing files first. Tests select owners and reverse consumers from the live Nx graph. The website
+installs the published `@arolariu/components` package, so a component-only change selects the `components` and `tooling` suites, not
+`website`. Renames retain both owners; deleted paths still affect tests but are not passed to path-based tools. CI scripts and root tooling
+are explicit suites; a change under `.github/scripts` selects both. The planner reads shared inputs from the live `nx.json`, not a copied
+root list. Unknown diff/graph/shared-input evidence broadens scope with diagnostics. So does a changed non-documentation path that no
+project or suite owns, such as a workflow or action file. Manual dispatch exposes `scope: affected | full`, defaulting to `affected`.
 
 These native commands run with valid Actions metadata:
 
@@ -89,13 +94,13 @@ assertions passed.
 
 Outcome downloads retain artifact directories. Loading validates envelopes, payloads, findings, policy, and required identities before
 aggregation. Same-run/commit/plan earlier-attempt records may be reused; the newest compatible attempt wins. Future, duplicate,
-incompatible, malformed, and missing records remain explicit errors, not silently filtered successes. A known-empty diff passes only after
-six explicit skips.
+incompatible, malformed, and missing records remain explicit errors, not silently filtered successes. If the outcome download fails, the
+gate ignores every extracted file and reports `outcome-download-failed`. A known-empty diff passes only after six explicit skips.
 
 The aggregate remains report version `"3"`, with additive plan/provenance/issues. `artifacts/hygiene/hygiene-report.json` is required
 publication. PR comments, step summaries, and existing `hygiene/<provider>` checks are independent: synchronous or asynchronous notification
-failure cannot starve required JSON. Created check IDs remain available; deferred annotations are not enabled. Only entrypoints map final
-action/exit status after awaited persistence.
+failure cannot starve required JSON. A required provider without verified evidence still gets a failed check. Created check IDs remain
+available; findings are not published as check annotations. Only entrypoints map final action/exit status after awaited persistence.
 
 TypeScript suites run sequentially with their own processes and JSON report files; JSON-only hygiene runs disable coverage. Root tooling
 uses `scripts/vitest.config.ts` with bounded fork workers. Typed ESLint projects remain sequential, retaining the existing heap budget and
@@ -109,18 +114,18 @@ assignee, template fallback, compact mode, and character overrides remain. Evide
 redaction precedes new truncation. Root Newman execution still owns its auth transport, artifact sanitization, and cleanup.
 
 Unit reporting retains coverage, Playwright, branch comparison, PR discovery, and timestamp sections through explicit dependencies/context.
-Missing optional reports differ from malformed data; a missing browser report explicitly labels job-status inference instead of claiming
-parsed assertions passed. API lookup failures are not "no PR".
+Each run adds a new pull request comment. Missing optional reports differ from malformed data; a missing browser report explicitly labels
+job-status inference instead of claiming parsed assertions passed. API lookup failures are not "no PR".
 
 ## Verification
 
-From the repository root:
+Root `npm run setup` installs the dependencies of this package. From the repository root:
 
 ```powershell
 npm --prefix .github\scripts test -- --reporter=dot
 npm --prefix .github\scripts run typecheck
 npm --prefix .github\scripts run test:coverage -- --reporter=dot
-npx --no-install vitest run --config scripts\vitest.config.ts --coverage.enabled=false --pool=forks --maxWorkers=4 scripts\ci-scripts-architecture.test.ts scripts\architecture.test.ts scripts\inspection\workspace-facts.worker.test.ts scripts\inspection\workspace.test.ts
+npx --no-install vitest run --config scripts\vitest.config.ts --coverage.enabled=false --pool=forks --maxWorkers=4 scripts\ci-scripts-architecture.test.ts scripts\release-workflows.test.ts scripts\architecture.test.ts scripts\inspection\workspace-facts.worker.test.ts scripts\inspection\workspace.test.ts
 ```
 
 Coverage includes helpers and `lib`, excluding tests/fixtures. Coverage requires a compatible already-installed provider; do not silently

@@ -97,9 +97,9 @@ private static readonly string[] ConfigKeys = [
   // ...
 ];
 
-// sites/api.arolariu.ro/src/Invoices/DDD/Entities/Merchants/Merchant.cs
-[JsonPropertyOrder(6)]
-public ICollection<Guid> ReferencedInvoices { get; init; } = [];
+// sites/api.arolariu.ro/src/Invoices/DDD/AggregatorRoots/Invoices/Invoice.cs
+[JsonPropertyOrder(4)]
+public ICollection<Guid> SharedWith { get; init; } = [];
 ```
 
 Collection expressions replace `new List<T> { ... }` / `new[] { ... }` / `Array.Empty<T>()` call sites; they do not replace `IEnumerable<T>`
@@ -140,6 +140,7 @@ the signature:
 `GenerateDocumentationFile` is `true` for every API project (`sites/api.arolariu.ro/Directory.Build.props`) and every non-test tooling
 project (`tooling/Directory.Build.props`, which sets it to `false` for `*.Tests` projects), so a missing `<summary>` on a public member is a
 `CS1591` build failure, not a style nit — the smallest relevant build (see the C# instruction's Validation section) catches it immediately.
+The API test projects inherit this setting.
 
 ## Async, cancellation, and `ConfigureAwait(false)`
 
@@ -158,6 +159,13 @@ await TryCatchAsync(async () =>
     .ConfigureAwait(false);
 }).ConfigureAwait(false);
 ```
+
+- It is a build error in `src`, not a style choice: `AnalysisLevel` is `latest-all` and warnings are errors, so CA2007 fails the build.
+- It applies to endpoint handlers too. ASP.NET Core has no `SynchronizationContext`, so the call changes nothing at run time there.
+- It is optional in tests. `sites/api.arolariu.ro/tests/Directory.Build.props` suppresses CA2007, and the tests use both forms.
+- For `await using`, configure the scope itself: `await using (scope.ConfigureAwait(false))`. `AnalysisWorker` shows it.
+
+`docs/backend/configureawait-best-practices.md` has more examples.
 
 Cancellation tokens are threaded through every layer to the Broker call, not generated fresh at each boundary.
 `RequestCancellation.ForWrite` (above) is the shared HTTP write-budget factory for operations that must survive client disconnect, and it
@@ -186,12 +194,14 @@ catch (Exception exception)
 An established exception exists in `InvoiceProcessingService.ExecuteWithVisibilityRenewalAsync`: when visibility renewal fails, the service
 cancels the in-flight operation, consumes that induced cancellation, awaits cleanup, and throws the recorded dependency exception because
 exclusive queue ownership was lost. Preserve that coordination rule; do not replace internally induced ownership-loss cancellation with a
-raw cancellation rethrow.
+raw cancellation rethrow. `AnalysisFoundationService` has a second one: a cancellation its caller did not request is reported as a
+dependency failure wrapping a `TimeoutException`.
 
-Anti-pattern correction: awaiting a Task without `.ConfigureAwait(false)` in a service/library method is not merely a style choice here —
-the repository convention assumes no captured `SyncContext` is required off the ASP.NET Core request pipeline, and mixing conventions inside
-one file makes deadlock-prone code harder to spot in review. Never introduce `.Result` or `.Wait()` to "simplify" a signature; both defeat
-cancellation and can deadlock synchronous callers of asynchronous code.
+Anti-pattern correction: awaiting a Task without `.ConfigureAwait(false)` in a service/library method fails the build here — the repository
+convention assumes no captured `SyncContext` is required off the ASP.NET Core request pipeline, and mixing conventions inside one file makes
+deadlock-prone code harder to spot in review. Never introduce `.Result` or `.Wait()` to "simplify" a signature; both defeat cancellation and
+can deadlock synchronous callers of asynchronous code. The only live sync-over-async call is `GetAwaiter().GetResult()` in
+`AddProxyConfiguration` (Core `WebApplicationBuilderExtensions`), which blocks on the startup config fetch before the host exists.
 
 ## Exception classification mechanics
 
@@ -239,7 +249,8 @@ the C# mechanics of the `switch` classifier and the catch-order rule above.
 The only API-wide `NoWarn` codes are the three listed above, each with an inline justification comment. Test projects additionally suppress
 CA2007, CA1707, CA1515, CA1062, and CA1303 (`sites/api.arolariu.ro/tests/Directory.Build.props`), root `.editorconfig` lowers IDE0051 and
 IDE0064 to `suggestion`, and source carries existing `#pragma`/`[SuppressMessage]` debt (SYSLIB0051 on exception serialization constructors,
-CA2000/CA1812/CA1823 pragmas, and CA1031/CA1040/CA1711 attributes, among others). One live, narrowly scoped member-level example:
+CA2000/CA1812/CA1823 pragmas, and CA1031/CA1040/CA1711 attributes, among others). Because IDE0051 is only a suggestion, an unused private
+member does not fail the build, so look for it in review. One live, narrowly scoped member-level example:
 
 ```csharp
 // sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs
@@ -272,7 +283,8 @@ unavoidable, escalate per the instruction's escalation rule instead of copying t
 - `sites/api.arolariu.ro/src/Common/Azure/BearerTokenHandler.cs` — primary constructor with class-level `<param>` docs
 - `sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs` — primary constructor, collection expression, scoped
   `#pragma`
-- `sites/api.arolariu.ro/src/Invoices/DDD/Entities/Merchants/Merchant.cs` — collection-expression default for a persisted collection
+- `sites/api.arolariu.ro/src/Invoices/DDD/AggregatorRoots/Invoices/Invoice.cs` — collection-expression default for a persisted collection
 - `sites/api.arolariu.ro/src/Common/Http/RequestCancellation.cs` — rationale-heavy `<remarks>` and cancellation-source ownership
 - `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.Exceptions.cs` — `TryCatchAsync`/classification mechanics
 - `docs/rfc/2004-comprehensive-xml-documentation-standard.md` — full anti-pattern and checklist reference
+- `docs/backend/configureawait-best-practices.md` — `ConfigureAwait` rules for production code and tests

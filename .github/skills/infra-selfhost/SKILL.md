@@ -26,8 +26,8 @@ description:
 - The requested outcome: start, observe, troubleshoot, restart, or stop.
 - The intended mode and scope: full environment, stack, or named service.
 - An explicit engine selection: `rancher` or `podman`.
-- Root `AGENTS.md`, live root `package.json` scripts, and the current source owners named in
-  [Mode and source decisions](references/mode-and-source-decisions.md).
+- Root `AGENTS.md`, live root `package.json` scripts, the [local-environment runbook](../../../infra/Local/readme.md), and the current
+  source owners named in [Mode and source decisions](references/mode-and-source-decisions.md).
 - Any data that must survive and whether the user has explicitly approved the expected bootstrap/reset or teardown semantics.
 
 ## Mode Decision
@@ -39,7 +39,8 @@ description:
 | One app or watcher without full-stack coordination                                            | Standalone fallback  |
 | One image or one Compose file/action                                                          | Ad hoc image/Compose |
 
-Do not silently substitute modes. Selfhost is not the default merely because the issue mentions containers.
+Do not silently substitute modes. Selfhost is not the default merely because the issue mentions containers. Aspire and selfhost publish the
+same ports, so run one at a time.
 
 ## Core Procedure
 
@@ -49,6 +50,11 @@ Do not silently substitute modes. Selfhost is not the default merely because the
    adapter and capability checks. Reject Docker Desktop.
 3. Run the triggered items in [Preflight and lifecycle checklist](checklists/preflight-and-lifecycle.md). Stop at any dependency-install,
    trust-store, credential, destructive-data, or infrastructure boundary.
+   - The private files and variables that the runbook lists must exist. Report missing names only, never values.
+   - Aspire: without `sites/arolariu.ro/certificates/localhost.pem` and a trusted mkcert authority, the first start downloads mkcert and
+     adds an authority to the trust store. Ask first.
+   - Selfhost: when mkcert is installed and `infra/Local/Management/certs/` has no certificate, the first start also adds an authority to
+     the trust store. Ask first.
 4. Start only the requested scope through the current root script. Keep Aspire and standalone foreground owners visible. The selfhost
    wrapper intentionally starts Compose projects detached; after it exits, continue ownership through the selected engine's Compose status
    and logs rather than adding another background wrapper.
@@ -59,7 +65,8 @@ Do not silently substitute modes. Selfhost is not the default merely because the
 7. If a concrete failure appears, load only the matching row in [Troubleshooting](references/troubleshooting.md). Trace the first unhealthy
    dependency rather than restarting the whole environment speculatively.
 8. For restart or stop, use the smallest owning foreground process, Compose service, or stack. Recheck persistence semantics before any
-   `down`. Never add volume deletion, pruning, or broad process termination implicitly.
+   `down`. Never add volume deletion, pruning, or broad process termination implicitly. The selfhost stop script removes containers and
+   keeps named volumes. When it refuses a container that uses other storage, leave that container alone and ask.
 9. Re-observe the affected health gate after a restart. On stop, verify only the requested resources stopped and report preserved versus
    removed state.
 

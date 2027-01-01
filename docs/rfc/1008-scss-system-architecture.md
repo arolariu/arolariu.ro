@@ -1,7 +1,7 @@
 # RFC 1008: SCSS System Architecture
 
 - **Status**: Implemented
-- **Date**: 2026-02-08 (updated from 2026-02-05)
+- **Date**: 2026-02-05 (updated 2026-12-31)
 - **Authors**: Alexandru-Razvan Olariu
 - **Related Components**: `sites/arolariu.ro/src/styles/`, SCSS Modules across `src/app/`
 
@@ -64,8 +64,7 @@ sites/arolariu.ro/src/styles/
 │   ├── _variables.scss          # Spacing, breakpoints, z-index, radius, shadows, motion, blur, opacity
 │   ├── _colors.scss             # CSS variable references, color functions
 │   ├── _typography.scss         # Font families, sizes, weights, line-heights
-│   ├── _mixins.scss             # Responsive, flexbox, grid, effects, decorative
-│   └── _functions.scss          # Unit converters, map utilities, string helpers
+│   └── _mixins.scss             # Responsive, flexbox, grid, effects, decorative
 ├── base/                         # Design tokens, reset, and element defaults
 │   ├── _index.scss
 │   ├── _globals.scss            # :root / .dark design-token custom properties
@@ -135,7 +134,10 @@ sites/arolariu.ro/src/styles/
 @include load-system-layer("components", "components");
 ```
 
-Each system partial is loaded into its own cascade layer. CSS Module rules are unlayered, so they override every global layer.
+Each system partial is loaded into its own cascade layer. CSS Module rules and the component-library stylesheet are unlayered, so their
+normal declarations override every global layer. Only the global `!important` rules still win, even over an `!important` in a module,
+because important declarations reverse the layer order: the dialog, backdrop and positioner `z-index` in `base/_elements.scss` and the
+reduced-motion clamp in `animations/_transitions.scss`.
 
 ### 2.3 CSS Module Files
 
@@ -160,7 +162,7 @@ src/app/
 
 SCSS is processed automatically by Next.js:
 
-1. `app/globals.scss` is imported in `layout.tsx`
+1. `app/globals.scss` is imported in `layout.tsx`, and again by the global error and not-found pages, which render outside it
 2. `app/globals.scss` loads `src/styles/main.scss`
 3. CSS Modules compiled with unique class names
 4. Dart Sass used for SCSS compilation
@@ -170,7 +172,8 @@ SCSS is processed automatically by Next.js:
 
 ## 3. Variables API
 
-All variables are defined in `src/styles/abstracts/_variables.scss` with helper functions for type-safe access.
+Unless a subsection names another file, these maps are defined in `src/styles/abstracts/_variables.scss`, each with a helper function that
+fails compilation on an unknown key.
 
 ### 3.1 Spacing Scale
 
@@ -306,7 +309,7 @@ $border-radius: (
 ### 3.5 Typography (from _typography.scss)
 
 ```scss
-// Font sizes - Usage: font-size('xl') returns clamp(1.125rem, 1.08rem + 0.21vw, 1.25rem)
+// Font sizes - Usage: font-size('xl') returns clamp(1.125rem, 1.0833rem + 0.21vw, 1.25rem)
 // (fluid by default; returns 1.25rem when $enable-fluid-type is false)
 @function font-size($key);
 
@@ -372,7 +375,7 @@ All mixins are defined in `src/styles/abstracts/_mixins.scss`.
 ### 4.1 Responsive Mixins
 
 ```scss
-// Mobile-first (min-width) - PREFERRED
+// Mobile-first (min-width) - PREFERRED. Both mixins raise @error for an unknown name (guards omitted here).
 // Usage: @include respond-to('md') { ... }
 @mixin respond-to($breakpoint) {
   @media (min-width: map.get($breakpoints, $breakpoint)) {
@@ -433,7 +436,7 @@ All mixins are defined in `src/styles/abstracts/_mixins.scss`.
 // Levels: 'sm', 'md', 'lg', 'xl', '2xl', 'none'
 @mixin shadow($level: "md");
 
-// Transitions - $dur and $timing accept a $durations/$easings key or a raw value.
+// Transitions - $dur accepts a $durations key or a raw time; $timing accepts an $easings key.
 // Pass several properties as one parenthesized list.
 // Usage: @include transition((transform, box-shadow)) or @include transition(opacity, "fast")
 @mixin transition($properties: all, $dur: "normal", $timing: "ease");
@@ -458,7 +461,8 @@ All mixins are defined in `src/styles/abstracts/_mixins.scss`.
 // Usage: @include backdrop-blur(4px)
 @mixin backdrop-blur($blur: 8px);
 
-// Glass surface: backdrop-blur + translucent token background + border
+// Glass surface: backdrop-blur + translucent token background + border.
+// No live consumer: frosted surfaces call backdrop-blur directly.
 // Usage: @include glass(12px, 0.8, 'background')
 @mixin glass($blur: 8px, $opacity: 0.5, $bg: "card");
 
@@ -482,11 +486,13 @@ All mixins are defined in `src/styles/abstracts/_mixins.scss`.
 // Usage: @include line-clamp(3)
 @mixin line-clamp($lines: 2);
 
-// Balanced wrapping ('balance' for headings, 'pretty' for body text)
-// Usage: @include text-balance('pretty')
+// text-wrap helper. Pass an unquoted keyword: the quoted default emits `text-wrap: "balance"`, which is
+// invalid CSS. It has no live consumer; modules write `text-wrap: balance` directly.
+// Usage: @include text-balance(pretty)
 @mixin text-balance($mode: "balance");
 
-// Muted helper text (font-size token + muted-foreground color)
+// Muted helper text: only the muted-foreground color applies. `_mixins.scss` does not load `_typography.scss`,
+// so the size is emitted as a literal `font-size: font-size("xs")`, which is invalid; set the size yourself.
 // Usage: @include text-muted('sm')
 @mixin text-muted($size: "xs");
 
@@ -708,7 +714,8 @@ export function Hero() {
 
 ### 5.5 SCSS Module Import Pattern
 
-Every CSS Module file MUST start with:
+A CSS Module that needs the helpers starts with this header. Of the 231 modules, 187 load them `as *`, 29 keep the `abstracts.` namespace
+and 15 need none; the banner comment is optional.
 
 ```scss
 // ===========================================
@@ -763,16 +770,16 @@ All responsive styles use **mobile-first** methodology:
 
 ### 6.2 Breakpoint Reference
 
-| Breakpoint | Min Width | Common Use Case |
-| ---------- | --------- | --------------- |
-| `2xsm`     | 320px     | Small phones    |
-| `xsm`      | 480px     | Large phones    |
-| `sm`       | 640px     | Standard mobile |
-| `md`       | 768px     | Tablets         |
-| `lg`       | 1024px    | Small desktop   |
-| `xl`       | 1280px    | Desktop         |
-| `2xl`      | 1440px    | Large desktop   |
-| `3xl`      | 1976px    | Ultra-wide      |
+| Breakpoint | Min Width | Common Use Case   |
+| ---------- | --------- | ----------------- |
+| `2xsm`     | 320px     | Mobile-first base |
+| `xsm`      | 480px     | Small phones      |
+| `sm`       | 640px     | Standard mobile   |
+| `md`       | 768px     | Tablets           |
+| `lg`       | 1024px    | Small desktop     |
+| `xl`       | 1280px    | Desktop           |
+| `2xl`      | 1440px    | Large desktop     |
+| `3xl`      | 1976px    | Ultra-wide        |
 
 ### 6.3 Common Responsive Patterns
 
@@ -873,7 +880,7 @@ For styles that should ONLY apply on mobile:
 
 ### 7.1 CSS Variables Architecture
 
-Theme values are defined by the SCSS system (`app/globals.scss` + `styles/base/_globals.scss`) using CSS custom properties:
+Theme values are CSS custom properties defined in `styles/base/_globals.scss`; `styles/themes/_presets.scss` overrides a subset per preset:
 
 ```css
 /* Light mode (default) */
@@ -902,6 +909,9 @@ Theme values are defined by the SCSS system (`app/globals.scss` + `styles/base/_
 ```
 
 ### 7.2 Using CSS Variables in SCSS
+
+The variables hold HSL channels, not colors, so a bare `var(--primary)` is not a valid color. Modules use the helper functions below, as the
+header of `_globals.scss` requires (five modules still write `hsl(var(--…))` by hand); the global partials use the direct form.
 
 **Direct HSL Usage:**
 
@@ -966,19 +976,24 @@ file CSS Modules scope that `.dark` class locally, so the rule never matches `<h
 `:global(.dark) & { … }`, as live modules do (for example `src/app/domains/invoices/edit-invoice/[id]/_dialogs/AnalyzeDialog.module.scss`).
 `@include dark` works only in global partials under `src/styles/`.
 
+**Known defect:** 34 modules still call `@include dark` (72 calls) and 45 call `@include shadow` (71 calls), so those dark-mode overrides
+never apply. Only four modules use the working `:global(.dark)` form. No global partial calls the mixin either;
+`components/_navigation.scss` writes its `.dark …` selectors directly.
+
 ### 7.4 Gradient Theme Variables
 
-`PreferencesSubscriptions` (subscribed to `usePreferencesStore`) sets the `data-theme-preset` attribute on `<html>`; built-in presets are
-`[data-theme-preset]` rules generated from `$theme-presets` in `themes/_presets.scss`. Only while the `custom` preset is active does it also
-set `--gradient-from`, `--gradient-via`, `--gradient-to`, `--primary`, `--primary-foreground`, `--accent-primary` and `--footer-bg` inline
-on `<html>`; for every other preset it removes them. No SCSS defines `--gradient-*`, so use `@include gradient-bg` for the theme gradient.
+`PreferencesSubscriptions` (subscribed to `usePreferencesStore`) sets the `data-theme-preset` attribute on `<html>` once the store has
+loaded from IndexedDB, so the default colors show until then; built-in presets are `[data-theme-preset]` rules generated from
+`$theme-presets` in `themes/_presets.scss`. Only while the `custom` preset is active does it also set `--gradient-from`, `--gradient-via`,
+`--gradient-to`, `--primary`, `--primary-foreground`, `--accent-primary` and `--footer-bg` inline on `<html>`; for every other preset it
+removes them. No SCSS defines `--gradient-*`, so use `@include gradient-bg` for the theme gradient.
 
 ```scss
 // Gradient CSS variables (set inline on <html> only for the custom preset)
 var(--gradient-from)     // Starting color
 var(--gradient-via)      // Middle color
 var(--gradient-to)       // Ending color
-var(--accent-primary)    // Primary accent (static default in base/_globals.scss)
+var(--accent-primary)    // Accent; otherwise an alias of --tertiary (light) or --secondary (dark)
 
 // Usage - theme gradient from the design tokens
 .badge {
@@ -1015,7 +1030,9 @@ For backgrounds that differ significantly between themes:
 ### 7.6 Available CSS Variables
 
 All 36 color tokens are defined in `base/_globals.scss` (`:root` and `.dark`) and mirrored by the `$color-vars` allow-list used by `color()`
-and `color-alpha()`. Each color is also exposed as `--aro-<name>` (`$css-prefix`), for example `--aro-primary`.
+and `color-alpha()`. Each color is also exposed as `--aro-<name>` (`$css-prefix`), for example `--aro-primary`. A new color token needs a
+value in `:root` and in `.dark`, an entry in `$prefixed-color-vars` in the same file, and an entry in `$color-vars` in
+`abstracts/_colors.scss`.
 
 | Variable                                     | Purpose                                               |
 | -------------------------------------------- | ----------------------------------------------------- |
@@ -1221,7 +1238,7 @@ Use the `@include orb()` mixin for decorative blur orbs:
 }
 
 .orbSecondary {
-  @include orb(8rem, 48px, rgb(168, 85, 247, 0.2)); // purple-500/20
+  @include orb(8rem, 48px, color-alpha("tertiary", 0.2));
   bottom: -5rem;
   right: -5rem;
 }
@@ -1420,8 +1437,8 @@ export function MyComponent() {
 // Previous utility-class pattern: className={cn("base", isActive && "active")}
 // SCSS:
 const containerClass = `${styles["container"]} ${isActive ? styles["active"] : ""}`;
-// or
-<div className={`${styles["container"]} ${styles[isActive ? "active" : ""]}`}>
+// or, with `cn` from @arolariu/components
+<div className={cn(styles["container"], isActive && styles["active"])}>
 ```
 
 **Dynamic Variant Classes:**
@@ -1463,7 +1480,7 @@ export function MyPage() {
 - Shared components use their own CSS Modules internally
 - Custom page/component styles use SCSS Modules
 - Both systems coexist without conflicts due to scoping
-- Override shared component styles using CSS Modules composition or wrapper classes
+- Override shared component styles by passing a module class through `className`, or with a wrapper class
 
 ### 9.4 Migration Checklist
 
@@ -1488,7 +1505,7 @@ export function MyPage() {
 | **Tailwind Only**              | Limited CSS power, no variables/mixins, harder to maintain complex styles |
 | **CSS-in-JS (Emotion/Styled)** | Runtime overhead, RSC compatibility issues, larger bundle                 |
 | **vanilla-extract**            | Build complexity, learning curve, less ecosystem support                  |
-| **CSS Modules (plain CSS)**    | No SCSS features (mixins, nesting, functions)                             |
+| **CSS Modules (plain CSS)**    | No SCSS features (mixins, functions, compile-time token checks)           |
 | **SCSS without Modules**       | No automatic scoping, class name collisions                               |
 | **BEM Naming**                 | Unnecessary with CSS Modules scoping, verbose syntax                      |
 
@@ -1501,7 +1518,7 @@ export function MyPage() {
 - No runtime overhead (compile-time only)
 - Next.js native support
 - Familiar CSS syntax
-- Type-safe class access with bracket notation
+- Bracket class access enforced by `noPropertyAccessFromIndexSignature` (class names themselves are not type-checked)
 - Component-level encapsulation
 
 **Trade-offs:**
@@ -1524,7 +1541,9 @@ export function MyPage() {
 
 - Pages folder optional (CSS Modules are page-scoped)
 - No separate vendors folder (npm dependencies)
-- Utilities kept to a small, usage-backed set of global classes in `utilities/` (loaded into `@layer utilities`)
+- Utilities kept to a small set of global classes in `utilities/` (loaded into `@layer utilities`). Most have no consumer today: live uses
+  are `.blue-underline` on The Author page, `.max-w-2xl` and `.overflow-y-auto` on the invoice health-score dialog, and a few on the worker
+  playground
 
 ### 10.4 Architecture Consistency
 
@@ -1542,28 +1561,27 @@ The SCSS system maintains consistency through:
 
 ### 11.1 Core SCSS Infrastructure
 
-| File                                                 | Purpose                                                               |
-| ---------------------------------------------------- | --------------------------------------------------------------------- |
-| `src/app/globals.scss`                               | App entry imported by `layout.tsx`; `@use`s `styles/main`             |
-| `src/styles/main.scss`                               | 7-1 pattern entry point                                               |
-| `src/styles/abstracts/_index.scss`                   | Barrel export for abstracts                                           |
-| `src/styles/abstracts/_config.scss`                  | Feature flags, namespace prefix, defaults                             |
-| `src/styles/abstracts/_variables.scss`               | Spacing, breakpoints, z-index, radius, shadows, motion, blur, opacity |
-| `src/styles/abstracts/_colors.scss`                  | CSS variable helpers, static colors                                   |
-| `src/styles/abstracts/_typography.scss`              | Font families, sizes, weights, heights, spacing                       |
-| `src/styles/abstracts/_mixins.scss`                  | 30+ mixins (responsive, layout, visual, a11y, decorative)             |
-| `src/styles/abstracts/_functions.scss`               | Unit conversion, map/list/string utilities                            |
-| `src/styles/base/_globals.scss`                      | `:root`/`.dark` theme tokens (CSS custom properties)                  |
-| `src/styles/base/_reset.scss`                        | CSS reset                                                             |
-| `src/styles/base/_elements.scss`                     | Default HTML element styles                                           |
-| `src/styles/themes/_presets.scss`                    | `$theme-presets` map and `[data-theme-preset]` overrides              |
-| `src/styles/animations/_keyframes.scss`              | Animation definitions                                                 |
-| `src/styles/animations/_transitions.scss`            | Transition and animation utility classes                              |
-| `src/styles/components/_header.scss`                 | Header styles                                                         |
-| `src/styles/components/_navigation.scss`             | Navigation styles                                                     |
-| `src/styles/components/_footer.scss`                 | Footer styles                                                         |
-| `src/styles/components/_{buttons,cards,badges}.scss` | Shared BEM button, card, and badge styles                             |
-| `src/styles/utilities/_*.scss`                       | Global utility classes (layout, display, colors, sizing, effects)     |
+| File                                                 | Purpose                                                                                            |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `src/app/globals.scss`                               | App entry imported by `layout.tsx` and the global error and not-found pages; `@use`s `styles/main` |
+| `src/styles/main.scss`                               | 7-1 pattern entry point                                                                            |
+| `src/styles/abstracts/_index.scss`                   | Barrel export for abstracts                                                                        |
+| `src/styles/abstracts/_config.scss`                  | Feature flags, namespace prefix, defaults                                                          |
+| `src/styles/abstracts/_variables.scss`               | Spacing, breakpoints, z-index, radius, shadows, motion, blur, opacity                              |
+| `src/styles/abstracts/_colors.scss`                  | CSS variable helpers, static colors                                                                |
+| `src/styles/abstracts/_typography.scss`              | Font families, sizes, weights, heights, spacing                                                    |
+| `src/styles/abstracts/_mixins.scss`                  | 30+ mixins (responsive, layout, visual, a11y, decorative)                                          |
+| `src/styles/base/_globals.scss`                      | `:root`/`.dark` theme tokens (CSS custom properties)                                               |
+| `src/styles/base/_reset.scss`                        | CSS reset                                                                                          |
+| `src/styles/base/_elements.scss`                     | Default HTML element styles; `z-index` overrides for library dialogs, backdrops and positioners    |
+| `src/styles/themes/_presets.scss`                    | `$theme-presets` map and `[data-theme-preset]` overrides                                           |
+| `src/styles/animations/_keyframes.scss`              | Animation definitions                                                                              |
+| `src/styles/animations/_transitions.scss`            | Transition and animation utility classes; the global reduced-motion clamp                          |
+| `src/styles/components/_header.scss`                 | Header styles                                                                                      |
+| `src/styles/components/_navigation.scss`             | Navigation styles                                                                                  |
+| `src/styles/components/_footer.scss`                 | Footer styles                                                                                      |
+| `src/styles/components/_{buttons,cards,badges}.scss` | Shared BEM button, card, and badge styles                                                          |
+| `src/styles/utilities/_*.scss`                       | Global utility classes (layout, display, colors, sizing, effects)                                  |
 
 ### 11.2 Migrated CSS Modules
 
@@ -1571,25 +1589,27 @@ The SCSS system maintains consistency through:
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Home               | `src/app/_components/{Hero,Features,Technologies}.module.scss`                                                                                                    |
 | Auth               | `src/app/auth/{page,island,loading}.module.scss`, `_components/Auth*.module.scss`, `sign-in/[[...sign-in]]/*.module.scss`, `sign-up/[[...sign-up]]/*.module.scss` |
-| About              | `src/app/about/page.module.scss`, `_components/*.module.scss`                                                                                                     |
-| About/Author       | `src/app/about/the-author/page.module.scss`, `_components/*.module.scss`                                                                                          |
-| About/Platform     | `src/app/about/the-platform/page.module.scss`, `_components/*.module.scss`                                                                                        |
-| Privacy            | `src/app/(privacy-and-terms)/privacy-policy/page.module.scss`                                                                                                     |
+| About              | `src/app/about/{page,loading}.module.scss`, `_components/*.module.scss`                                                                                           |
+| About/Author       | `src/app/about/the-author/{page,loading}.module.scss`, `_components/*.module.scss`                                                                                |
+| About/Platform     | `src/app/about/the-platform/{page,loading}.module.scss`, `_components/*.module.scss`                                                                              |
+| Privacy            | `src/app/(privacy-and-terms)/privacy-policy/page.module.scss`, `../_components/EnhancedLegalArticles.module.scss` (shared with Terms)                             |
 | Terms              | `src/app/(privacy-and-terms)/terms-of-service/page.module.scss`                                                                                                   |
-| Acknowledgements   | `src/app/(privacy-and-terms)/acknowledgements/*.module.scss`                                                                                                      |
-| Domains/Invoices   | `src/app/domains/**/*.module.scss` (166 files)                                                                                                                    |
+| Acknowledgements   | `src/app/(privacy-and-terms)/acknowledgements/{island,loading}.module.scss`, `_components/*.module.scss`                                                          |
+| Domains/Invoices   | `src/app/domains/**/*.module.scss` (155 files)                                                                                                                    |
 | My Profile         | `src/app/my-profile/**/*.module.scss` (11 files) + `_components/_settings-shared.scss`                                                                            |
 | App shell & shared | `src/app/*.module.scss`, `src/app/_components/RouteErrorContent.module.scss`, `src/app/_effects/`, `src/components/**`, `src/hooks/`, `src/presentation/**`       |
 
 ### 11.3 Routes Pending Migration
 
-None — all routes use CSS Modules.
+One: `/playground/workers` (`src/app/playground/workers/island.tsx`, development only) has no CSS Module. It still uses utility-style class
+names, most of which have no rule in `styles/utilities/`. Every other route uses CSS Modules.
 
 ### 11.4 Related Documentation
 
 - [RFC 1006: Component Library Architecture](./1006-component-library-architecture.md)
 - [RFC 1007: Advanced Frontend Patterns](./1007-advanced-frontend-patterns.md)
-- [CLAUDE.md](https://github.com/arolariu/arolariu.ro/blob/main/CLAUDE.md) - Project development guide
+- [CLAUDE.md](https://github.com/arolariu/arolariu.ro/blob/main/CLAUDE.md) - Project development guide, a symlink to
+  [AGENTS.md](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md)
 
 ---
 
@@ -1598,7 +1618,8 @@ None — all routes use CSS Modules.
 ### 12.1 SassDoc Annotations
 
 Public SCSS APIs (variables, functions, mixins) are documented using [SassDoc](http://sassdoc.com/) triple-slash (`///`) comment syntax; the
-`_colors.scss` members currently have only a file-level block. This enables automated documentation generation and IDE support.
+`_colors.scss` members currently have only a file-level block. The comments serve readers and editors; no `sassdoc` package or generation
+script is installed.
 
 **Required annotations for functions:**
 
@@ -1653,7 +1674,6 @@ $spacing: (...);
 | `tokens-motion`      | `_variables.scss`  | Duration and easing tokens                                           |
 | `tokens-colors`      | `_colors.scss`     | Color system (CSS var refs + static)                                 |
 | `tokens-typography`  | `_typography.scss` | Font sizes, weights, heights, spacing                                |
-| `functions`          | `_functions.scss`  | Unit conversion and utility functions                                |
 | `mixins-responsive`  | `_mixins.scss`     | Breakpoint media query mixins                                        |
 | `mixins-layout`      | `_mixins.scss`     | Flex, grid, container, stack, spacing mixins                         |
 | `mixins-visual`      | `_mixins.scss`     | Shadow, transition, gradient, glass, hover mixins                    |
@@ -1712,24 +1732,25 @@ automatically in global partials; in CSS Modules add the dark value under `:glob
 
 The design system supports compile-time feature flags and settings:
 
-| Flag                         | Default                        | Purpose                                              |
-| ---------------------------- | ------------------------------ | ---------------------------------------------------- |
-| `$enable-fluid-type`         | `true`                         | Enable `clamp()`-based fluid typography              |
-| `$fluid-min-viewport`        | `320px`                        | Viewport where fluid font sizes reach their minimum  |
-| `$fluid-max-viewport`        | `1280px`                       | Viewport where fluid font sizes reach their maximum  |
-| `$enable-logical-properties` | `true`                         | Enable `margin-inline` / `padding-block`             |
-| `$enable-reduced-motion`     | `true`                         | Enable `prefers-reduced-motion` wrappers             |
-| `$enable-high-contrast`      | `true`                         | Enable high-contrast mode adjustments                |
-| `$enable-print-styles`       | `true`                         | Enable print stylesheet generation                   |
-| `$enable-css-layers`         | `true`                         | Enable CSS `@layer` for cascade control              |
-| `$css-prefix`                | `"aro"`                        | Namespace for prefixed custom properties (`--aro-*`) |
-| `$base-font-size`            | `16px`                         | Base font size for rem calculations                  |
-| `$default-duration`          | `150ms`                        | Default transition duration                          |
-| `$default-easing`            | `cubic-bezier(0.4, 0, 0.2, 1)` | Default easing curve                                 |
+| Flag                         | Default                        | Purpose                                                                                                                               |
+| ---------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `$enable-fluid-type`         | `true`                         | Enable `clamp()`-based fluid typography                                                                                               |
+| `$fluid-min-viewport`        | `320px`                        | Viewport where fluid font sizes reach their minimum                                                                                   |
+| `$fluid-max-viewport`        | `1280px`                       | Viewport where fluid font sizes reach their maximum                                                                                   |
+| `$enable-logical-properties` | `true`                         | Enable `margin-inline` / `padding-block`                                                                                              |
+| `$enable-reduced-motion`     | `true`                         | Enable the global clamp and the `prefers-reduced-motion` wrappers; when `false`, content of the `reduced-motion` mixin always applies |
+| `$enable-high-contrast`      | `true`                         | Enable high-contrast mode adjustments                                                                                                 |
+| `$enable-print-styles`       | `true`                         | Enable print stylesheet generation                                                                                                    |
+| `$enable-css-layers`         | `true`                         | Enable CSS `@layer` for cascade control                                                                                               |
+| `$css-prefix`                | `"aro"`                        | Namespace for prefixed custom properties (`--aro-*`)                                                                                  |
+| `$base-font-size`            | `16px`                         | Base for the fluid `clamp()` maths                                                                                                    |
+| `$default-duration`          | `150ms`                        | Declared but never read; `transition` defaults to the `normal` token                                                                  |
+| `$default-easing`            | `cubic-bezier(0.4, 0, 0.2, 1)` | Declared but never read; `transition` defaults to the `ease` token                                                                    |
 
 ### 13.2 Overriding Defaults
 
-Consumer modules can override configuration:
+A stylesheet can override the defaults for its own compilation. Each CSS Module compiles separately, so an override in one file does not
+reach the others; edit `_config.scss` to change the whole site. No live stylesheet overrides a default.
 
 ```scss
 @use "abstracts" with (

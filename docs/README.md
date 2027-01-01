@@ -8,9 +8,10 @@ format.
 ```text
 docs/
 ├── README.md           # This file
-├── RFC_TEMPLATE.md     # Template for creating new RFCs
+├── RFC_TEMPLATE.md     # Canonical RFC authoring template
 ├── rfc/                # All RFCs organized by number ranges
 │   ├── README.md       # RFC index and authoring procedure
+│   ├── TEMPLATE.md     # Compatibility pointer to the canonical template
 │   ├── 0000-0999: Monorepo/general RFCs
 │   ├── 1000-1999: Frontend RFCs
 │   ├── 2000-2999: Backend RFCs
@@ -63,6 +64,8 @@ All architectural RFCs are organized by number ranges in a single directory:
 
 #### Database (3000-3999)
 
+No database RFC exists yet. This range is reserved for:
+
 - Database schema and migrations
 - Data access patterns
 - Query optimization
@@ -70,18 +73,19 @@ All architectural RFCs are organized by number ranges in a single directory:
 
 ### Supporting Documentation
 
-- **Frontend Docs** (`/docs/frontend/`): Frontend-specific guides and references
-- **Backend Docs** (`/docs/backend/`): Backend-specific guides and references
+- **[Frontend Docs](./frontend/README.md)** (`/docs/frontend/`): Frontend-specific guides and references
+- **[Backend Docs](./backend/README.md)** (`/docs/backend/`): Backend-specific guides and references
 
 ## Creating New RFCs
 
 To create a new RFC:
 
-1. Copy the `RFC_TEMPLATE.md` file
+1. Copy the canonical [`RFC_TEMPLATE.md`](./RFC_TEMPLATE.md) file
 2. Place it in the `/docs/rfc/` directory
 3. Name it with the next sequential number in the appropriate range: `NNNN-descriptive-name.md`
 4. Fill in all sections of the template
-5. Update both RFC indexes: [`docs/rfc/README.md`](./rfc/README.md) and this README
+5. Update both RFC indexes ([`docs/rfc/README.md`](./rfc/README.md) and this README) and the
+   [root `AGENTS.md` RFC map](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md#rfc-map)
 6. Submit a pull request for review
 
 ### RFC Numbering Convention
@@ -109,15 +113,29 @@ RFCs go through the following stages:
   - These contain development setup and site-specific instructions
   - Should reference relevant RFCs for architectural decisions
 
+- **Repository guides**: Located next to the code that they describe
+  - [Development guide](https://github.com/arolariu/arolariu.ro/blob/main/DEVELOPMENT.md): setup, running, debugging and troubleshooting
+  - [Contributing guide](https://github.com/arolariu/arolariu.ro/blob/main/CONTRIBUTING.md) and
+    [security policy](https://github.com/arolariu/arolariu.ro/blob/main/SECURITY.md)
+  - [Repository rules](https://github.com/arolariu/arolariu.ro/blob/main/AGENTS.md): versions, commands and conventions
+  - [Command line](https://github.com/arolariu/arolariu.ro/blob/main/scripts/README.md) and
+    [local tooling](https://github.com/arolariu/arolariu.ro/blob/main/tooling/README.md)
+  - [Local Aspire and selfhost runbook](https://github.com/arolariu/arolariu.ro/blob/main/infra/Local/readme.md) and
+    [container images](https://github.com/arolariu/arolariu.ro/blob/main/infra/containers/README.md)
+  - [Azure infrastructure](https://github.com/arolariu/arolariu.ro/blob/main/infra/Azure/Bicep/README.md) and its
+    [deployment guide](https://github.com/arolariu/arolariu.ro/blob/main/infra/Azure/Bicep/DEPLOYMENT_GUIDE.md)
+  - [Component library](https://github.com/arolariu/arolariu.ro/blob/main/packages/components/README.md)
+
 - **API Documentation**: Generated and hosted at [docs.arolariu.ro](https://docs.arolariu.ro)
   - `.NET` internals from XML doc comments via `DefaultDocumentation`
   - TypeScript reference from TSDoc/JSDoc via TypeDoc
-  - Python experimental service from docstrings via `pydoc-markdown`
+  - Python configuration service from docstrings via `pydoc-markdown`
   - Live `.NET` HTTP API Swagger UI at [api.arolariu.ro](https://api.arolariu.ro/index.html) (hosted at the site root)
 
 - **GitHub Instructions**: Located in `.github/instructions/`
   - Development guidelines and coding standards
-  - CI/CD workflow documentation
+  - CI/CD workflow documentation: the [workflow guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/docs/WORKFLOW_GUIDE.md)
+  - AI assistants: the [AI customization guide](https://github.com/arolariu/arolariu.ro/blob/main/.github/docs/ai-customization-guide.md)
 
 ## Contributing
 
@@ -126,8 +144,11 @@ When contributing to the documentation:
 1. **Keep RFCs focused** - One RFC per major design decision
 2. **Update regularly** - Mark RFCs as Implemented when complete
 3. **Link from code** - Reference RFCs in code comments where relevant
-4. **Maintain accuracy** - Update docs when implementation changes
-5. **Follow the template** - Use RFC_TEMPLATE.md for consistency
+4. **Maintain accuracy** - Update docs when implementation changes. The code wins: when a document and the code disagree, correct the
+   document
+5. **Follow the template** - Use the canonical [RFC_TEMPLATE.md](./RFC_TEMPLATE.md) for consistency
+6. **Use absolute GitHub URLs for links that leave `docs/`** - The documentation site mirrors only this directory, and its build fails on
+   relative links that it cannot resolve
 
 ## Documentation Standards
 
@@ -158,4 +179,4 @@ For questions about documentation:
 
 ---
 
-**Last Updated**: 2026-11-17 **Maintained By**: arolariu team
+**Last Updated**: 2026-12-31 **Maintained By**: arolariu team

@@ -1,7 +1,6 @@
 name: 📋 Work Item
 description: Create a standard work item for planned tasks, chores, or technical debt
 title: "[TASK] "
-labels: ["task"]
 assignees:
   - arolariu
 
@@ -44,10 +43,13 @@ body:
         - Frontend (sites/arolariu.ro)
         - Backend API (sites/api.arolariu.ro)
         - CV Site (sites/cv.arolariu.ro)
-        - Documentation (sites/docs.arolariu.ro)
+        - Status Page (sites/status.arolariu.ro)
+        - Configuration Service (sites/exp.arolariu.ro)
+        - Documentation (docs/, sites/docs.arolariu.ro)
         - Component Library (packages/components)
         - Infrastructure (infra/)
         - Build/Scripts (scripts/)
+        - Local Orchestration (tooling/)
         - CI/CD (.github/workflows)
         - Configuration (root config files)
         - Multiple Areas

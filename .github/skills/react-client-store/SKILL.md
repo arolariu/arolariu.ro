@@ -12,7 +12,7 @@ description:
 - Extend an explicitly requested existing global client store.
 - Share client state across unrelated mounted route branches, or keep client state that must persist globally.
 - Change approved persistence, hydration, reset, selector, or account-isolation behavior.
-- Create a new store only after explicit approval.
+- Create a new store, or persist a new field, only after explicit approval.
 
 ## When Not to Use
 
@@ -26,7 +26,7 @@ description:
 - Why server, URL, local state, Context, hooks, and existing stores are insufficient.
 - Persisted versus transient fields, actions, invariants, derived values, hydration UI, reset/logout, and user ownership.
 - RFC 1005/1007, nearest guides/instructions, store barrel, closest store/factory/storage implementation and tests, and a live consumer.
-- Explicit approval for a new store.
+- Explicit approval for a new store or a new persisted field.
 
 ## Decision Points
 
@@ -72,7 +72,7 @@ description:
 
 ## Stop and Ask
 
-- New store, persistence dependency, or schema.
+- New store, persisted field, persistence dependency, or schema.
 - Cross-user/security-sensitive persisted data.
 - Persisted-shape change without safe migration/invalidation.
 - Unresolved logout/account-switch or cross-tab behavior.

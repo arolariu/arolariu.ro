@@ -5,11 +5,12 @@
 We are committed to ensuring the security of the `arolariu.ro` platform. Security updates and patches will be applied to the latest versions
 of our services. Please ensure you are interacting with the most current deployments.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| Main    | :white_check_mark: |
-| Preview | :white_check_mark: |
-| < 1.0   | :x:                |
+| Version                                                                                          | Supported          |
+| ------------------------------------------------------------------------------------------------ | ------------------ |
+| Main: the live services (`arolariu.ro`, `api`, `exp`, `cv`, `docs` and `status`)                 | :white_check_mark: |
+| Preview: the staging website (`dev.arolariu.ro`)                                                 | :white_check_mark: |
+| [`@arolariu/components`](https://www.npmjs.com/package/@arolariu/components), latest npm release | :white_check_mark: |
+| `@arolariu/components`, older npm releases                                                       | :x:                |
 
 ## Reporting a Vulnerability
 

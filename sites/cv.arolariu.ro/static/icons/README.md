@@ -1,18 +1,19 @@
 # PWA Icons
 
-This folder contains the following icon files for the PWA manifest:
+This folder contains the following icon files for the PWA manifest. Two of them are also the site's only favicons. Everything in `static/`
+is published with the site, including this file.
 
 ## Required Icons (PNG format)
 
 ### Standard Icons (`purpose: any`)
 
-- `icon-48.png` - 48×48px
+- `icon-48.png` - 48×48px (also used as a favicon)
 - `icon-72.png` - 72×72px
 - `icon-96.png` - 96×96px
 - `icon-128.png` - 128×128px
 - `icon-144.png` - 144×144px (also used for MS Tile)
 - `icon-152.png` - 152×152px
-- `icon-192.png` - 192×192px (also used for Apple Touch Icon)
+- `icon-192.png` - 192×192px (also used as a favicon and for Apple Touch Icon)
 - `icon-256.png` - 256×256px
 - `icon-384.png` - 384×384px
 - `icon-512.png` - 512×512px
@@ -32,7 +33,9 @@ This folder contains the following icon files for the PWA manifest:
 
 ## Regenerating Icons
 
-You can regenerate these from a single high-resolution source image (1024×1024px recommended) using:
+You can regenerate these from a single high-resolution source image (1024×1024px recommended; none is stored in this repository) using one
+of the options below. Generators may choose their own filenames, so rename their output to match the lists above and keep the sizes:
+`static/manifest.json` and `src/app.html` reference these exact names.
 
 ### Option 1: Online Tools
 
@@ -48,11 +51,13 @@ npx pwa-asset-generator ./source-logo.png ./static/icons --manifest ./static/man
 ### Option 3: ImageMagick
 
 ```bash
-# Generate standard icons
+# Generate standard icons (run from static/icons)
 for size in 48 72 96 128 144 152 192 256 384 512; do
   magick source-logo.png -resize ${size}x${size} icon-${size}.png
 done
 ```
+
+The loop creates the standard icons only. Create the maskable and shortcut icons separately.
 
 ## Social/OG Images
 
@@ -60,6 +65,8 @@ The parent `static/` folder also contains:
 
 - `og-image.png` - 1200×630px (Open Graph / social sharing)
 - `author.jpeg` - profile photo
+
+`src/app.html` references both files by name.
 
 ## Screenshots (in `/screenshots` folder)
 

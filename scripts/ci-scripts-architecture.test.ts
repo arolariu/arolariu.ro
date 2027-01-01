@@ -218,7 +218,7 @@ describe("CI SDK architecture", () => {
   });
 
   it("keeps every production workflow/service behind the helper broker boundary", () => {
-    const violations = ["helpers", "lib", "src", "types"]
+    const violations = ["helpers", "lib", "src"]
       .flatMap((directory) => productionFiles(join(ciRoot, directory)))
       .flatMap((path) => findBoundaryViolations(readFileSync(path, "utf8"), path).map((item) => ({file: path, ...item})));
     expect(violations).toEqual([]);

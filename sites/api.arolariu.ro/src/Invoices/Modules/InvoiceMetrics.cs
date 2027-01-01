@@ -29,8 +29,8 @@ using arolariu.Backend.Domain.Invoices.Services.Foundation.Analysis;
 ///   <item><c>invoices.operations.duration</c> — CRUD latency distribution</item>
 ///   <item><c>invoices.analysis.queue.depth</c> — Durable analysis queue depth by target type</item>
 ///   <item><c>invoices.analysis.queue.wait</c> — Time an analysis run waited in queue before being claimed</item>
-///   <item><c>invoices.analysis.runs</c> — Analysis run completions with outcome</item>
-///   <item><c>invoices.analysis.run.duration</c> — Analysis run latency distribution</item>
+///   <item><c>invoices.analysis.messages</c> — Analysis message completions with outcome</item>
+///   <item><c>invoices.analysis.message.duration</c> — Analysis message attempt duration</item>
 ///   <item><c>invoices.analysis.lease.recovered</c> — Runs recovered from an expired worker lease</item>
 ///   <item><c>invoices.analysis.lease.lost</c> — Runs whose in-flight lease could not be renewed</item>
 ///   <item><c>invoices.analysis.capability.outcomes</c> — Analysis capability invocations with outcome</item>

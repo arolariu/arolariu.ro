@@ -11,6 +11,8 @@ action-owned runtime contract. Editing a workflow remains approval-gated even wh
    version difference merely because the same action appears elsewhere.
 3. Record the exact current and proposed ref. Follow the workflow instructions for pinning and provenance; do not assume two callers can
    share a pin without comparing their required inputs and outputs.
+4. Check the composite actions yourself. Dependabot's `github-actions` entry covers `.github/workflows/`, not the external actions that
+   `.github/actions/setup-runtime` and `setup-workspace` use.
 
 ## Research the target
 
@@ -28,6 +30,8 @@ After explicit approval, update only the intended `uses:` refs and the source-pr
 Preserve local action paths, expressions, conditions, permissions, concurrency, environments, and artifact names unless the release contract
 requires an approved change.
 
-No workflow linter is configured in this repository; the pull-request hygiene check only verifies Prettier formatting of changed YAML.
-Validate the complete affected YAML graph, including composite and reusable callers, by running the affected workflows in a PR. Inspect the
-diff for unrelated version normalization and retain the prior refs plus any coupled input/output changes as the rollback unit.
+No workflow linter is configured in this repository. A changed workflow or action file makes the pull-request hygiene check run its full
+scope: Prettier formatting plus every unit suite, where `scripts/release-workflows.test.ts` and `scripts/ci-scripts-architecture.test.ts`
+assert selected workflow contracts. Neither proves that the workflow runs. Validate the complete affected YAML graph, including composite
+and reusable callers, by running the affected workflows. Inspect the diff for unrelated version normalization and retain the prior refs plus
+any coupled input/output changes as the rollback unit.

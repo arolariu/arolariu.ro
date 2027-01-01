@@ -21,7 +21,8 @@ When persisted state is involved, distinguish:
 3. post-hydration state.
 
 The website's persisted stores expose `hasHydrated` because an empty collection before hydration is not proof that the user's collection is
-genuinely empty. Store implementation and persistence decisions remain with `react-client-store`.
+genuinely empty; see the [hydration contract](../../../docs/rfc/1005-state-management-zustand.md#hydration-contract). Store implementation
+and persistence decisions remain with `react-client-store`.
 
 ## Owned cancellation and stale commits
 
@@ -47,6 +48,8 @@ winner and mounted/current ownership explicitly. The ordered procedure and test 
 - state and actions use separate contexts, and the actions value is stable for the provider lifetime; current exported hooks subscribe to
   both contexts and still re-render on dialog state changes, while the split preserves a future action-only seam;
 - `useDialog` keeps `open` stable while a ref is refreshed after each render so the callback reads the latest payload.
+
+[RFC 1007 §4](../../../docs/rfc/1007-advanced-frontend-patterns.md#4-dialog-context) explains both choices.
 
 The ref is justified because callback identity is intentionally stable while the payload must stay current. Do not use a ref to hide an
 ordinary effect dependency or to avoid rerendering state that the UI must display.

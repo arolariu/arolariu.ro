@@ -40,15 +40,16 @@ separate asset changes, not one. Route the judgment change to `.github/agents/ba
 
 Every surface's frontmatter is minimal and functional. The shapes below are repository requirements. The checker verifies required-key
 presence, forbidden version/model/calendar metadata, the exact global `applyTo: "**"` token, and skill-directory name alignment. It also
-checks MCP JSON syntax and the server-map shape. It does not implement full YAML/schema validation, equivalent broad-glob detection, or
-runtime permission checks; reviewers must still inspect the complete configuration.
+checks MCP JSON syntax and the server-map shape, relative links, duplicate asset names, the governance instruction's scope, and task assets
+that tell agents to run the full website tests or the global lint. It does not implement full YAML/schema validation, equivalent broad-glob
+detection, or runtime permission checks; reviewers must still inspect the complete configuration.
 
 **Instruction** (`name`, `description`, `applyTo`):
 
 ```yaml
 ---
-name: Experimental Service Python
-description: Python typing, FastAPI, Ruff, and pytest conventions for the experimental service.
+name: Configuration Service Python
+description: Python typing, FastAPI, Ruff, and pytest conventions for the exp configuration service.
 applyTo: "sites/exp.arolariu.ro/**/*.py,sites/exp.arolariu.ro/config*.json,sites/exp.arolariu.ro/pyproject.toml,sites/exp.arolariu.ro/requirements*.txt"
 ---
 ```
@@ -128,13 +129,13 @@ Every fact has exactly one asset that states it; every other asset points to tha
   states.
 - Global and repository-owned scripts live only in root `AGENTS.md`'s Commands section; local guides point there and retain only commands
   that are genuinely local to a subproject.
-- The RFC map (0001-0002, 1001-1008, 2001-2004) lives only in root `AGENTS.md`. Instructions reference an RFC number
-  (`agent-governance.instructions.md` references RFC via the operating protocol) instead of restating its content.
+- The RFC map (0001-0002, 1001-1008, 2001-2004) lives in root `AGENTS.md`, and the index in `docs/rfc/README.md` links each RFC.
+  Instructions reference an RFC number (`agent-governance.instructions.md` references RFC via the operating protocol) instead of restating
+  its content.
 - Repository-wide risk boundaries live only in root `AGENTS.md`. `.github/copilot-instructions.md` and the operating protocol point there;
   agents and instructions add only role/path-specific triggers.
 - `python.instructions.md` and `svelte.instructions.md` each own their own path's non-negotiable rules and link exactly one catalog
-  (`references/python.md`, `references/svelte.md`); neither restates the other's rules even though both services are "the smaller standalone
-  sites" in the architecture.
+  (`references/python.md`, `references/svelte.md`); neither restates the other's rules.
 
 ### Anti-pattern: a pre-refactor instruction duplicating governance policy
 
@@ -233,17 +234,16 @@ return additionalContext ? {additionalContext} : undefined;
 
 - MCP server scoping: `.github/mcp.json`'s `filesystem` entry passes an explicit allowlist (`sites/arolariu.ro/src`,
   `sites/api.arolariu.ro/src`, `packages/components/src`, `docs`, `infra/Azure/Bicep`) — it is a soft scope (CLI shell access is wider), so
-  it narrows one structured tool, not a security boundary on its own. Note that this allowlist does not cover `sites/exp.arolariu.ro` or
-  `sites/cv.arolariu.ro` — the two path families this catalog's siblings own — so filesystem-MCP reads there always fall back to the wider
-  shell tools.
+  it narrows one structured tool, not a security boundary on its own. Every other tree (for example the exp, CV, status, and docs sites,
+  `tooling/`, `scripts/`, and `.github/`) is outside the allowlist, so reads there always fall back to the wider shell tools.
 - CODEOWNERS requests review for every agentic path (`.github/instructions/**`, `.github/agents/**`, `.github/skills/**`,
   `.github/prompts/**`, `.github/extensions/**`, `.github/agent-governance/**`, `.github/memory/**`, `.github/mcp.json`, `AGENTS.md`,
   `CLAUDE.md`, `.github/copilot-instructions.md`) at PR time. Whether approval is required or direct/forced updates are blocked depends on
   live branch rules and rulesets; query GitHub rather than freezing that state in guidance.
-- MCP package supply chain: the current stdio entries use `npx -y` package resolution without repository-pinned versions. The threat model
-  records this as an accepted risk, not a recommended pattern. Adding, replacing, or pinning an MCP package is both an MCP-configuration and
-  dependency decision: stop for explicit approval, inspect the package's official release/source, define rollback, and do not silently "fix"
-  the accepted baseline while editing unrelated AI guidance.
+- MCP package supply chain: the current stdio entries use `npx -y` package resolution without repository-pinned versions, and they start
+  through `cmd /c`, so only on Windows. The threat model records this as an accepted risk, not a recommended pattern. Adding, replacing, or
+  pinning an MCP package is both an MCP-configuration and dependency decision: stop for explicit approval, inspect the package's official
+  release/source, define rollback, and do not silently "fix" the accepted baseline while editing unrelated AI guidance.
 - GitHub MCP: the workspace configuration intentionally omits a second local GitHub server because Copilot CLI already provides its built-in
   GitHub integration. Adding a credential-bearing workspace duplicate requires explicit approval, a least-privilege token review, and
   evidence that the built-in surface lacks a required capability.
@@ -359,11 +359,13 @@ await session.log("arolariu-context: live path-based context enabled");
 
 Verifying "the checker extension works" means confirming that log line appeared in the current session's status/logs — not confirming
 `extension.mjs` exists on disk. Separately, verifying the checker's _logic_ (not its runtime loading) means running its own Node test suite,
-which is read-only and executes without any Copilot session:
+which executes without any Copilot session and writes only throwaway fixtures under the OS temporary directory:
 
 ```powershell
 node --test .github/extensions/arolariu-checker/checker.test.mjs
 ```
+
+`.github/extensions/arolariu-context/resolver.test.mjs` covers the context extension in the same way.
 
 ### Anti-pattern: claiming an extension is healthy from source presence alone
 

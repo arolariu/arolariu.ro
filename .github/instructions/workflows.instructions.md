@@ -44,9 +44,11 @@ below; it only adds repository-specific examples, anti-patterns, and live pointe
 
 ## Validation
 
-Inspect the full YAML graph and validate only after the user approves a workflow edit. No dedicated workflow linter is configured: on a pull
-request, the hygiene workflow's `format` provider Prettier-checks changed `.yml`/`.yaml` files; otherwise, a workflow is validated by
-running the affected workflow (every workflow also exposes `workflow_dispatch`).
+Inspect the full YAML graph and validate only after the user approves a workflow edit. No dedicated workflow linter is configured. On a pull
+request, a changed workflow or `action.yml` makes the hygiene workflow run its full scope: the `format` provider Prettier-checks the YAML,
+and the `test-typescript` provider's root tooling suite runs `scripts/release-workflows.test.ts` and
+`scripts/ci-scripts-architecture.test.ts`, which assert release, revision, and hygiene workflow contracts. Validate anything else by running
+the affected workflow, which needs the same approval as the edit (every workflow exposes `workflow_dispatch`).
 
 ## Escalation
 

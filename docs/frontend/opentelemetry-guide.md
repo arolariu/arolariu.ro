@@ -6,7 +6,8 @@ This guide provides practical examples for implementing OpenTelemetry tracing, l
 
 Every telemetry helper in this guide is exported from the server-only module `sites/arolariu.ro/src/instrumentation.server.ts` (imported as
 `@/instrumentation.server`), so Client Components cannot import them. The snippets are illustrative: business functions, types, and routes
-such as `InvoiceData`, `saveInvoice`, and `/api/invoices` are placeholders. For live usage, see the invoice Server Actions in
+such as `InvoiceData`, `saveInvoice`, and `/api/invoices` are placeholders, and so are `db` and `redis`, because the website has no
+server-side database or cache client. For live usage, see the invoice Server Actions in
 `sites/arolariu.ro/src/app/domains/invoices/_actions/invoices/` and `sites/arolariu.ro/src/app/api/user/route.ts`, which combines spans,
 metrics, and logs.
 
@@ -21,11 +22,15 @@ import {withSpan, addSpanEvent, setSpanAttributes, recordSpanError, logWithTrace
 ### 2. Wrap Operations with Spans
 
 ```typescript
-export async function fetchUserData(userId: string) {
-  return withSpan("api.user.fetch", async (span) => {
-    // Your code here
-    const user = await fetch(`/api/user/${userId}`);
-    return user.json();
+import {fetchWithTimeout} from "@/lib/utils.server";
+
+export async function fetchInvoicePayload(invoiceId: string, authToken: string) {
+  return withSpan("api.invoice.fetch", async () => {
+    // fetchWithTimeout resolves the relative path against the API base URL
+    const response = await fetchWithTimeout(`/rest/v1/invoices/${invoiceId}`, {
+      headers: {Authorization: `Bearer ${authToken}`},
+    });
+    return response.json();
   });
 }
 ```
@@ -90,7 +95,7 @@ export async function uploadFile(file: File) {
     const isValid = await validateFile(file);
     if (!isValid) {
       addSpanEvent("file.validation.failed", {
-        "file.name": file.name,
+        "file.type": file.type,
         "file.size": file.size,
       });
       throw new Error("Invalid file");
@@ -101,9 +106,8 @@ export async function uploadFile(file: File) {
 
     const url = await uploadToStorage(file);
 
-    addSpanEvent("file.upload.complete", {
-      "file.url": url,
-    });
+    // File names and storage URLs can identify a user, so they stay out of telemetry
+    addSpanEvent("file.upload.complete");
 
     return url;
   });
@@ -130,13 +134,17 @@ export async function deleteInvoice(invoiceId: string) {
 
       return {success: true};
     } catch (error) {
-      // Automatically records exception and sets span status to error
+      // Records the exception on the active span; rethrow so that the span keeps its ERROR status
       recordSpanError(error, "Failed to delete invoice");
       throw error;
     }
   });
 }
 ```
+
+`withSpan` already records a thrown error and sets the span status to ERROR, so calling `recordSpanError` before rethrowing records the
+exception twice, and the thrown error's message replaces the custom one. If the callback handles the error and returns normally, `withSpan`
+sets the status to OK even after `recordSpanError`.
 
 ### Server Component Tracing
 
@@ -147,20 +155,23 @@ import {notFound} from "next/navigation";
 export default async function InvoicePage(props: Readonly<PageProps<"/domains/invoices/view-invoice/[id]">>) {
   const {id} = await props.params;
 
-  return withSpan("page.invoice.render", async (span) => {
+  const result = await withSpan("page.invoice.render", async (span) => {
     span.setAttributes({
       "page.route": "/domains/invoices/view-invoice/[id]",
       "page.invoice_id": id,
-      "render.context": "server",
+      "next.render_context": "server",
     });
 
-    const result = await fetchInvoice({invoiceId: id});
-    if (!result.success) notFound();
+    const invoiceResult = await fetchInvoice({invoiceId: id});
+    span.setAttributes({"invoice.loaded": invoiceResult.success});
 
-    span.setAttributes({"invoice.loaded": true});
-
-    return <InvoiceDetails invoice={result.data} />;
+    return invoiceResult;
   });
+
+  // notFound() throws, so call it outside withSpan, which would record it as an error
+  if (!result.success) notFound();
+
+  return <InvoiceDetails invoice={result.data} />;
 }
 ```
 
@@ -197,7 +208,8 @@ export async function GET() {
 
 ### JWT Token Operations
 
-This mirrors the live `createJwtToken` in `sites/arolariu.ro/src/lib/utils.server.ts`:
+This mirrors the live `createJwtToken` in `sites/arolariu.ro/src/lib/utils.server.ts`; `verifyJwtToken` in the same file uses the
+`auth.jwt.verify` span in the same way:
 
 ```typescript
 import {addSpanEvent, logWithTrace, recordSpanError, withSpan} from "@/instrumentation.server";
@@ -249,7 +261,8 @@ export async function createJwtToken(payload: Readonly<JWTPayload>, secret: Read
 ### Structured Logging with Trace Context
 
 `logWithTrace` writes each entry to the console as JSON with the active `traceId` and `spanId`. When an exporter is configured, it also
-emits the entry as an OpenTelemetry log record.
+emits the entry as an OpenTelemetry log record. Production builds strip `console.log` and `console.debug` (`compiler.removeConsole` in
+`next.config.ts`), so there the console shows only `warn` and `error` entries.
 
 ```typescript
 import {logWithTrace} from "@/instrumentation.server";
@@ -313,7 +326,12 @@ export function validateInvoiceData(data: InvoiceData) {
 ## Semantic Attribute Helpers
 
 The telemetry module exports positional helpers for common attribute sets: `createHttpServerAttributes`, `createHttpClientAttributes`,
-`createNextJsAttributes`, `createDatabaseAttributes`, `createCacheAttributes`, `createAuthAttributes`, and `createErrorAttributes`.
+`createNextJsAttributes`, `createDatabaseAttributes`, `createCacheAttributes`, `createAuthAttributes`, and `createErrorAttributes`. Spread
+their results into `span.setAttributes` and `logWithTrace`: most return interfaces, which TypeScript does not accept as a plain attribute
+record.
+
+The HTTP helpers write older attribute names, such as `http.method`. The auto-instrumentations write the current ones, such as
+`http.request.method`, so a query across both must handle both.
 
 ### HTTP Server Attributes
 
@@ -327,7 +345,7 @@ export async function GET(request: NextRequest) {
       userAgent: request.headers.get("user-agent") ?? undefined,
     });
 
-    span.setAttributes(attributes);
+    span.setAttributes({...attributes});
 
     // Handle request...
   });
@@ -341,13 +359,10 @@ import {withSpan, createHttpClientAttributes} from "@/instrumentation.server";
 
 export async function fetchExternalAPI() {
   return withSpan("http.client.external.api", async (span) => {
-    const attributes = createHttpClientAttributes("POST", "https://api.example.com/data", 200);
+    const url = "https://api.example.com/data";
+    const response = await fetch(url, {method: "POST"});
 
-    span.setAttributes(attributes);
-
-    const response = await fetch("https://api.example.com/data", {
-      method: "POST",
-    });
+    span.setAttributes({...createHttpClientAttributes("POST", url, response.status)});
 
     return response.json();
   });
@@ -363,7 +378,7 @@ export async function queryInvoices(userId: string) {
   return withSpan("db.query.invoices", async (span) => {
     const attributes = createDatabaseAttributes("postgresql", "SELECT", {collection: "invoices"});
 
-    span.setAttributes(attributes);
+    span.setAttributes({...attributes});
 
     const result = await db.query("SELECT * FROM invoices WHERE user_id = $1", [userId]);
 
@@ -383,10 +398,10 @@ import {withSpan, createCacheAttributes} from "@/instrumentation.server";
 
 export async function getCachedInvoice(invoiceId: string) {
   return withSpan("cache.get.invoice", async (span) => {
-    // hit starts as false and is updated after the lookup
-    const attributes = createCacheAttributes("redis", "get", false, `invoice:${invoiceId}`);
+    // hit starts as false and is updated after the lookup; the key is a low-cardinality label, not the full cache key
+    const attributes = createCacheAttributes("redis", "get", false, "invoice");
 
-    span.setAttributes(attributes);
+    span.setAttributes({...attributes});
 
     const cached = await redis.get(`invoice:${invoiceId}`);
 
@@ -409,7 +424,7 @@ export async function authenticateUser(token: string) {
     // Starts unauthenticated and is updated after verification
     const attributes = createAuthAttributes(false, {method: "jwt"});
 
-    span.setAttributes(attributes);
+    span.setAttributes({...attributes});
 
     try {
       const payload = await verifyToken(token);
@@ -470,13 +485,15 @@ requestDurationHistogram.record(duration, {
 
 Outbound requests made with `fetchWithTimeout` (`src/lib/utils.server.ts`) carry the active trace context. It calls
 `injectTraceContextHeaders`, which injects the W3C trace context (`traceparent`) and mirrors the trace ID to `X-Request-Id` when that header
-is absent. This links website spans to API spans; see the [Distributed Tracing Reference](../backend/distributed-tracing.md).
-`injectTraceContextHeaders(headers)` is exported for requests that bypass `fetchWithTimeout`. `getTraceparentHeader()` is a compatibility
-helper that production code no longer calls.
+is absent. The header is what lets the API continue the website's trace; see the
+[Distributed Tracing Reference](../backend/distributed-tracing.md). The undici instrumentation appends its own `traceparent` to outbound
+`fetch` calls without checking for an existing one, so these requests can carry the header twice. `injectTraceContextHeaders(headers)` is
+exported for requests that bypass `fetchWithTimeout`. `getTraceparentHeader()` is a compatibility helper that production code no longer
+calls.
 
 ## Span Naming Conventions
 
-Follow these conventions for consistent tracing:
+Follow these conventions for consistent tracing. TypeScript checks only the approved prefix, so a typo after it still compiles.
 
 | Category      | Pattern                       | Example                             |
 | ------------- | ----------------------------- | ----------------------------------- |
@@ -499,7 +516,7 @@ Follow these conventions for consistent tracing:
 ```typescript
 // ✅ Good - uses helper
 const attributes = createHttpServerAttributes("GET", 200, {route: "/api/invoices"});
-span.setAttributes(attributes);
+span.setAttributes({...attributes});
 ```
 
 ### ✅ Do: Add Business Context
@@ -525,7 +542,7 @@ addSpanEvent("cache.invalidate");
 ### ✅ Do: Use Try-Catch with recordSpanError
 
 ```typescript
-// ✅ Good - proper error recording
+// ✅ Good - rethrows, so withSpan keeps the ERROR status
 try {
   await operation();
 } catch (error) {
@@ -562,11 +579,14 @@ span.setAttributes({
 });
 ```
 
+Treat credentials, tokens, email addresses, phone numbers, file names, storage URLs, and request or response bodies as sensitive too. Record
+an internal identifier, a count, a status, or a duration instead.
+
 ### ❌ Don't: Create Spans for Trivial Operations
 
 ```typescript
 // ❌ Bad - too granular
-return withSpan("util.add", async () => {
+return withSpan("business.util.add", async () => {
   return a + b; // Not worth tracing
 });
 
@@ -587,7 +607,8 @@ return withSpan("business.calculate.total", async () => {
 
 1. `register()` in `src/instrumentation.ts` calls `startTelemetry()` from `@/instrumentation.server` (Node.js runtime only)
 2. An exporter variable is set: `APPLICATIONINSIGHTS_CONNECTION_STRING` or `OTEL_EXPORTER_OTLP_ENDPOINT` (see
-   [Exporter Selection](#exporter-selection)); the startup log line that begins with `>>> 📡` names the selected exporter
+   [Exporter Selection](#exporter-selection)); in development, the startup log line that begins with `>>> 📡` names the selected exporter
+   (production builds strip `console.log`)
 3. The selected destination is reachable
 4. The route is not a suppressed health path (`/health`, `/api/health`, or `/api/ready`)
 
@@ -618,7 +639,7 @@ return withSpan("business.example.operation", async (span) => {
 
 ### Issue: Performance Overhead
 
-**Solution**: Use sampling for high-traffic routes
+**Solution**: Sample traces. A sampler applies to the whole process, not to individual routes.
 
 ```typescript
 // No sampler is configured in code, so the SDK reads `OTEL_TRACES_SAMPLER` (default: parent-based always-on).
@@ -643,33 +664,40 @@ const sdk = new NodeSDK({
 | 3     | Neither set                                 | None from `createExporters()`; `logWithTrace` writes to the console only (see the SDK fallback below)                                       |
 
 The code applies no default OTLP endpoint. Production sets `APPLICATIONINSIGHTS_CONNECTION_STRING` and `AZURE_CLIENT_ID` in
-`infra/Azure/Bicep/sites/arolariu-ro.bicep`.
+`infra/Azure/Bicep/sites/arolariu-ro.bicep`. The SDK starts before the website loads its configuration from exp, so exporter variables must
+be in the process environment.
 
 Case 3 is meant to disable export, and its startup log says so. However, the code then passes `NodeSDK` no trace exporter or metric reader,
 so the SDK applies its own environment defaults: with `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER` unset, it still exports traces and
 metrics over OTLP (HTTP/protobuf) to `http://localhost:4318`, and they arrive only if a collector listens there. Setting both variables to
-`none` turns this fallback off; `OTEL_SDK_DISABLED=true`, which the container smoke test uses, disables the SDK entirely.
+`none` turns this fallback off, but then no tracer provider is registered, so no new traces start and `injectTraceContextHeaders` has no
+trace context to send. `OTEL_LOGS_EXPORTER=none` removes the SDK's own default log exporter, which website code never uses.
+`OTEL_SDK_DISABLED=true`, which the container smoke test uses, disables the `NodeSDK`; the separate log provider still exports when an
+exporter is configured.
 
-Under Aspire, the AppHost's `AddNextJsApp` applies Aspire's default OTLP configuration, so case 2 applies: `OTEL_EXPORTER_OTLP_ENDPOINT` is
-the dashboard's gRPC endpoint (`https://localhost:21030` in `tooling/src/AppHost/Properties/launchSettings.json`) and
-`OTEL_EXPORTER_OTLP_PROTOCOL` is `grpc`, although these exporters always speak OTLP/HTTP. The exp service, by contrast, is pointed at the
-HTTP endpoint explicitly in `tooling/src/AppHost/Applications/Exp/ExpResources.cs`. Aspire also sets `OTEL_SERVICE_NAME` (the resource name,
-`website`), `OTEL_RESOURCE_ATTRIBUTES` (`service.instance.id`), and, in Development, `OTEL_TRACES_SAMPLER=always_on`.
+Under Aspire, `tooling/src/AppHost/Applications/Website/WebsiteResources.cs` registers the website with `AddNextJsApp` and sets no OTLP
+variables itself. Any OTLP variables therefore come from Aspire's own defaults, which this repository neither sets nor tests; confirm them
+in the resource's environment on the dashboard. Expect case 2 with the dashboard's gRPC endpoint (`https://localhost:21030` in
+`tooling/src/AppHost/Properties/launchSettings.json`), although these exporters always speak OTLP/HTTP. The exp service, by contrast, is
+pointed at the HTTP endpoint (`https://localhost:21031`) explicitly in `tooling/src/AppHost/Applications/Exp/ExpResources.cs`. If Aspire
+also sets `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, or `OTEL_TRACES_SAMPLER`, the SDK applies them as described below.
 
 ### Other Environment Variables
 
 | Variable                         | Effect                                                                                                                                                             |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `COMMIT_SHA`                     | `service.version` resource attribute                                                                                                                               |
-| `HOSTNAME`                       | `service.instance.id` resource attribute; falls back to `node-<pid>`                                                                                               |
+| `HOSTNAME`                       | `service.instance.id` resource attribute; falls back to `node-<pid>`. The production image sets it to `0.0.0.0`                                                    |
 | `SITE_ENV`                       | `deployment.environment` resource attribute                                                                                                                        |
 | `OTEL_SUPPRESS_HEALTH_TELEMETRY` | Health-path suppression (inbound and outbound spans for `/health`, `/api/health`, and `/api/ready`) is on by default; only `false` (case-insensitive) turns it off |
 
-`sites/arolariu.ro/next.config.ts` inlines `COMMIT_SHA` and `SITE_ENV` at build time through its `env` block. The service name and the
-remaining resource attributes are set in code: `service.name` is `arolariu-website`, `service.namespace` is `arolariu.ro`, `cloud.role` is
-`website`, and `cloud.provider` is `azure`.
+`sites/arolariu.ro/next.config.ts` inlines `COMMIT_SHA` and `SITE_ENV` at build time through its `env` block; an unset value becomes an
+empty string, not the `unknown` or `development` fallback in the code. The service name and the remaining resource attributes are set in
+code: `service.name` is `arolariu-website`, `service.namespace` is `arolariu.ro`, `cloud.role` is `website`, and `cloud.provider` is
+`azure`. Application Insights joins the namespace and the service name into the cloud role name `arolariu.ro.arolariu-website` and uses
+`service.instance.id` as the role instance. It does not use `cloud.role`.
 
-Repository code does not read `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_LOG_LEVEL`, or `OTEL_TRACES_SAMPLER`, but the
+Website code does not read `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_LOG_LEVEL`, or `OTEL_TRACES_SAMPLER`, but the
 OpenTelemetry `NodeSDK` does. Its environment resource detector lets `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` override the
 code-defined resource attributes on traces and metrics; the separate log provider keeps the code values. `OTEL_LOG_LEVEL` enables the SDK's
 diagnostic console logger, and `OTEL_TRACES_SAMPLER` selects the sampler because none is configured in code.

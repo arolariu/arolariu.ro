@@ -35,8 +35,6 @@ public sealed partial class InvoiceProcessingService
 
   private delegate Task<IDictionary<string, object>> CallbackFunctionForTasksWithMetadataReturn();
 
-  private delegate Task<InvoiceScan> CallbackFunctionForTasksWithInvoiceScanReturn();
-
   private delegate Task<IEnumerable<InvoiceScan>> CallbackFunctionForTasksWithInvoiceScanListReturn();
 
   #endregion
@@ -209,23 +207,6 @@ public sealed partial class InvoiceProcessingService
   }
 
   private async Task<IDictionary<string, object>> TryCatchAsync(CallbackFunctionForTasksWithMetadataReturn callbackFunction)
-  {
-    try
-    {
-      return await callbackFunction().ConfigureAwait(false);
-    }
-    catch (OperationCanceledException)
-    {
-      // Cancellation is not a fault. Bare rethrow preserves the original stack trace.
-      throw;
-    }
-    catch (Exception exception)
-    {
-      throw Classify(exception);
-    }
-  }
-
-  private async Task<InvoiceScan> TryCatchAsync(CallbackFunctionForTasksWithInvoiceScanReturn callbackFunction)
   {
     try
     {

@@ -33,7 +33,7 @@ interface AmbientViolation {
 const productionScriptExtensions = new Set([".ts", ".js", ".mjs", ".cjs"]);
 
 /**
- * Effect platform layer (RFC 0002 section 21): the only owner of ambient `process.*`, timer,
+ * Effect platform layer (RFC 0002 section 10.2): the only owner of ambient `process.*`, timer,
  * filesystem, network, and `node:*` access outside the frozen format/lint closure, and the only
  * home of `@effect/platform-node` besides the CLI entrypoint.
  */

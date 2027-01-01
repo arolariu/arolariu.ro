@@ -33,7 +33,7 @@
 // - Public network access enabled
 // - Default action: Allow
 //
-// See: ai/openai.bicep (dedicated OpenAI for GPT models)
+// See: ai/README.md
 // =====================================================================================
 
 targetScope = 'resourceGroup'

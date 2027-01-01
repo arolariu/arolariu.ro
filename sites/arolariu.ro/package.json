@@ -25,7 +25,6 @@
     "url": "https://arolariu.ro"
   },
   "scripts": {
-    "analyze": "cross-env ANALYZE=true next build",
     "build": "npm run build:before && next build && npm run build:after",
     "build:before": "node scripts/beforeBuild.ts",
     "build:after": "node scripts/afterBuild.ts",

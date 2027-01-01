@@ -20,7 +20,7 @@ body:
       label: Documentation Type
       description: What type of documentation is this about?
       options:
-        - 📖 API Documentation - REST/GraphQL API docs
+        - 📖 API Documentation - REST API and OpenAPI docs
         - 🚀 Getting Started Guide - Setup and quickstart
         - 📝 Tutorial - Step-by-step guides
         - 📋 Reference - Technical reference documentation
@@ -70,7 +70,7 @@ body:
     attributes:
       label: Documentation Location
       description: Where is the existing documentation, or where should new docs be added?
-      placeholder: "e.g., docs.arolariu.ro/api/invoices or sites/docs.arolariu.ro/..."
+      placeholder: "e.g., https://docs.arolariu.ro/monorepo/rfc/ or docs/README.md"
     validations:
       required: false
 

@@ -16,10 +16,10 @@ This module provisions Linux-based Azure App Service Plans for production and de
 
 ## 🏗️ Resources Created
 
-| Resource Type    | Name Pattern           | SKU        | Purpose                      |
-| ---------------- | ---------------------- | ---------- | ---------------------------- |
-| App Service Plan | `{prefix}-production`  | B2 (Basic) | Production web applications  |
-| App Service Plan | `{prefix}-development` | B1 (Basic) | Development web applications |
+| Resource Type    | Name Pattern           | SKU        | Purpose                                                                                    |
+| ---------------- | ---------------------- | ---------- | ------------------------------------------------------------------------------------------ |
+| App Service Plan | `{prefix}-production`  | B2 (Basic) | Main website and API                                                                       |
+| App Service Plan | `{prefix}-development` | B1 (Basic) | Dev site and the exp configuration service, which the production website and API depend on |
 
 ## 📊 **Architecture**
 
@@ -30,8 +30,8 @@ graph TB
         ASP2[Development App Service Plan<br/>B1 - Basic, 1 instance]
     end
 
-    ASP1 --> WEB1[Production Web Apps]
-    ASP2 --> WEB2[Development Web Apps]
+    ASP1 --> WEB1[Main website, API]
+    ASP2 --> WEB2[Dev site, exp]
 ```
 
 ## 🔧 Parameters
@@ -73,7 +73,11 @@ module computeDeployment 'compute/deploymentFile.bicep' = {
 | Production  | B2  | 2    | 3.5 GB  | ~€24                     |
 | Development | B1  | 1    | 1.75 GB | ~€12                     |
 
-\*Estimates based on Sweden Central pricing (July 2025). `main.bicepparam` deploys to France Central, so actual prices may differ.
+\*Estimates based on Sweden Central pricing (July 2025). `main.bicepparam` deploys to France Central, so actual prices may differ. The
+[Cost Optimization Guide](../COST_OPTIMIZATION.md) uses June 2025 prices, which are about €1 lower per plan.
+
+The development plan has to keep running: exp runs on it, and the production website and API load their configuration from exp when they
+start. Stopping its apps saves nothing, because a plan is billed even while its apps are stopped. Reservations do not cover Basic plans.
 
 ## 🔧 Customization Options
 
@@ -82,7 +86,7 @@ module computeDeployment 'compute/deploymentFile.bicep' = {
 
 ## 🛠️ Maintenance
 
-- Integrates with Application Insights, Log Analytics, Azure Monitor
+- Plan CPU and memory metrics are available in Azure Monitor; the module deploys no diagnostic settings or alerts
 - Both plans run a single instance (capacity 1); Basic tier has no autoscale — upgrade to Standard (S1+) for automatic scaling and
   deployment slots
 
@@ -114,5 +118,5 @@ module computeDeployment 'compute/deploymentFile.bicep' = {
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

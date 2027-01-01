@@ -29,7 +29,12 @@ Endpoint or worker
 - An Invoices adapter always resolves Management, including background workers.
 - A layer may be unchanged when an existing contract already supplies the behavior; the call path does not require one new type per layer.
 - Count direct **domain** collaborators when applying the budget owned by root `AGENTS.md`. A logger or framework service does not justify
-  hidden sideways coordination.
+  hidden sideways coordination, and an extra collaborator must not hide in `IServiceProvider`, an options bag, a delegate, or a factory.
+- Keep transport DTOs out of services unless the public Management contract already accepts them.
+- Register a new or replaced implementation once, in `sites/api.arolariu.ro/src/Invoices/Modules/WebApplicationBuilderExtensions.cs`.
+  Brokers and services are scoped; only the long-lived SDK clients (`CosmosClient`, `AzureOpenAIClient`) are singletons.
+- `AnalysisWorker` is hosted as a singleton. It creates a scope for each poll and resolves Management inside it, so never inject a scoped
+  service into its constructor or keep one between polls.
 
 ## Prohibited Bypasses and Sideways Calls
 
@@ -66,6 +71,9 @@ Endpoint or worker
 | Foundation            | `sites/api.arolariu.ro/src/Invoices/Services/Foundation/InvoiceStorage/InvoiceStorageFoundationService.cs`                    |
 | Broker                | `sites/api.arolariu.ro/src/Invoices/Brokers/DatabaseBroker/CosmosDatabaseBroker.Invoices.cs`                                  |
 | Dependency-graph test | `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceStandardLayeringArchitectureTests.cs` |
+
+`InvoiceUnifiedLayeringArchitectureTests.cs`, in the same folder as the dependency-graph test, also pins the adapters and the public
+contracts. Never edit an expectation in either test to admit an unapproved dependency.
 
 Re-read these sources when constructors, service contracts, adapter injection, or the accepted RFC dependency graph changes. Do not preserve
 this table over a newer live pattern without surfacing the drift.

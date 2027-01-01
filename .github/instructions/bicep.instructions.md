@@ -25,7 +25,7 @@ Owns Azure infrastructure-as-code conventions.
 - Put secrets in Key Vault; never hardcode them.
 - Use secure parameter decorators for secret inputs.
 - Pin supported API versions consistent with neighboring modules.
-- Preserve diagnostic settings, tags, TLS, and network restrictions.
+- Preserve tags, TLS, network restrictions, and any diagnostic settings (none are deployed today).
 - Avoid subscription-wide Owner or Contributor assignments.
 - Treat SKU, region, networking, role, and new-resource changes as cost/security decisions.
 

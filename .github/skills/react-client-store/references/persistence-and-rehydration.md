@@ -4,6 +4,9 @@ Use whenever durable state or hydration behavior changes.
 
 ## Live persistence owners
 
+[RFC 1005](../../../../docs/rfc/1005-state-management-zustand.md#current-store-inventory) lists every store with its table and fields. The
+code owners are:
+
 | Shape                                                        | Store owner                                                                                                             | Storage owner                                                             |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Generic ID-based entities                                    | `sites/arolariu.ro/src/stores/createEntityStore.ts`                                                                     | `sites/arolariu.ro/src/stores/storage/indexedDBStorage.ts` entity adapter |
@@ -12,7 +15,8 @@ Use whenever durable state or hydration behavior changes.
 | Preference snapshot                                          | `sites/arolariu.ro/src/stores/preferencesStore.ts`                                                                      | Shared key/value adapter                                                  |
 
 The entity adapter stores each entity as a row and performs transactional diff-based delete/upsert. The shared adapter serializes a Zustand
-`StorageValue` snapshot as JSON. Re-read the adapters before relying on serialization behavior.
+`StorageValue` snapshot as JSON. The entity adapter reads the table it was configured with and ignores the `persist` name. Re-read the
+adapters before relying on serialization behavior.
 
 ## Persisted versus transient
 
@@ -32,7 +36,7 @@ separately whether it belongs in state and whether it belongs in `partialize`.
 ## Hydration timing
 
 - Stores start with defaults and `hasHydrated: false`.
-- Current stores set the flag from `onRehydrateStorage`, including when storage returns no value.
+- Current stores set the flag from `onRehydrateStorage`, including when storage returns no value or the adapter logs a read failure.
 - Consumers that depend on persisted data must distinguish “not hydrated” from “hydrated and empty.” See
   `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.tsx`.
 - Avoid server-rendering browser-persisted values as though they were already known. Use a deterministic shell/fallback until hydration or
@@ -45,8 +49,9 @@ separately whether it belongs in state and whether it belongs in `partialize`.
 The Dexie database schema version and Zustand persisted-state version are different contracts. A storage table migration does not migrate a
 changed Zustand state shape.
 
-The current persist configurations should be inspected for `version`, `migrate`, and `merge` before every shape change; do not assume a
-migration exists. Choose one explicit policy:
+No current store sets `version`, `migrate`, or `merge`, so Zustand expects version 0 and merges shallowly. Inspect the persist configuration
+again before every shape change. The entity adapter does not store the version: `getItem` always returns `version: 0`, so a versioned entity
+store would run its migration on every load until the adapter changes. Choose one explicit policy:
 
 | Change                                        | Safe policy                                      |
 | --------------------------------------------- | ------------------------------------------------ |
@@ -69,10 +74,11 @@ preserve current actions/transient defaults.
 ## Reset, logout, and user ownership
 
 - An in-memory reset action and `persist.clearStorage()` are separate operations.
-- Entity `clearEntities`/scan `clearScans` and preference `resetToDefaults` update live state; inspect middleware behavior and tests before
+- Entity `clearEntities`/scan `clearScans` and preference `resetToDefaults` update live state, and the persist middleware then writes the
+  new state. The action returns before that write finishes, and `persist.clearStorage()` returns `void`, so read the storage back before
   claiming durable data is cleared.
-- The current storage adapter uses domain tables/shared keys rather than an account-partition parameter. Do not add user-sensitive durable
-  state without an explicit account-switch/logout isolation design.
+- Storage is organized by domain table and shared key. Do not add user-sensitive durable state without an explicit account-switch/logout
+  isolation design.
 - Before logout/account switch, define which caches are cleared, which device preferences intentionally remain, how in-flight writes are
   handled, and what another tab should observe. This is security-sensitive and requires approval.
 
@@ -84,7 +90,8 @@ preserve current actions/transient defaults.
   `sites/arolariu.ro/src/app/domains/invoices/_hooks/invoice/useInvoices.tsx`.
 - Do not return a newly allocated filtered array/object from a selector on every store update unless using a suitable equality strategy.
   Prefer selecting the stable source and deriving in the component.
-- Avoid whole-store subscriptions such as `usePreferencesStore()` in new code when only a few fields are needed.
+- Avoid whole-store subscriptions such as `usePreferencesStore()` in new code when only a few fields are needed. Some live components, such
+  as `MerchantInfoCard.tsx`, still subscribe to a whole store; do not copy that.
 
 ## Cross-tab behavior
 

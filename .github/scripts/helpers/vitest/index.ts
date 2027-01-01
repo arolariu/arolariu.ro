@@ -21,7 +21,7 @@
  *
  * @example
  * ```typescript
- * import { vitest } from './helpers/index.ts';
+ * import {vitest} from "./helpers/vitest/index.ts";
  *
  * // Parse coverage data
  * const coverage = await vitest.parseCoverage('coverage-summary.json');

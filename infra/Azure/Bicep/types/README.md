@@ -158,7 +158,11 @@ var commonTags = createTags('storage', storageAccountDeploymentDate)
 ```
 
 The exceptions are `identity/userAssignedIdentity.bicep` and the api/dev bindings files, which still declare
-`var commonTags resourceTags = { ... }` directly.
+`var commonTags resourceTags = { ... }` directly. `sites/dev-arolariu-ro.bicep` calls `createTags()` and then sets the environment to
+`'DEVELOPMENT'` with `union()`.
+
+The modules pass `resourceDeploymentDate` as `deploymentDate`. That value defaults to a full `utcNow()` timestamp, not to the `YYYY-MM-DD`
+format in the description.
 
 ## 💡 **Benefits**
 
@@ -232,7 +236,7 @@ output userAssignedManagedIdentities identity[] = [
 
 1. **Identify common patterns** across multiple modules
 2. **Define clear property names** and descriptions
-3. **Use constraints** (`@allowed`, `@minLength`, etc.) where appropriate
+3. **Use constraints** (unions of literals such as `'A' | 'B'`, `@minLength`, etc.) where appropriate
 4. **Add comprehensive metadata** for documentation
 5. **Test with real-world scenarios**
 
@@ -300,16 +304,16 @@ type config = {
 ### **Validation Commands**
 
 ```bash
-# Validate type definitions
-az bicep build --file types/identity.type.bicep
-az bicep build --file types/common.type.bicep
+# Validate type definitions (--stdout keeps the compiled JSON out of the repository)
+az bicep build --file types/identity.type.bicep --stdout > /dev/null
+az bicep build --file types/common.type.bicep --stdout > /dev/null
 
 # Validate consumer modules
-az bicep build --file identity/deploymentFile.bicep
-az bicep build --file compute/deploymentFile.bicep
+az bicep build --file identity/deploymentFile.bicep --stdout > /dev/null
+az bicep build --file compute/deploymentFile.bicep --stdout > /dev/null
 
 # Check for type usage across modules
-grep -r "import.*types" ../
+grep -rn --include="*.bicep" "import.*types/" .
 ```
 
 ### **Debugging Type Issues**
@@ -333,26 +337,32 @@ output debugOutput identity = debugIdentity // Type validation
 
 ### **Planned Type Additions**
 
-- **Storage Account Configuration**: Standardize storage account settings
-- **Network Security Group Rules**: Type-safe security rule definitions
-- **Application Insights Configuration**: Monitoring and alerting types
+None is scheduled. The module exports only `identity` and `resourceTags`; these candidates stay open:
+
+- **Storage Account Configuration**: `storage/storageAccount.bicep` declares its settings inline; a shared type pays off once a second
+  storage account exists
+- **Network Security Group Rules**: Nothing to type yet; the templates deploy no virtual networks or network security groups
+- **Application Insights Configuration**: `observability/application-insights.bicep` declares its settings inline, and the templates deploy
+  no alert rules
 
 ### **Advanced Features**
 
-- **Union Types**: Support for multiple valid configurations
-- **Conditional Properties**: Properties based on other property values
-- **Generic Types**: Reusable types with parameters
-- **Validation Functions**: Custom validation logic
+- **Union Types**: In use; `resourceTags` limits `environment` and `deploymentType` to fixed values
+- **Conditional Properties**: Not used; Bicep offers them as tagged unions with the `@discriminator()` decorator
+- **Generic Types**: Not used; a `type` statement takes no parameters, but `resourceInput<>` and `resourceOutput<>` derive a type from a
+  resource schema
+- **Validation Functions**: Not used; `bicepconfig.json` already enables the experimental `userDefinedConstraints` feature, which adds the
+  `@validate()` decorator
 
 ## 📚 **References**
 
 - [Bicep User-Defined Types](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/user-defined-data-types)
 - [Bicep Type System](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/data-types)
 - [Bicep Best Practices](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/best-practices)
-- [Type Safety in Bicep](https://docs.microsoft.com/en-us/azure/azure-resource-manager/bicep/type-safety)
+- [Type Safety in Bicep: Resource-Derived Types](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/user-defined-data-types#resource-derived-types)
 
 ---
 
 **Module Version**: 2.0.0  
-**Last Updated**: November 2026\
+**Last Updated**: December 2026\
 **Maintainer**: Alexandru-Razvan Olariu

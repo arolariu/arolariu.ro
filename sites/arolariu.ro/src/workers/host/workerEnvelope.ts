@@ -4,8 +4,7 @@
  *
  * @remarks
  * Defines the bootstrap message and the worker-to-parent event union, plus a
- * runtime validator for the bootstrap message. See spec §5 for the full
- * protocol description.
+ * runtime validator for the bootstrap message.
  */
 
 import type {WorkerCapabilities} from "./workerCapabilities";

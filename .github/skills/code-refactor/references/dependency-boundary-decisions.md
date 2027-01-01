@@ -29,10 +29,12 @@ directory. Read the live local guide first; this table adds refactor decisions r
 
 - Workspace graph inputs and build dependencies: [`nx.json`](../../../../nx.json).
 - Website-to-component consumption: [`sites/arolariu.ro/package.json`](../../../../sites/arolariu.ro/package.json) and
-  [`packages/components/package.json`](../../../../packages/components/package.json).
+  [`packages/components/package.json`](../../../../packages/components/package.json). The website pins a published registry tarball, so code
+  moved into the library reaches it only after a release and a new tarball URL.
 - Standalone CV boundary: [`sites/cv.arolariu.ro/AGENTS.md`](../../../../sites/cv.arolariu.ro/AGENTS.md).
 - Status-site local ownership: [`sites/status.arolariu.ro/AGENTS.md`](../../../../sites/status.arolariu.ro/AGENTS.md).
 - API service graph enforcement:
   [`InvoiceUnifiedLayeringArchitectureTests.cs`](../../../../sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Architecture/InvoiceUnifiedLayeringArchitectureTests.cs).
+  The [layer decision table](../../backend-vertical-slice/references/layer-decision-table.md) shows which layer owns what.
 
 If the desired boundary is not already established, the task is an architecture change rather than a refactor. Stop and ask.

@@ -26,7 +26,7 @@ Applies only to repository AI customization and its security-sensitive configura
 - Keep skills focused on one repeatable workflow.
 - Keep prompts as thin local shortcuts.
 - Keep extensions optional to static safety and correctness.
-- Keep memory free of versions, commands, counts, architecture snapshots, discoverable paths, secrets, and task state.
+- Keep memory free of versions, commands, counts, architecture snapshots, discoverable paths, secrets, personal data, and task state.
 - Do not use stale model pins, arbitrary shell tools, `approveAll`, implicit unmatched permission approval, or success-shaped failures.
 - Do not add `version`, `lastUpdated`, or `lastReviewed` metadata to AI assets.
 
@@ -51,7 +51,7 @@ corrections.
 
 - Check frontmatter shape and referenced paths.
 - Search for copied volatile facts and inherited governance blocks.
-- Run Node tests for extension behavior.
+- Run Node tests for extension behavior: `node --test '.github/extensions/**/*.test.mjs'`.
 - Verify extension runtime health separately from source presence.
 - Run `git --no-pager diff --check` and inspect the scoped diff.
 

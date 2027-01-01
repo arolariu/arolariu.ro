@@ -42,7 +42,8 @@ Before editing production code, decide:
 5. What the smallest regression boundary is and how fail-without/pass-with will be demonstrated safely.
 6. Whether that boundary keeps repository modules real. Aliases that redirect repository modules to substitutes, repository fake
    implementations, and module mocks are migration debt and cannot prove behavior owned by what they replace; move outward or report
-   structural pressure when no compliant seam exists.
+   structural pressure when no compliant seam exists. The [mock-boundary catalog](../code-unit-test/references/mock-boundary-catalog.md)
+   lists what a double may replace.
 7. Whether a multi-file or risky correction needs an explicit rollback plan.
 8. Whether the discovered change crosses a dependency, security, schema, infrastructure, destructive, or public-behavior boundary.
 
@@ -90,7 +91,7 @@ Do not open troubleshooting before attempting a concrete reproduction.
 - The original observed behavior is reproduced locally, or local reproduction is explicitly marked impossible with bounded external
   evidence.
 - The root cause names the first violated invariant and owning source boundary, not merely the visible symptom.
-- The regression test fails without the fix for that cause and passes with the fix.
+- The regression test fails without the fix for that cause and passes with the fix. A failure during setup, import, or build does not count.
 - Existing assertions remain at least as strict; no skip, retry, delay, broad exception assertion, repository alias to a substitute,
   repository fake implementation, or module mock hides the defect.
 - The smallest related suite/build passes and covers the affected caller or contract.

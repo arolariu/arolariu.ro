@@ -18,11 +18,13 @@ commands, layout, package policy, and debugger entry points. This guide adds onl
 - AppHost and Bootstrap may reference Data; AppHost and Data use Common. Identity remains independent.
 - Data owns clear/restore SDK operations and schema restoration, not authorization. AppHost retains reset confirmation, native-target
   validation, repeated live-instance checks, and process lifecycle sequencing.
-- Do not copy Invoices Standard layers or add a resource/repository framework to these small executable projects.
+- Data references the API's `Invoices` and `Core.Auth` projects for their domain contracts. Do not copy Invoices Standard layers or add a
+  resource/repository framework to these small executable projects.
 
 Use the native graph and current source for resource ordering, endpoints, health, and lifecycle behavior. Preserve project/resource
 metadata, secret identifiers, local target guards, scenario order/content, and persona/token contracts when moving or extracting code.
-Composition only registers resources/callbacks. Keep overlay generation before composition in Program and certificate issuance at startup.
+Composition only registers resources/callbacks. Keep overlay generation before composition in Program and certificate issuance at website
+startup.
 
 ## Build and test boundaries
 
@@ -34,10 +36,11 @@ Composition only registers resources/callbacks. Keep overlay generation before c
 - Each test project directly references only its owning production project.
 - Bootstrap owns the four persona source seed fixtures. Identity's consistency test links those JSON files as data; do not create a
   model/project dependency just to parse it or duplicate the fixture. Data.Tests links the same seed files and owns scenario coverage.
-- Keep platform-specific file-access and real child-process signal coverage with their owners. A platform skip is not executed proof.
+- Keep platform-specific file-access and real child-process signal coverage with their owners. A platform skip is not executed proof: run
+  those tests on the platform that owns them.
 
 Compiler-policy changes must be checked through effective properties and actual diagnostics. Preserve runtime/error contracts while
 remediating source findings; surface an irreconcilable framework/policy conflict rather than concealing it.
 
 Local startup/reset and certificate effects are defined by the [local-environment runbook](../infra/Local/readme.md); tests must not
-silently replace safe synthetic boundaries with a real scenario reset.
+silently replace safe synthetic boundaries with a real scenario reset, and must never use developer or selfhost volumes.

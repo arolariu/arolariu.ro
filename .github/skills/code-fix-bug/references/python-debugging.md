@@ -33,11 +33,12 @@ Do not guess at precedence:
   environment per call do not.
 
 When reproducing a stale-value defect, reset the default config globals and the per-label cache. Record whether the failure survives a clean
-module state; otherwise the root cause may be leaked test/process state rather than loading logic.
+module state; otherwise the root cause may be leaked test/process state rather than loading logic. To force a reload, call `load_config()`:
+it always reads the source again, and no separate refresh helper exists.
 
 ## Feature-flag diagnosis
 
-The service has two intentionally different readers:
+The service has two intentionally different readers. The [Python catalog](../../../instructions/references/python.md) documents both:
 
 1. Single-key resolution checks the bare catalog name, then the `FeatureManagement:` storage key.
 2. Run-time feature extraction checks `FeatureManagement:` first, then the Azure App Configuration feature JSON key.

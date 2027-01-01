@@ -15,7 +15,7 @@ unrelated component is not auth approval.
 
 ## When to Use
 
-- Change `src/proxy.ts` matchers or Clerk middleware behavior.
+- Change the admin path check, the Next.js matcher, or Clerk middleware behavior in `src/proxy.ts`.
 - Change a server page redirect or access decision.
 - Change guest, public, shared-user, owner, role, or resource policy.
 - Change authentication/authorization in a Route Handler or Server Action.
@@ -35,13 +35,13 @@ unrelated component is not auth approval.
 - Explicitly approved behavior and affected routes/actions/resources.
 - Actor/resource matrix: guest, authenticated non-member, shared user, owner, role/admin, public/private, missing, soft-deleted as
   applicable.
-- Current Clerk matcher, server page checks, Route Handlers, Server Actions, downstream enforcement, tests, telemetry, and rollback
-  mechanism.
+- Current admin path check and Next.js matcher in `src/proxy.ts`, server page checks, Route Handlers, Server Actions, downstream
+  enforcement, tests, telemetry, and rollback mechanism.
 
 ## Procedure
 
-1. Trace the complete request path from matcher through server page/handler/ action to the downstream resource check. Record current
-   behavior by actor.
+1. Trace the complete request path from the middleware through the server page, handler, or action to the downstream resource check. Record
+   current behavior by actor.
 2. Identify the single policy decision being changed, its authority, and whether it changes route visibility, resource disclosure, or
    mutation rights.
 3. If mutation is not explicitly approved, stop after reporting evidence and a proposed actor/test/rollback matrix.

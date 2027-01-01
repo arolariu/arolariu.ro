@@ -3,7 +3,7 @@
 ## Overview
 
 A complete 3-step wizard for creating invoices from uploaded scans. This route implements a client-side island pattern with server-side
-authentication and metadata generation.
+authentication and metadata generation. [`UX-FLOWS.md`](../../../../../UX-FLOWS.md) describes the same journey from the visitor's side.
 
 ## Location
 
@@ -38,7 +38,8 @@ create-invoice/
 ├── island.test.tsx             # Vitest
 ├── _context/
 │   ├── CreateInvoiceContext.tsx      # Wizard state management
-│   └── CreateInvoiceContext.test.tsx # Vitest
+│   ├── CreateInvoiceContext.test.tsx # Vitest
+│   └── CreateInvoiceRetry.test.tsx   # Vitest (server-http project): retries after partial failures
 └── _components/
     ├── CreateInvoiceSkeleton.module.scss # Shared styles for the route and island skeleton markup
     ├── StepIndicator.tsx           # Visual step progress indicator
@@ -62,17 +63,17 @@ limited to skeleton primitives instead of importing an application component.
 ### Step 1: Select Scans
 
 - Display grid of available READY scans from Zustand store
-- Multi-select with checkbox overlay
+- Multi-select with checkbox overlay; the selection always starts empty
 - Single "Select All" / "Clear" toggle; "Select All" is disabled when more than 5 READY scans exist
-- Paginated grid: 20 scans per page on mobile, 50 on desktop, with Previous/Next controls
+- Paginated grid: 20 scans per page on mobile (a window narrower than 768px), 50 on desktop, with Previous/Next controls
 - Shows selected count badge
 - Validation: At least 1 scan must be selected
 
 ### Step 2: Invoice Details
 
 - **Scan preview** - Thumbnail of the first selected scan (PDF scans show a placeholder)
-- **Invoice Name** (required) - Auto-suggested from first scan's filename
-- **Category** - `CategoryPicker` using bundled receipt options
+- **Invoice Name** (required) - Auto-suggested from first scan's filename while the field is empty
+- **Category** (optional) - `CategoryPicker` over the bundled invoice category catalog (`src/data/categories/invoices.json`)
 - **Payment Type** - Dropdown with PaymentType enum options
 - **Transaction Date** - Calendar picker (defaults to today)
 - **Description** (optional) - Textarea for notes
@@ -86,14 +87,16 @@ limited to skeleton primitives instead of importing an application component.
 - "Create Invoice" button with loading state
 - On create (`createInvoiceWithScans`):
   1. Creates the minimal invoice via `createInvoice` (skipped when a previous partial failure preserved the invoice id)
-  2. Applies the wizard details via `patchInvoice`
+  2. Applies the wizard details via `patchInvoice`. `category` is sent only after the user touches the picker; a cleared picker sends the
+     API's clear command
   3. Attaches the remaining scans via `attachScanToInvoice`
   4. Marks the scans as used in the Zustand store and persists their attachment metadata via `updateScan` (fire-and-forget)
   5. Queues AI analysis automatically via `analyzeInvoice` (fire-and-forget; failures are logged, not shown). AI classification is disabled
      when the user picked a classification manually
   6. Shows a success toast and redirects to `/domains/invoices/view-invoice/[id]`
-- When the PATCH or a scan attachment fails, the context records a `partialOutcome` and shows an error toast; retrying resumes from the
-  failed step without creating a duplicate invoice
+- When the PATCH or a scan attachment fails, the context records a `partialOutcome` and shows an error toast. The review step then shows
+  what failed and turns the create button into a retry button. A retry skips creation, sends the PATCH again, and attaches only the scans
+  that are still missing, so it does not create a duplicate invoice
 
 ## State Management
 
@@ -149,12 +152,11 @@ interface CreateInvoiceContextValue {
 
 ## Type Safety
 
-All types are properly defined with strict TypeScript:
+The wizard context imports its domain types like this:
 
 ```typescript
-import type {InvoiceCategory, Invoice, InvoiceScanType} from "@/types/invoices";
-import type {PaymentType} from "@/types/invoices";
-import type {CachedScan} from "@/types/scans";
+import {PaymentType, type InvoiceCategory} from "@/types/invoices";
+import {type CachedScan, ScanMetadataKey, ScanMetadataStatus, ScanStatus} from "@/types/scans";
 ```
 
 ## Styling
@@ -189,6 +191,9 @@ const stepVariants: Variants = {
 };
 ```
 
+The `exit` variant never plays, because the island renders the steps without `AnimatePresence`: the finished step disappears at once and the
+next one slides in.
+
 ## Scan Availability Check
 
 Before the wizard mounts, the island:
@@ -220,7 +225,8 @@ The check runs once on landing; scans attached by invoice creation do not trigge
 Messages live under `forms.invoices.createInvoice` in `messages/en.json`, the source of truth for keys. Its sections are `detailsForm`,
 `header`, `metadata`, `navigation`, `reviewStep`, `scanSelector`, `steps`, `errors`, and `toasts`. Components read them through
 next-intl-selector, for example `t((m) => m.forms.invoices.createInvoice.toasts.patchFailed)`. Add new keys to `en.json`, `ro.json`, and
-`fr.json`, then run `npm run generate:i18n` from the repository root.
+`fr.json`, then run `npm run generate:i18n` from the repository root. Category labels come from `categories.invoices`, not from this
+namespace.
 
 ## Testing Checklist
 
@@ -241,21 +247,23 @@ next-intl-selector, for example `t((m) => m.forms.invoices.createInvoice.toasts.
 - [ ] Analysis is queued automatically after creation (no prompt)
 - [ ] Redirects to view-invoice page
 - [ ] Error handling shows toast on failure
+- [ ] Retry after a partial failure finishes the same invoice and creates no duplicate
 
 ## Performance Considerations
 
 - Images loaded lazily in ScanSelector
 - Motion animations are GPU-accelerated
-- Context prevents unnecessary re-renders
+- The context value is memoized, so its consumers re-render only when the wizard state or the stored scans change
 - Scans fetched once on landing and cached in IndexedDB
 - SCSS modules enable CSS code-splitting
 
 ## Security
 
 - Server-side auth check in page.tsx
-- User JWT attached to createInvoice action
-- Server actions validate all inputs
-- No sensitive data in client-side state
+- The API actions derive the JWT on the server; the browser never sends one
+- `patchInvoice`, `attachScanToInvoice` and `analyzeInvoice` validate the invoice id before they call the API, and the API validates every
+  payload
+- No token or credential in client-side state
 
 ## Future Enhancements
 
@@ -285,7 +293,7 @@ next-intl-selector, for example `t((m) => m.forms.invoices.createInvoice.toasts.
 ### Redirected to upload-scans
 
 - User hasn't uploaded any scans yet
-- No scan is in READY status (all are attached to invoices)
+- No scan is in READY status (every scan is attached or archived)
 - The scans fetch failed and the IndexedDB cache holds no READY scan
 
 ### Create button doesn't work
@@ -296,13 +304,13 @@ next-intl-selector, for example `t((m) => m.forms.invoices.createInvoice.toasts.
 
 ### Types not recognized
 
-- Run `npm run generate` to regenerate types
+- Run `npm run typecheck` from `sites/arolariu.ro`; it regenerates the route types and the message declaration before running `tsc`
 - Check imports are correct
-- Verify TypeScript version is up-to-date
+- Verify that your install is current: `npm ci` from the repository root installs the TypeScript version that the root `package.json` pins
 
 ## Documentation Standards
 
-All functions include:
+Exported functions include:
 
 - JSDoc comments with `@param` and `@returns`
 - `@remarks` for implementation details
@@ -315,7 +323,7 @@ All functions include:
 - ✅ All props use `Readonly<Props>`
 - ✅ Explicit return types: `React.JSX.Element`
 - ✅ SCSS Modules
-- ✅ i18n for all user-facing text
-- ✅ Error boundaries for resilience
+- ✅ i18n for user-facing text (one exception in this folder: the hard-coded `aria-label` in `StepIndicator.tsx`)
+- ✅ Runtime errors reach the `src/app/domains/error.tsx` boundary; the route has no `error.tsx` of its own
 - ✅ Loading states for async operations
 - ✅ Redirect instead of an empty state when no scans exist

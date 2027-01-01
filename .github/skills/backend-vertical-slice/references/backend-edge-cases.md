@@ -12,6 +12,7 @@ implementation.
 | Is the partition known, or is a cross-partition lookup deliberate?        | Preserve the discriminator through services; Broker selects the provider operation | `sites/api.arolariu.ro/src/Invoices/Brokers/DatabaseBroker/CosmosDatabaseBroker.Invoices.cs` |
 | Can a nullable partition value change cost, visibility, or ambiguity?     | Public service contract and Broker branch                                          | `sites/api.arolariu.ro/src/Invoices/Services/Processing/IInvoiceProcessingService.cs`        |
 
+- Derive the caller from the authenticated principal at the endpoint or worker, never from the request body.
 - Never drop, synthesize, or replace an ownership/partition discriminator in an intermediate pass-through layer.
 - Treat a null partition according to the live contract, not as a default convenience.
 - Test owner, permitted non-owner, forbidden caller, known partition, deliberate cross-partition, and empty-result behavior when they are
@@ -22,7 +23,9 @@ implementation.
 
 There is no universal replacement for reading the sibling contract:
 
-- A Broker may return null for a missing read or translate a provider not-found response into a typed inner exception.
+- A Broker may return null for a missing read or translate a provider not-found response into a typed inner exception. `ReadInvoiceAsync`
+  does both: with a user identifier it is a point read that throws `InvoiceNotFoundException`, and without one it is a cross-partition query
+  that returns null.
 - A service may preserve null for an adapter decision or wrap a typed not-found marker.
 - Collection endpoints commonly distinguish an empty collection from a missing single resource.
 - Null-forgiving syntax in an existing layer is not proof that null is impossible; inspect the direct dependency and endpoint tests.
@@ -63,6 +66,10 @@ For queued behavior, define and test:
 - terminal failure/discard behavior from live policy;
 - worker behavior when no item is visible or one iteration fails.
 
+The correlation ID, the logical attempt, and the provider's message ID, dequeue count, and pop receipt are not interchangeable. Make races
+deterministic with controlled tasks, controlled tokens, and an explicit operation list; do not add sleeps or retries to hide an ordering
+problem.
+
 Live sources:
 
 - `sites/api.arolariu.ro/src/Invoices/Brokers/QueueBroker/QueueAnalysisMessage.cs`
@@ -71,6 +78,8 @@ Live sources:
 - `sites/api.arolariu.ro/src/Invoices/Services/Processing/InvoiceProcessingService.cs`
 - `sites/api.arolariu.ro/src/Invoices/Workers/AnalysisWorker.cs`
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Processing/InvoiceProcessingServiceCurrentArchitectureTests.cs`
+  (order, renewal, and replacement failure)
+- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Brokers/AzureStorageBrokerTests.cs` (payload and receipt mapping)
 
 Read constants and ordering from live source. Do not copy retry counts, timeout durations, or provider names into new guidance or templates.
 
@@ -97,6 +106,8 @@ existing sibling.
 - Keep SDK calls and provider response mapping in the Broker.
 - Keep provider-independent input validation, resilience, and direct failure classification in the owning Foundation.
 - Do not leak provider SDK types into domain contracts.
+- When a Broker contract exposes a raw provider exception, as `IQueueBroker` does with `RequestFailedException`, the Foundation that calls
+  it classifies the exception. It must not travel further.
 - Distinguish invalid structured/provider output from availability failure using current typed exceptions.
 - Do not log provider payloads, prompts, responses, credentials, or raw error bodies.
 

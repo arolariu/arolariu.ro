@@ -1,5 +1,6 @@
 import {describe, it, expect, vi} from "vitest";
-import {buildPrCommentMarkdown, postPrComment, HYGIENE_V3_COMMENT_ID, type GitHubCommentUpserter} from "./prComment.ts";
+import {HYGIENE_COMMENT_ID} from "../../../lib/workflow-constants.ts";
+import {buildPrCommentMarkdown, postPrComment, type GitHubCommentUpserter} from "./prComment.ts";
 import type {HygieneReport} from "../domain/types.ts";
 import {buildStepSummary} from "./stepSummary.ts";
 
@@ -21,7 +22,7 @@ function makeHelper(upsert: ReturnType<typeof vi.fn>): GitHubCommentUpserter {
 describe("buildPrCommentMarkdown", () => {
   it("includes the v3 identifier token", () => {
     const md = buildPrCommentMarkdown(report);
-    expect(md).toContain(HYGIENE_V3_COMMENT_ID);
+    expect(md).toContain(HYGIENE_COMMENT_ID);
   });
 
   it("includes overall result", () => {
@@ -31,7 +32,7 @@ describe("buildPrCommentMarkdown", () => {
 
   it("uses the same infographic as the Actions summary behind the stable marker", () => {
     const markdown = buildPrCommentMarkdown(report);
-    expect(markdown).toBe(`${HYGIENE_V3_COMMENT_ID}\n\n${buildStepSummary(report)}`);
+    expect(markdown).toBe(`${HYGIENE_COMMENT_ID}\n\n${buildStepSummary(report)}`);
     expect(markdown).toContain("⏱️ Provider time");
     expect(markdown.match(/<!-- arolariu-hygiene-check-v3 -->/g)).toHaveLength(1);
   });
@@ -53,7 +54,7 @@ describe("postPrComment", () => {
     if (!call) throw new Error("no call recorded");
     const [pr, body, id] = call as [number, string, string];
     expect(pr).toBe(42);
-    expect(body).toContain(HYGIENE_V3_COMMENT_ID);
-    expect(id).toBe(HYGIENE_V3_COMMENT_ID);
+    expect(body).toContain(HYGIENE_COMMENT_ID);
+    expect(id).toBe(HYGIENE_COMMENT_ID);
   });
 });

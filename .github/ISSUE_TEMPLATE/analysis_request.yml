@@ -1,7 +1,7 @@
 name: 🔬 Analysis / Research Request
 description: Request technical analysis, research, or investigation of a topic
 title: "[ANALYSIS] "
-labels: ["analysis", "research"]
+labels: ["discussion"]
 assignees:
   - arolariu
 
@@ -128,7 +128,7 @@ body:
       placeholder: |
         - [Link to documentation]
         - [Similar implementation in other project]
-        - [Relevant RFC or design doc]
+        - [Relevant RFC, see docs/rfc/README.md]
 
   - type: textarea
     id: deliverables

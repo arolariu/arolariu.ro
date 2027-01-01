@@ -14,8 +14,11 @@ instructions, and relevant accepted RFC only where the finding depends on archit
 
 ## Exceptions, async, and cancellation
 
-- Preserve exact layer classification, marker semantics, and required inner-exception identity.
-- `OperationCanceledException` must not become a domain/dependency fault.
+- Preserve exact layer classification, marker semantics, and required inner-exception identity. The
+  [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md#which-inner-exception-survives) lists what each
+  classifier keeps.
+- `OperationCanceledException` must not become a domain/dependency fault, except in the
+  [two places that own one](../../backend-vertical-slice/references/exception-telemetry-catalog.md#two-owned-cancellations).
 - Review token ownership, forwarding, retry termination, cleanup tasks, and no-later-call behavior.
 - Flag `.Result`, `.Wait()`, unawaited tasks, fire-and-forget work, or blocking provider calls on reachable async paths.
 - Endpoint cancellation and safe `ProblemDetails` belong to the shared mapping policy; raw exception details must not escape.
@@ -33,6 +36,7 @@ instructions, and relevant accepted RFC only where the finding depends on archit
 ## Observability and performance
 
 - Preserve Activity source/name/kind, parent context, safe tags, and source-generated logging where changed.
+- Flag a changed or reused log event ID. The [event ID registry](../../../../docs/backend/event-id-registry.md) lists the ranges in use.
 - Flag customer payload, OCR text, names, prompts, URLs, credentials, or raw provider responses added to telemetry.
 - Review new per-item storage/provider calls, repeated serialization, broad scans, or sync-over-async on hot request/worker paths.
 

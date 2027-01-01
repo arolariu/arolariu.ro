@@ -56,15 +56,4 @@ public sealed class Merchant : NamedEntity<Guid>
   public IDictionary<string, string> AdditionalMetadata { get; init; } = new Dictionary<string, string>();
 
   internal bool IsOwnedBy(Guid userIdentifier) => userIdentifier != Guid.Empty && CreatedBy == userIdentifier;
-
-
-  /// <summary>
-  /// Create a default instance of <see cref="Merchant"/>.
-  /// </summary>
-  /// <returns></returns>
-  internal static Merchant Default() => new Merchant
-  {
-    id = Guid.Empty,
-    ParentCompanyId = Guid.Empty,
-  };
 }

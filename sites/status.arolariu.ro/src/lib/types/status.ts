@@ -197,9 +197,6 @@ export type AggregateFile = {
   readonly services: readonly ServiceSeries[];
 } & AggregateWindow;
 
-/** Whether an incident is still active or has been resolved. */
-export type IncidentStatus = "open" | "resolved";
-
 /** Severity level of an incident (Healthy is never an incident). */
 export type IncidentSeverity = "Degraded" | "Unhealthy";
 

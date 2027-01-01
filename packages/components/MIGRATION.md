@@ -5,10 +5,11 @@
 This section covers the breaking changes from 2.4 to **3.0.0**. Install a published release from npm; do not point an application at this
 workspace's source or `dist`.
 
-The historical v0.x → v1.0 guide follows this section unchanged. Everything in it describes 1.0 and is superseded by this section:
-dependency ranges, imports, examples, compatibility notes and troubleshooting. In particular, `asChild` is removed rather than shimmed. The
-`/sonner` subpath, the callable `toast.success`/`toast.error` helpers, `convertHexToOklchString` and `DropDrawerTitle` do not exist in v3.
-Its `<Button render={<a … />}>` link examples are superseded: in v3, links are native `<a>` elements styled with `buttonVariants()` (see
+The historical v0.x → v1.0 guide follows this section. Everything in it describes 1.0 and is superseded by this section: dependency ranges,
+imports, examples, compatibility notes and troubleshooting. Its **In v3** notes name the current replacement. In particular, `asChild` is
+removed rather than shimmed. The `/sonner` subpath, the callable `toast.success`/`toast.error` helpers, `convertHexToOklchString` and
+`DropDrawerTitle` do not exist in v3; 1.0.0 did not export the last two either, so the guide no longer uses them. Its
+`<Button render={<a … />}>` link examples are superseded: in v3, links are native `<a>` elements styled with `buttonVariants()` (see
 [Button](#button)).
 
 ### How to use this guide
@@ -64,6 +65,7 @@ multi-line JSX only with `rg -nU`; `git grep` has no multiline mode. Run them fr
 | `ContextMenuContent\|DropdownMenuContent\|MenubarContent`                                                                          | Placement defaults                                     | [Menus](#menus)                                                   |
 | `ResizableHandle`                                                                                                                  | Generated step buttons                                 | [Resizable](#resizable)                                           |
 | `SidebarProvider\|SidebarMenuButton\|SidebarMenuSubButton`                                                                         | `aria-current`, the close control and the state cookie | [Sidebar](#sidebar)                                               |
+| `ac-destructive-foreground`                                                                                                        | Error text that relied on v2.4's red value             | [Global changes](#accessibility-and-visual-behavior)              |
 | `useFocusManager\|FocusScope`                                                                                                      | Candidate filtering and `aria-disabled` tab stops      | [FocusScope and useFocusManager](#focusscope-and-usefocusmanager) |
 
 ### Global changes
@@ -122,6 +124,10 @@ the Progress and Meter fills, the Slider range fill and NumberField scrubbing te
 
 Related default contrast and state cues:
 
+- Default token values changed. `--ac-destructive-foreground` is now the text colour on a `--ac-destructive` fill (near-white in light,
+  near-black in dark); v2.4 gave it the same value as `--ac-destructive`, so error text on a neutral surface must switch to
+  `--ac-destructive`. `--ac-input` and the dark `--ac-ring` and `--ac-sidebar-ring` contrast more with their surfaces, and the light
+  `--ac-muted-foreground` and `--ac-success` are darker.
 - Destructive DropdownMenu, ContextMenu, Menubar and DropDrawer items use
   `color-mix(in oklch, var(--ac-destructive) 80%, var(--ac-foreground))` text, which stays at or above 4.5:1 on the popover, on the
   highlighted item and on muted mobile groups.
@@ -155,7 +161,7 @@ defined by the family. Generic primitive roots retain their primitive generics a
 | Direction context                      | `DirectionProvider`, `useDirection`, `TextDirection` | Exact Base UI provider/hook identity; no second provider or conflicting `Direction` alias. DropdownMenu (and so Menubar and the desktop DropDrawer menu), ContextMenu, DropDrawer's mobile drawer and the Sidebar roots write `dir="rtl"` only under an RTL `DirectionProvider` (a caller's `dir` wins) and never a default `dir="ltr"`, where v2.4 wrote no `dir`; without an RTL provider, Base UI keeps LTR submenu placement and arrow keys even in an RTL document, so wrap RTL apps in `DirectionProvider direction="rtl"`, and give a part `dir="ltr"` under an explicit LTR provider inside an RTL document. |
 
 RHF's provider, Controller, six hook pass-throughs and existing named RHF types are retained. `Form` is still `FormProvider`, **not a native
-`<form>`**. Public additions include full Combobox/Progress/ScrollArea parts, Avatar badge/group/count, CalendarDayButton,
+`<form>`**. Public additions include explicit Combobox parts, full Progress/ScrollArea parts, Avatar badge/group/count, CalendarDayButton,
 NavigationMenuPositioner, DrawerSwipeHandle, Popover naming parts, TooltipArrow, NativeSelect and the additive Attachment/Bubble/Marker/
 Message display families. These display families do not introduce AI/chat SDK, upload, network, application store or localization policy.
 
@@ -288,7 +294,8 @@ subpath is a client module, so call `badgeVariants` from the package root in Ser
 
 **What changed:** composed refs target `HTMLElement`; native parts retain their exact tags. Item's default `div` is noninteractive. The
 Breadcrumb root `separator` prop is removed. Separator's no-op `decorative` prop is also removed; delete it. The `breadcrumb` and `item`
-modules are client modules.
+modules are client modules. ItemGroup no longer sets `role="list"`: when the group is a list, set it together with `role="listitem"` on each
+Item. BreadcrumbPage is a plain `<span aria-current="page">` without v2.4's `role="link"` and `aria-disabled`.
 
 **Before → after:** `<Breadcrumb separator={<Slash />}>` becomes an explicit `<BreadcrumbSeparator><Slash /></BreadcrumbSeparator>` between
 items.
@@ -408,8 +415,8 @@ heading); v2.4 rendered an unnamed `role="region"`. `interface X extends Carouse
 `prefers-reduced-motion: reduce`, transitions are instant through a `duration: 0` the carousel adds to
 `opts.breakpoints["(prefers-reduced-motion: reduce)"]` (keeping a caller entry's other options and outranking other breakpoints'
 `duration`); the caller's or Embla's default `duration` returns when the preference clears. Embla options/plugins/API and the real
-`useCarousel` context remain. Navigation refs follow Button's `HTMLElement` contract, and CarouselPrevious/CarouselNext default to the
-`outline` variant.
+`useCarousel` context remain. Navigation refs follow Button's `HTMLElement` contract, and CarouselPrevious/CarouselNext default to
+`size="icon-sm"` (v2.4: `icon`) in the `outline` variant.
 
 **Before → after:** `<Carousel>` becomes `<Carousel aria-labelledby={headingId}>`; `interface X extends CarouselProps` becomes
 `type X = CarouselProps & {…}`.
@@ -440,7 +447,7 @@ replace `<Cell fill=… />` children with a series `shape`; use native `id`/clas
 #### Checkbox
 
 **What changed:** `checked="indeterminate"` is removed. Checkbox, Switch and RadioGroupItem render Base UI's default `<span>` plus a hidden
-native `<input>` instead of v2.4's `<button>`, and `nativeButton` now defaults to `false`.
+native `<input>` instead of v2.4's `<button>`, and `nativeButton` defaults to `false`.
 
 **Before → after:** `<Checkbox checked='indeterminate' />` becomes `<Checkbox checked={false} indeterminate />`. Delete every bare
 `nativeButton` on Checkbox, Switch and RadioGroupItem; keep it only together with `render={<button />}`.
@@ -591,11 +598,11 @@ listbox keeps "no results" announcements valid.
 
 #### Dialog and Sheet
 
-**What changed:** the Content icon close defaults to visible (`showCloseButton` defaults to `true`); DialogFooter's optional close defaults
-to `false`. Exported Close parts are unstyled. Automatic dismissal labels are caller-localizable (`closeLabel`). Sheet's automatic close
-follows content. Content renders the page-blocking backdrop only when the root has `modal={true}` (the default): `modal={false}` and
-`"trap-focus"` leave the page visible and pressable, and an outside press still dismisses unless `disablePointerDismissal`. `portalProps`
-configures Content's internal Portal (`keepMounted`, `container`).
+**What changed:** DialogContent now renders an icon close by default (v2.4 had none), as SheetContent already did; the new `showCloseButton`
+(default `true`) controls both. DialogFooter's optional close defaults to `false`. Exported Close parts are unstyled. Automatic dismissal
+labels are caller-localizable (`closeLabel`). Sheet's automatic close follows content. Content renders the page-blocking backdrop only when
+the root has `modal={true}` (the default): `modal={false}` and `"trap-focus"` leave the page visible and pressable, and an outside press
+still dismisses unless `disablePointerDismissal`. `portalProps` configures Content's internal Portal (`keepMounted`, `container`).
 
 **Before → after:** pass `showCloseButton={false}` where the content already has its own close control; use `modal={true}` where a backdrop
 is required; style exported Close parts yourself; compose only through `render`.
@@ -608,10 +615,11 @@ enforces.
 #### Drawer
 
 **What changed:** the actual Viewport owns gestures, snap points and nesting. Only `modal={true}` has a blocking backdrop; non-modal and
-trap-focus viewports do not. The default down/modal behavior remains; `showSwipeHandle` defaults to `false`, and the decorative
-`DrawerSwipeHandle` stays outside Content. No snap point or list is invented. With vertical `snapPoints`, keyboard or programmatic focus on
-a control that the active snap point keeps (even partly) off-screen requests the largest snap point through `onSnapPointChange` with
-`reason: "none"`: uncontrolled drawers expand, controlled owners must apply or cancel the request. `DrawerContent` accepts `portalProps`.
+trap-focus viewports do not. The default down/modal behavior remains; `showSwipeHandle` defaults to `false` (v2.4 always drew a handle), and
+the decorative `DrawerSwipeHandle` stays outside Content. No snap point or list is invented. With vertical `snapPoints`, keyboard or
+programmatic focus on a control that the active snap point keeps (even partly) off-screen requests the largest snap point through
+`onSnapPointChange` with `reason: "none"`: uncontrolled drawers expand, controlled owners must apply or cancel the request. `DrawerContent`
+accepts `portalProps`.
 
 **Before → after:** supply a snap point tall enough for every focusable control (for example `1`), or keep focusable controls within the
 smallest snap height; handle `reason: "none"` in controlled `onSnapPointChange` owners.
@@ -681,8 +689,9 @@ styled component; RHF's data type is `RHFFieldError` (see [Public names and coll
 #### Input, InputOTP, Textarea and Label
 
 **What changed:** Input state/callbacks remain Base UI-owned. OTP invalid indexes fail fast; the active caret suppresses the placeholder,
-and inactive empty slots retain the placeholder or `·`. Textarea and Label remain native and server-compatible; Textarea defaults to manual
-resizing, with `data-sizing="content"` as CSS progressive enhancement, not a fabricated Base Textarea/autoresize API.
+and inactive empty slots retain the placeholder or `·`. InputOTPSeparator is decorative (`aria-hidden`), without v2.4's `role="separator"`.
+Textarea and Label remain native and server-compatible; Textarea defaults to manual resizing, with `data-sizing="content"` as CSS
+progressive enhancement, not a fabricated Base Textarea/autoresize API.
 
 **Before → after:** remove autoresize props; opt into content sizing with `data-sizing="content"`.
 
@@ -697,13 +706,13 @@ DropdownMenu, ContextMenu, Menubar and the desktop DropDrawer menu.
 **What changed:** Popup render/class/ref/focus remain on Popup, positioning options on Positioner, portal options on Portal. Trigger refs
 may be `HTMLElement`. Primitive checked/value/nativeButton/event details are not converted; submenu `inline-end` is RTL-aware. ContextMenu's
 deprecated `positionMethod` is removed. The props document the deliberate placement defaults (side/align/sideOffset/alignOffset):
-DropdownMenuContent unset/start/4/0; DropdownMenuSubContent and MenubarSubContent inline-end/start/0/−3; MenubarContent unset/start/8/−4;
-ContextMenuContent inline-end/start/0/4; DropDrawerContent (desktop) align `end`; NavigationMenuPositioner bottom/start/8/0; PopoverContent
-and TooltipContent `sideOffset` 4; HoverCardContent offsets 4/4. DropdownMenuContent and MenubarContent leave `side` unset unless provided,
-so Base UI opens root menus below the trigger and vertical Menubar menus toward the inline end. ContextMenuContent defaults to the logical
-`side="inline-end"` (left in RTL; the popup reports `data-side="inline-end"`); v2.4 passed no placement, so Base UI's context-menu default
-applied (with Base UI 1.9: `data-side="bottom"`, start alignment, side offset −5 and align offset 2). Destructive items use the
-contrast-safe text mix. Menu roots write `dir="rtl"` only under an RTL `DirectionProvider` (see
+DropdownMenuContent unset/start/4/0 (v2.4: Base UI's `center`, 0); DropdownMenuSubContent and MenubarSubContent inline-end/start/0/−3;
+MenubarContent unset/start/8/−4; ContextMenuContent inline-end/start/0/4; DropDrawerContent (desktop) align `end`; NavigationMenuPositioner
+bottom/start/8/0; PopoverContent and TooltipContent `sideOffset` 4; HoverCardContent offsets 4/4. DropdownMenuContent and MenubarContent
+leave `side` unset unless provided, so Base UI opens root menus below the trigger and vertical Menubar menus toward the inline end.
+ContextMenuContent defaults to the logical `side="inline-end"` (left in RTL; the popup reports `data-side="inline-end"`); v2.4 passed no
+placement, so Base UI's context-menu default applied (with Base UI 1.9: `data-side="bottom"`, start alignment, side offset −5 and align
+offset 2). Destructive items use the contrast-safe text mix. Menu roots write `dir="rtl"` only under an RTL `DirectionProvider` (see
 [Public names and collision rules](#public-names-and-collision-rules)).
 
 **Before → after:** pass `side='bottom'` with `sideOffset={-5}` and `alignOffset={2}` to ContextMenuContent to keep v2.4's placement; wrap
@@ -716,8 +725,9 @@ RTL apps in `DirectionProvider direction="rtl"`.
 #### NavigationMenu
 
 **What changed:** Root supplies an automatic positioned Popup/Viewport, including opaque Flight render elements. The Viewport/Indicator
-compatibility adapters are removed. Mark the current page's link with `active` (Base UI adds `aria-current="page"`); it draws a 2px
-underline besides the hover tint. `navigationMenuTriggerStyle` is callable from the package root in Server Components.
+compatibility adapters are removed. The popup opens at `align="start"` and `sideOffset={8}` (v2.4: Base UI's `center`, 0). Mark the current
+page's link with `active` (Base UI adds `aria-current="page"`); it draws a 2px underline besides the hover tint.
+`navigationMenuTriggerStyle` is callable from the package root in Server Components.
 
 **Before → after:** set `positionerProps={false}` for explicit `NavigationMenuPositioner` composition instead of
 `NavigationMenuViewport`/`NavigationMenuIndicator`.
@@ -752,8 +762,8 @@ underline besides the hover tint. `navigationMenuTriggerStyle` is callable from 
 **What changed:** Progress: omitted/null values are primitive indeterminate state, not coerced to zero. Root children are retained. Four
 explicit parts replace the convenience track when a direct local/Base UI track is supplied; Value formatting belongs to the primitive.
 Slider: a scalar stays scalar; readonly/mutable ranges retain primitive inference and one thumb per supplied endpoint, including zero for an
-empty range. An omitted default is the primitive's single minimum, not an invented range. The Progress, Meter and Slider range fills use
-`--ac-primary-emphasis`.
+empty range. An omitted default is the primitive's single minimum, not an invented range. Thumbs default to `thumbAlignment="edge"`, inset
+at the ends of the control (v2.4: Base UI's `center`). The Progress, Meter and Slider range fills use `--ac-primary-emphasis`.
 
 **Before → after:** pass `value={0}` where a determinate empty bar is intended; keep `(value, details)` change/commit callbacks and native
 named inputs.
@@ -879,8 +889,8 @@ fallback, `useAnnounce` or a persistent `VisuallyHidden role="status"`), keep `a
 
 #### Stepper
 
-**What changed:** `completedLabel` controls the assistive text appended to completed steps. Its default remains `"Completed"`. The step
-labels and native root `aria-label` remain caller-owned. The active step number uses `--ac-primary-emphasis`.
+**What changed:** completed steps append visually hidden text, which v2.4 lacked; the new `completedLabel` sets it (default `"Completed"`).
+The step labels and native root `aria-label` remain caller-owned. The active step number uses `--ac-primary-emphasis`.
 
 **Before → after:** pass translated text for the consumer's locale, or an empty string to omit the completion suffix:
 
@@ -1008,13 +1018,25 @@ avoid content disappearing before it is read (WCAG 2.2.1).
 
 **Find usages:** `rg -n "toast(\.(success|error|info|warning|loading|dismiss|custom|getToasts|getHistory))?\(|<Toaster|ToastProvider"`
 
+#### ToggleGroup
+
+**What changed:** the new `spacing` prop sets the gap between items in `--ac-space-1` units and defaults to `2` (`0.5rem`); v2.4 used a
+fixed `0.25rem` gap.
+
+**Before → after:** pass `spacing={1}` to keep the v2.4 gap, or `spacing={0}` to join the items.
+
+**Why:** one prop covers joined and separated groups.
+
+**Find usages:** `rg -n "<ToggleGroup\b"`
+
 #### Tooltip and HoverCard
 
 **What changed:** render, state and timing belong to the primitive. `delayDuration` is removed from the root and provider. `TooltipProvider`
 is now Base UI's provider (v2.4's was a pass-through that ignored `delayDuration`): its `delay`, `closeDelay` and `timeout` (default 400 ms)
 apply to the tooltips inside it, and a tooltip there opens instantly when another closed less than `timeout` earlier, so wrapping an app in
-`<TooltipProvider>` changes its tooltip timing. Tooltip's decorative arrow can be disabled with `showArrow={false}` before custom
-`TooltipArrow` composition. HoverCardContent offsets default to 4/4 and TooltipContent `sideOffset` to 4.
+`<TooltipProvider>` changes its tooltip timing. TooltipContent now draws a decorative arrow (v2.4 drew none); disable it with
+`showArrow={false}`, also before custom `TooltipArrow` composition. HoverCardContent offsets default to 4/4 (v2.4: 4/0) and TooltipContent
+`sideOffset` stays 4.
 
 **Before → after:** `<Tooltip delayDuration={100}>` becomes `<TooltipProvider delay={100}>` or `<TooltipTrigger delay={100}>`; drop it to
 keep Base UI's 600 ms default.
@@ -1066,11 +1088,22 @@ These rows compile unchanged but behave differently. Each links to its component
 | TooltipProvider                            | Pass-through                                             | Real provider: `delay`, `closeDelay`, `timeout` (400 ms) grouping           | [Tooltip and HoverCard](#tooltip-and-hovercard)                   |
 | Carousel transitions                       | Embla's `duration` regardless of the motion preference   | Instant while `prefers-reduced-motion: reduce` matches                      | [Carousel](#carousel)                                             |
 | Table scroll viewport                      | Plain, non-focusable `<div>`                             | A tab stop with a focus ring                                                | [Table](#table)                                                   |
-| Dialog/Sheet content close                 | Hidden unless requested                                  | `showCloseButton` defaults to `true`                                        | [Dialog and Sheet](#dialog-and-sheet)                             |
+| Dialog/Sheet content close                 | Dialog had none; Sheet always rendered one               | `showCloseButton` defaults to `true` on both                                | [Dialog and Sheet](#dialog-and-sheet)                             |
 | Dialog/Sheet backdrop                      | Rendered for every modality                              | Rendered only for `modal={true}`                                            | [Dialog and Sheet](#dialog-and-sheet)                             |
 | AlertDialogAction                          | Closed the dialog                                        | Does not close                                                              | [AlertDialog](#alertdialog)                                       |
 | ContextMenuContent placement               | Base UI default (`bottom`, offsets −5/2)                 | `inline-end`, offsets 0/4                                                   | [Menus](#menus)                                                   |
-| ComboboxContent placement                  | Base UI default (`center`, 0)                            | `align="start"`, `sideOffset={6}`                                           | [Combobox](#combobox)                                             |
+| ComboboxContent placement                  | `center` (Base UI default), `sideOffset={4}`             | `align="start"`, `sideOffset={6}`                                           | [Combobox](#combobox)                                             |
+| DropdownMenuContent placement              | Base UI default (`center`, 0)                            | `align="start"`, `sideOffset={4}`                                           | [Menus](#menus)                                                   |
+| NavigationMenu popup placement             | Base UI default (`center`, 0)                            | `align="start"`, `sideOffset={8}`                                           | [NavigationMenu](#navigationmenu)                                 |
+| HoverCardContent `alignOffset`             | `0`                                                      | `4`                                                                         | [Tooltip and HoverCard](#tooltip-and-hovercard)                   |
+| TooltipContent arrow                       | None                                                     | Drawn unless `showArrow={false}`                                            | [Tooltip and HoverCard](#tooltip-and-hovercard)                   |
+| Drawer handle                              | Always drawn                                             | Drawn only with `showSwipeHandle`                                           | [Drawer](#drawer)                                                 |
+| CarouselPrevious / CarouselNext size       | `icon` (2rem)                                            | `icon-sm` (1.75rem)                                                         | [Carousel](#carousel)                                             |
+| ToggleGroup gap                            | `0.25rem`                                                | `spacing` defaults to `2` (`0.5rem`)                                        | [ToggleGroup](#togglegroup)                                       |
+| Slider thumbs at the ends                  | Centered on the control edge                             | `thumbAlignment` defaults to `"edge"`: inset within the control             | [Progress and Slider](#progress-and-slider)                       |
+| Progress without `value`                   | `0`                                                      | Indeterminate                                                               | [Progress and Slider](#progress-and-slider)                       |
+| ItemGroup role                             | `role="list"`                                            | None                                                                        | [Breadcrumb and Item](#breadcrumb-and-item)                       |
+| `--ac-destructive-foreground`              | Same value as `--ac-destructive`                         | Text colour on a `--ac-destructive` fill                                    | [Global changes](#accessibility-and-visual-behavior)              |
 | ScrollBar                                  | Mounted on overflow                                      | `keepMounted` defaults to `true`; stable 1.5rem gutter                      | [ScrollArea](#scrollarea)                                         |
 | Badge element                              | `div`                                                    | `span`                                                                      | [Badge](#badge)                                                   |
 | Sidebar mobile close                       | Named full-screen overlay button                         | Visible close control, `closeLabel` default `"Close sidebar"`               | [Sidebar](#sidebar)                                               |
@@ -1122,6 +1155,9 @@ The run covers:
 `npm run test:unit -- <selectors> --coverage.enabled=false` is for focused source iteration: it skips the archive contracts and makes no
 aggregate coverage claim, and source/test/story type checks do not prove packed ESM/declaration/style availability.
 
+The release workflow runs the same gate and publishes the tarball that passed. CONTRIBUTING describes
+[the package gate](./CONTRIBUTING.md#the-package-gate).
+
 Physical painting, native browser focus/inert, pointer/touch gestures, animation, clipboard permissions, scrolling/anchoring and
 screen-reader speech are not established by these tests: Happy DOM geometry fixtures and parsed CSS are not physical-engine proof.
 [ACCESSIBILITY.md](./ACCESSIBILITY.md#verification-boundary) lists the manual browser and assistive-technology checks.
@@ -1131,6 +1167,8 @@ screen-reader speech are not established by these tests: Happy DOM geometry fixt
 # 🚀 Historical Migration Guide: v0.x → v1.0
 
 > **Breaking changes from Radix UI + Tailwind to Base UI + CSS Modules**
+>
+> This guide describes 1.0. Continue with [v2.4 to v3](#v24-to-v3) afterwards. The **In v3** notes mark what changed since.
 
 This guide helps you migrate from **@arolariu/components v0.x** (Radix UI + Tailwind CSS) to **v1.0** (Base UI + CSS Modules). The 1.0
 release is a complete architectural rewrite with breaking changes in primitives, styling, composition, and design tokens.
@@ -1253,6 +1291,8 @@ import styles from "./my-app.module.css";
 
 **Impact:** `asChild` still works as a backward-compatibility shim, but `render` is preferred.
 
+**In v3:** `asChild` is removed, and a link stays a native `<a>` styled with `buttonVariants()` (see [Button](#button)).
+
 ---
 
 ### 4. Design Token Migration
@@ -1279,6 +1319,9 @@ import styles from "./my-app.module.css";
 
 **Impact:** All CSS custom properties are prefixed with `--ac-*` and use OKLCH color space.
 
+**In v3:** a theme that overrides `--ac-primary` must also override `--ac-primary-emphasis` (see
+[Accessibility and visual behavior](#accessibility-and-visual-behavior)).
+
 ---
 
 ### 5. Variant Helper Migration
@@ -1299,7 +1342,7 @@ const variants = buttonVariants({variant: "destructive", size: "lg"});
 import {buttonVariants} from "@arolariu/components/button";
 
 const variants = buttonVariants({variant: "destructive", size: "lg"});
-// Returns: "destructive sizeLg" (CSS Module class names)
+// Returns scoped CSS Module class names, such as "button-l0JZc1 destructive-duQxBe …"
 ```
 
 **Impact:** Variant helpers return CSS Module class names, not Tailwind utilities. Use with `cn()` for merging.
@@ -1330,7 +1373,7 @@ const variants = buttonVariants({variant: "destructive", size: "lg"});
 ```json
 {
   "dependencies": {
-    "@base-ui/react": "^0.0.1"
+    "@base-ui/react": "^1"
   }
 }
 ```
@@ -1351,7 +1394,7 @@ npm uninstall @arolariu/components
 npm install @arolariu/components@1.0.0
 
 # Update peer dependencies
-npm install react@^19.0.0 react-dom@^19.0.0 @base-ui/react@^0.0.1 motion@^11.0.0
+npm install react@^19.0.0 react-dom@^19.0.0 @base-ui/react@^1 motion@^12
 ```
 
 **Optional Dependencies (if using specific features):**
@@ -1363,6 +1406,8 @@ npm install react-hook-form @hookform/resolvers zod
 # For charts
 npm install recharts
 ```
+
+**In v3:** install the versions named in [Quick start](#quick-start).
 
 ---
 
@@ -1446,7 +1491,7 @@ import styles from "./my-card.module.css";
   padding: 1.5rem;
   background-color: var(--ac-card);
   color: var(--ac-card-foreground);
-  box-shadow: var(--ac-shadow-lg);
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1); /* The package has no shadow tokens. */
 }
 
 .title {
@@ -1498,6 +1543,9 @@ import { Dialog, DialogTrigger } from "@arolariu/components/dialog";
 
 **Note:** `asChild` still works in v1.0 as a backward-compatibility shim, but it's deprecated. Use `render` for new code.
 
+**In v3:** `asChild` is removed. Keep `render` for triggers, and use a native `<a>` with `buttonVariants()` for the link (see
+[Refs, render props and primitive state](#refs-render-props-and-primitive-state)).
+
 ---
 
 ### 6. Update Design Tokens
@@ -1506,7 +1554,7 @@ import { Dialog, DialogTrigger } from "@arolariu/components/dialog";
 
 ```bash
 # Search for old token prefix
-grep -r "--ui-" ./styles
+grep -r -- "--ui-" ./styles
 ```
 
 **Step 2: Rename tokens**
@@ -1546,14 +1594,15 @@ grep -r "--ui-" ./styles
 
 **Step 3: Convert HSL to OKLCH**
 
-Use the color conversion utilities:
+The color conversion utilities turn an old HSL value into hex. Convert the result to OKLCH with a color converter, such as
+[oklch.com](https://oklch.com/):
 
 ```tsx
-import {convertHexToOklchString} from "@arolariu/components/color-conversion-utilities";
+import {convertHslToHexString} from "@arolariu/components/color-conversion-utilities";
 
-// Convert existing colors
-const oklch = convertHexToOklchString("#3b82f6");
-console.log(oklch); // "oklch(0.6 0.2 250)"
+// Convert existing colors, for example --ui-primary: 210 100% 50%
+const hex = convertHslToHexString(210, 100, 50);
+console.log(hex); // "#0080ff"
 ```
 
 **Common token mappings:**
@@ -1562,7 +1611,7 @@ console.log(oklch); // "oklch(0.6 0.2 250)"
 | ----------------- | ----------------- | ---------------------- |
 | `--ui-primary`    | `--ac-primary`    | Primary brand color    |
 | `--ui-radius`     | `--ac-radius-md`  | Border radius (medium) |
-| `--ui-spacing-4`  | `--ac-spacing-md` | Spacing scale          |
+| `--ui-spacing-4`  | `--ac-space-4`    | Spacing scale          |
 | `--ui-foreground` | `--ac-foreground` | Main text color        |
 | `--ui-muted`      | `--ac-muted`      | Muted background       |
 
@@ -1589,7 +1638,7 @@ import {cn} from "@arolariu/components/utilities";
 import styles from "./my-link.module.css";
 
 const className = cn(buttonVariants({variant: "outline", size: "lg"}), styles.myLink);
-// Returns CSS Module classes: "outline sizeLg myLink"
+// Returns the scoped classes for the button, outline, sizeLg and myLink
 
 <a className={className}>Link as Button</a>;
 ```
@@ -1603,6 +1652,9 @@ const className = cn(buttonVariants({variant: "outline", size: "lg"}), styles.my
   display: inline-flex;
 }
 ```
+
+**In v3:** a Server Component can call `buttonVariants` only when it imports it from `@arolariu/components` (see
+[Client and server boundaries](#client-and-server-boundaries)).
 
 ---
 
@@ -1648,6 +1700,9 @@ import {Toaster} from "@arolariu/components/sonner";
 
 **Impact:** No API changes, but the underlying implementation is now Base UI-backed.
 
+**In v3:** the `/sonner` subpath and the status helpers are removed. Use `toast.add()` and `Toaster` from `@arolariu/components/toast` (see
+[Toast](#toast)).
+
 ---
 
 ### 9. Update Command Palette
@@ -1681,6 +1736,8 @@ import {Command, CommandInput, CommandList, CommandItem} from "@arolariu/compone
 
 **Impact:** No API changes, but the underlying implementation is now Base UI-aligned.
 
+**In v3:** `CommandDialog` needs one explicit `Command` inside it (see [Command](#command)).
+
 ---
 
 ### 10. Update DropDrawer
@@ -1702,18 +1759,22 @@ import {DropDrawer} from "@arolariu/components/dropdrawer";
 **After (v1.0): Base UI Drawer foundation**
 
 ```tsx
-import {DropDrawer, DropDrawerTrigger, DropDrawerContent, DropDrawerTitle} from "@arolariu/components/dropdrawer";
+import {DropDrawer, DropDrawerTrigger, DropDrawerContent, DropDrawerGroup, DropDrawerLabel} from "@arolariu/components/dropdrawer";
 
 <DropDrawer>
   <DropDrawerTrigger>Open Drawer</DropDrawerTrigger>
   <DropDrawerContent>
-    <DropDrawerTitle>Drawer Title</DropDrawerTitle>
+    <DropDrawerGroup>
+      <DropDrawerLabel>Drawer Title</DropDrawerLabel>
+    </DropDrawerGroup>
     <p>Content here</p>
   </DropDrawerContent>
 </DropDrawer>;
 ```
 
 **Impact:** API is similar, but imports may need to be updated to use compound components.
+
+**In v3:** `DropDrawerLabel` names its group, and `mobileTitle` on `DropDrawer` names the mobile drawer (see [DropDrawer](#dropdrawer)).
 
 ---
 
@@ -1742,6 +1803,9 @@ import {DropDrawer, DropDrawerTrigger, DropDrawerContent, DropDrawerTitle} from 
   Delete
 </Button>
 ```
+
+**In v3:** write this link as a native `<a>` with `className={buttonVariants({variant: "destructive", size: "lg"})}` (see
+[Button](#button)).
 
 ---
 
@@ -1996,6 +2060,8 @@ import styles from "./my-styles.module.css";
 </Button>
 ```
 
+**In v3:** `asChild` is removed, so TypeScript rejects it.
+
 ---
 
 ### Issue: Variant helpers return wrong classes
@@ -2043,6 +2109,9 @@ import {ButtonProps} from "@arolariu/components/button";
 import {Button} from "@arolariu/components/button";
 type ButtonProps = Button.Props;
 ```
+
+**In v3:** both `ButtonProps` and `Button.Props` are exported. `ButtonProps` is a union, so extend it with a type alias, not an interface
+(see [Button](#button)).
 
 ---
 
@@ -2096,11 +2165,15 @@ module.exports = {
 };
 ```
 
+The package itself ships plain CSS files with compiled class names, so this setup is only for your own `.module.css` files. If Node.js or
+Vitest rejects the package's CSS imports, see [DEBUGGING.md](./DEBUGGING.md#issue-unknown-css-file-extension).
+
 ---
 
 ## 📚 Additional Resources
 
 - [README.md](./README.md) - Component catalog and quick start
+- [DEBUGGING.md](./DEBUGGING.md) - Source maps, common errors and their fixes
 - [EXAMPLES.md](./EXAMPLES.md) - Real-world usage patterns
 - [CHANGELOG.md](./CHANGELOG.md) - Full release history
 - [Base UI Documentation](https://base-ui.com/react/components)

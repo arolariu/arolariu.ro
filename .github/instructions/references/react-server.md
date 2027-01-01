@@ -71,7 +71,7 @@ Next.js `page.tsx`, `layout.tsx`, error/loading/not-found, promised params, and 
 - `sites/arolariu.ro/src/app/layout.tsx` - server layout and provider/client handoff
 - `sites/arolariu.ro/src/app/domains/invoices/page.tsx` - server route entry
 - `sites/arolariu.ro/src/app/domains/invoices/island.tsx` - smallest interactive domain composition
-- private helpers under `sites/arolariu.ro/src/lib/actions/` that import `"server-only"`
+- private helpers under `sites/arolariu.ro/src/lib/actions/` that import `"server-only"`, such as `storage/fetchConfig.ts`
 - browser-callable actions under invoice-domain `_actions/` and current cross-cutting action modules
 - server-compatible primitives under `packages/components/`
 

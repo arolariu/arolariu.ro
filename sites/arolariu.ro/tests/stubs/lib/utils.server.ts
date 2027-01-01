@@ -52,51 +52,7 @@ export async function convertBase64ToBlob(base64String: string): Promise<Blob> {
 export const createJwtToken = vi.fn();
 export const verifyJwtToken = vi.fn();
 
-/** Alias kept for backward compatibility — some tests import as `createJWT`. */
-export const createJWT = createJwtToken;
-/** Alias kept for backward compatibility — some tests import as `verifyJWT`. */
-export const verifyJWT = verifyJwtToken;
-
 export const fetchWithTimeout = vi.fn();
-
-export function parseBackendError(status: number, body: string): string {
-  switch (status) {
-    case 429:
-      return "Too many requests. Please wait a moment and try again.";
-    case 402:
-      return "This feature requires a paid subscription.";
-    case 409:
-      return "Conflict: this resource was modified by another user.";
-    case 413: {
-      try {
-        const parsed = JSON.parse(body) as {detail?: string; maxSize?: string};
-        if (parsed.maxSize) {
-          return `File is too large. Maximum size is ${parsed.maxSize}.`;
-        }
-        if (parsed.detail) {
-          return parsed.detail;
-        }
-      } catch {
-        // Match production fallback when the backend body is not JSON.
-      }
-
-      return "File is too large. Please check the size limit and try again.";
-    }
-    default: {
-      try {
-        const parsed = JSON.parse(body) as {detail?: string};
-        if (parsed.detail) {
-          return parsed.detail;
-        }
-      } catch {
-        const sanitized = body.slice(0, 200);
-        return sanitized || "An unknown error occurred.";
-      }
-
-      return "An unknown error occurred.";
-    }
-  }
-}
 
 function readHttpStatus(value: unknown): number | undefined {
   if (typeof value !== "object" || value === null || !("status" in value)) {

@@ -1,4 +1,4 @@
-# Experimental Service Python Reference Catalog
+# Configuration Service Python Reference Catalog
 
 Owner: `.github/instructions/python.instructions.md`. This catalog holds extensive, repository-specific Python/FastAPI examples,
 anti-patterns, edge cases, and rationale for `sites/exp.arolariu.ro`. It does not define a workflow and it does not restate the service's
@@ -29,7 +29,8 @@ class TargetConfigIndex:
 
 `frozen=True, slots=True` is the repository default for every value object in this service — it prevents accidental mutation of a shared
 snapshot and keeps memory flat. `config/loader.py`'s `ConfigLoaderStats` and `security/authz.py`'s `AuthorizationResult` follow the same
-shape. When you add a new cross-module value, match this pattern rather than returning a loose `dict[str, Any]`.
+shape. When you add a new cross-module value, match this pattern rather than returning a loose `dict[str, Any]`. Response models extend
+`ExpModel` in `models.py`, which is immutable and rejects unknown fields.
 
 `from __future__ import annotations` is the convention for new modules that need deferred annotation evaluation and is present in
 representative runtime modules such as `main.py`, `config/loader.py`, and `security/authz.py`. Several existing health/test modules omit it,
@@ -158,9 +159,10 @@ def get_config_value_endpoint(req: Request, name: str = "") -> JSONResponse:
 `config/catalog.py` registers feature IDs under their **bare** name (`website.commander.enabled`), but two readers resolve different
 snapshot shapes:
 
-- `resolve_config_value` checks the bare key first, then `FeatureManagement:<id>`; it does not inspect Azure feature-flag JSON.
-- `config/loader.py`'s `_resolve_feature_state` checks `FeatureManagement:<id>` first, then `.appconfig.featureflag/<id>` JSON; it does not
-  check the bare key.
+- `resolve_config_value`, used by `/config`, checks the bare key first, then `FeatureManagement:<id>`; it does not inspect Azure
+  feature-flag JSON.
+- `config/loader.py`'s `_resolve_feature_state`, used by `/run-time`, checks `FeatureManagement:<id>` first, then
+  `.appconfig.featureflag/<id>` JSON; it does not check the bare key.
 
 For feature snapshot extraction, an invalid value logs a warning and returns `False` immediately rather than falling through to the next
 representation:
@@ -204,10 +206,11 @@ feature_ids=[
 
 `config/loader.py` selects the startup load path in `_load_config_for_infrastructure(infra)` and the label-scoped path in
 `get_config_for_label`; both resolve the mode through `config.settings.get_runtime_infra_mode()`, which reads `INFRA` (anything other than
-`azure`, such as `local` or `proxy`, loads locally). Do not add another branch that reads `INFRA` directly. Local mode reads `config.json`
-and falls back to `config.template.json` with a warning log — it never raises on a missing file. Azure mode requires
-`AZURE_APPCONFIG_ENDPOINT` and raises `RuntimeError` immediately if it is absent, because a silently-empty snapshot in Azure mode would be a
-worse failure than a fast crash:
+`azure`, such as `local` or `proxy`, loads locally). Do not add another branch that reads `INFRA` directly. Only `security/authz.py` does,
+because it rejects requests when the mode is missing. Local mode reads `config.json` and falls back to `config.template.json` with a warning
+log — it never raises on a missing file. `EXP_LOCAL_CONFIG_PATH` names another file, and an unreadable file gives an empty snapshot and an
+error log. Azure mode requires `AZURE_APPCONFIG_ENDPOINT` and raises `RuntimeError` immediately if it is absent, because a silently-empty
+snapshot in Azure mode would be a worse failure than a fast crash:
 
 ```python
 # sites/exp.arolariu.ro/config/loader.py
@@ -224,7 +227,7 @@ with an empty-string default and no `RuntimeError` guard.
 Refresh is time-based via `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` (`config/settings.py get_refresh_interval_seconds`), and `0` is a valid,
 intentional "disable automatic refresh" value — but only when the caller passes `allow_zero=True`. The default path treats non-positive
 values as invalid and falls back to `DEFAULT_REFRESH_INTERVAL_SECONDS` (300). Reuse `allow_zero` rather than adding a second "is refresh
-disabled" check.
+disabled" check: pass it when you decide whether to reload, and omit it when you report the interval to a caller.
 
 Per-label caching (`get_config_for_label`) only activates in Azure mode and only for `DEVELOPMENT`/`PRODUCTION`; local/proxy mode and
 unknown labels transparently fall back to the default `get_config()` snapshot — a label argument is never an error in local mode, because
@@ -234,7 +237,8 @@ the local JSON file has no concept of labels.
 
 `_config`, `_loaded`, `_last_loaded_at`, and `_load_count` are module-level globals guarded by one `threading.RLock()` (`_config_lock`).
 Every function that reads or writes the snapshot — `load_config`, `get_config`, `update_config_value`, `get_config_stats` — acquires that
-same lock. If you add a new function that touches `_config`, acquire `_config_lock`; do not introduce a second lock or an unguarded read,
+same lock, and so does `get_config_for_label` for its per-label cache. To reload at once, call `load_config()`; there is no separate refresh
+function. If you add a new function that touches `_config`, acquire `_config_lock`; do not introduce a second lock or an unguarded read,
 since FastAPI/uvicorn can serve concurrent requests in the same process.
 
 ## Ruff: satisfying the configured rule set instead of suppressing it
@@ -258,8 +262,9 @@ If a rule genuinely cannot be satisfied for a specific line, that is a Ruff rule
 ## pytest: `*.test.py`, `importlib` mode, and fixture/patch conventions
 
 `pyproject.toml`'s `[tool.pytest.ini_options]` sets `python_files = ["*.test.py"]` and `addopts = "--import-mode=importlib"`. `conftest.py`
-supplies the shared `client` fixture (`fastapi.testclient.TestClient`) for HTTP tests. Existing tests that patch repository configuration
-functions bypass the loader and are test debt, not approved seams for new tests. Keep repository modules real and follow the
+puts every test in local mode with telemetry off and supplies the shared `client` fixture (`fastapi.testclient.TestClient`) for HTTP tests,
+which skips the configuration load at startup. Existing tests that patch repository configuration functions bypass the loader and are test
+debt, not approved seams for new tests. Keep repository modules real and follow the
 [Python pytest guidance](../../skills/code-unit-test/references/python-pytest.md) for external-boundary doubles and their consuming-module
 patch targets.
 

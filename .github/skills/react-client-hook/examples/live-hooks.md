@@ -19,6 +19,9 @@ domain hooks.
 This hook owns blob URL revocation, deduplicates disposal, and uses a latest uploads ref so stable unmount cleanup sees the current queue.
 Inspect which code created each URL before transferring this ownership elsewhere.
 
+For a stable command that reads the latest payload, inspect `sites/arolariu.ro/src/app/domains/invoices/_contexts/DialogContext.tsx`: `open`
+reads its payload from a ref.
+
 ## Route-local animation-frame coalescing
 
 - `sites/arolariu.ro/src/app/domains/invoices/upload-scans/_hooks/useUploadProgressEvents.ts`
@@ -35,6 +38,9 @@ idle); keep those cases when changing it.
 
 This hook demonstrates timer cleanup and a once-per-batch ref. Read the queue reset semantics before changing dependencies; fake timers must
 be restored in tests.
+
+For timers together with stale results, inspect `sites/arolariu.ro/src/app/domains/invoices/_hooks/analysis/useAnalysisSubmission.tsx`: it
+counts request generations and clears its pending timer.
 
 ## Current fetch lifecycle debt
 

@@ -39,7 +39,8 @@ disappear.
 | `src/types` / transport module           | Website-wide public/domain type or runtime trust boundary                          | Component-only props or package-neutral UI types       |
 
 Moving a function into a `use*` file does not make it a Hook. Moving a file under `lib/actions` does not make it a Server Action. Ownership
-is determined by behavior, directives, imports, and consumers.
+is determined by behavior, directives, imports, and consumers. The invoice actions live in `src/app/domains/invoices/_actions/`, an action
+of one route lives in that route's `_actions/` (for example `view-scans/_actions/`), and `src/lib/actions/` holds the website-wide ones.
 
 ## Preserve the Server/Client Graph
 
@@ -104,7 +105,8 @@ For `@arolariu/components`:
 - follow `.github/instructions/components.instructions.md` for composition, React 19 `ref` and accessibility rules;
 - colocate component, focused test, Storybook story, and a CSS Module when the component owns visual presentation;
 - export every supported component and public type from `src/index.ts`;
-- validate both direct implementation imports and the package entry point.
+- validate both direct implementation imports and the package entry point;
+- expect the website to see the change only after a release and a new tarball URL in `sites/arolariu.ro/package.json`.
 
 Moving a component file without its owned style/test/story or forgetting the barrel creates an orphaned or unreachable API even if its local
 test passes. `button.tsx`, `_button-variants.ts`, `button.module.css`, `button.test.tsx`, `button.stories.tsx`, and `src/index.ts` are the

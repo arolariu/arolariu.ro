@@ -59,7 +59,9 @@ description:
 6. Implement the Management contract and only the required flow-forward changes. Keep Foundation services independent, Brokers policy-free,
    and service constructors within the direct-domain-dependency budget.
 7. Match the live sibling's partial-class, TryCatch, validation, Activity, exception, cancellation, asynchronous, and XML-documentation
-   patterns.
+   patterns. Preserve approved validation extension points and add further `*.Validations.cs` partials only when required validation logic
+   needs that boundary, as described in
+   [RFC 2003](../../../docs/rfc/2003-the-standard-implementation.md#validation-and-exception-classification).
 8. Update DTO mapping and bounded-context registration only when the changed contract or a new implementation requires them.
 9. Run the targeted test, then the smallest API build or broader test selection that proves the affected contract.
 
@@ -67,16 +69,17 @@ description:
 
 Load only the resource whose named trigger applies:
 
-| Trigger                                                                                 | Resource                                                                     |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Before choosing or changing an owning layer                                             | [Layer decision table](references/layer-decision-table.md)                   |
-| Adding or changing service exception, cancellation, or Activity behavior                | [Exception and telemetry catalog](references/exception-telemetry-catalog.md) |
-| Ownership, partition, queue, batch, retry, partial, provider, or cross-context behavior | [Backend edge cases](references/backend-edge-cases.md)                       |
-| New behavior crosses more than one layer                                                | [Artifact matrix](checklists/artifact-matrix.md)                             |
-| Before selecting behavior-test categories                                               | [Test matrix](checklists/test-matrix.md)                                     |
-| A live sibling confirms the same stable service or MSTest shape                         | [Service and test patterns](templates/service-and-test-patterns.md)          |
-| Current representative slices are needed to choose a sibling                            | [Live vertical slices](examples/live-vertical-slices.md)                     |
-| A concrete build, test, DI, trace, mapping, serialization, or runtime failure occurs    | [Troubleshooting](references/troubleshooting.md)                             |
+| Trigger                                                                                            | Resource                                                                     |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Before choosing or changing an owning layer, a registration, or a lifetime                         | [Layer decision table](references/layer-decision-table.md)                   |
+| Adding or changing service exception, retained inner exception, cancellation, or Activity behavior | [Exception and telemetry catalog](references/exception-telemetry-catalog.md) |
+| Ownership, partition, queue, batch, retry, partial, provider, or cross-context behavior            | [Backend edge cases](references/backend-edge-cases.md)                       |
+| New behavior crosses more than one layer                                                           | [Artifact matrix](checklists/artifact-matrix.md)                             |
+| Before selecting behavior-test categories                                                          | [Test matrix](checklists/test-matrix.md)                                     |
+| Before writing the failing MSTest                                                                  | [.NET MSTest guidance](../code-unit-test/references/dotnet-mstest.md)        |
+| A live sibling confirms the same stable service or MSTest shape                                    | [Service and test patterns](templates/service-and-test-patterns.md)          |
+| Current representative slices are needed to choose a sibling                                       | [Live vertical slices](examples/live-vertical-slices.md)                     |
+| A concrete build, test, DI, trace, mapping, serialization, or runtime failure occurs               | [Troubleshooting](references/troubleshooting.md)                             |
 
 ## Verification
 

@@ -48,9 +48,11 @@ distinguish business states; “Gets or sets” and “Value one” add no infor
 - For `Task<T>`/`ValueTask<T>`, describe the resulting `T`, not merely “a task.”
 - For non-generic tasks, state what must be complete when the task finishes.
 - Document the `CancellationToken` scope and `<exception cref="OperationCanceledException">` only when cancellation propagates to this
-  caller.
+  caller. Service methods that accept a token normally let it through.
 - Trace The Standard exception classification through the live TryCatch path. Document the exact outer exception exposed at this layer and
-  meaningful inner cause only when callers rely on it.
+  meaningful inner cause only when callers rely on it. The
+  [exception catalog](../../backend-vertical-slice/references/exception-telemetry-catalog.md#which-inner-exception-survives) shows what each
+  layer keeps.
 - Do not document `.ConfigureAwait(false)`, logging calls, or Activity mechanics as API guarantees unless they create an observable
   contract.
 - Nullability in prose, XML, and the C# type must agree. Do not claim `null` for a non-nullable return merely because an older comment did.

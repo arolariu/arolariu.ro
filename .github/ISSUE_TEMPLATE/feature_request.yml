@@ -1,7 +1,7 @@
 name: ✨ Feature Request
 description: Suggest a new feature or enhancement for the application
 title: "[FEATURE] "
-labels: ["enhancement", "needs-triage"]
+labels: ["enhancement"]
 assignees:
   - arolariu
 
@@ -40,6 +40,8 @@ body:
         - Backend API (api.arolariu.ro)
         - Documentation (docs.arolariu.ro)
         - CV Site (cv.arolariu.ro)
+        - Status Page (status.arolariu.ro)
+        - Configuration Service (exp.arolariu.ro)
         - Component Library (packages/components)
         - Infrastructure/DevOps
         - Authentication/Authorization

@@ -27,7 +27,7 @@ const BUILD = resolve(ROOT, "build");
 const SITE_URL = "https://docs.arolariu.ro";
 
 /** Extracted metadata for a single HTML page in the build tree. */
-type Page = {
+export type Page = {
   /** Absolute public URL of the page. */
   url: string;
   /** Title for the index line (derived from `<title>`). */
@@ -91,13 +91,13 @@ function extract(htmlPath: string): Page | null {
 }
 
 /**
- * Render a single `## Section` block with up to 12 bullet entries.
+ * Render a single `## Section` block with up to `limit` bullet entries.
  * Returns an empty string when there's nothing to render so empty
  * sections don't appear in the output.
  */
-function renderSection(title: string, entries: readonly Page[]): string {
+function renderSection(title: string, entries: readonly Page[], limit = 12): string {
   if (entries.length === 0) return "";
-  const lines = entries.slice(0, 12).map((p) => `- [${p.title}](${p.url}): ${p.description || ""}`.trim());
+  const lines = entries.slice(0, limit).map((p) => `- [${p.title}](${p.url}): ${p.description || ""}`.trim());
   return `## ${title}\n${lines.join("\n")}\n`;
 }
 
@@ -106,11 +106,11 @@ function renderSection(title: string, entries: readonly Page[]): string {
  * compose the final `llms.txt` body. The bucketing heuristic keys
  * off each page's `pathFromBuild` prefix.
  */
-function buildShortIndex(pages: readonly Page[]): string {
+export function buildShortIndex(pages: readonly Page[]): string {
   const groups = {
     landing: pages.filter((p) => p.pathFromBuild === "index.html"),
     intro: pages.filter((p) => p.pathFromBuild.startsWith("intro/")),
-    rfc: pages.filter((p) => p.pathFromBuild.startsWith("monorepo/rfc/")),
+    rfc: pages.filter((p) => p.pathFromBuild.startsWith("monorepo/rfc/") && !p.pathFromBuild.startsWith("monorepo/rfc/TEMPLATE")),
     backend: pages.filter((p) => p.pathFromBuild.startsWith("monorepo/backend/")),
     frontend: pages.filter((p) => p.pathFromBuild.startsWith("monorepo/frontend/")),
     dotnet: pages.filter((p) => p.pathFromBuild.startsWith("internals/dotnet/") && p.pathFromBuild.split("/").length <= 3),
@@ -127,7 +127,7 @@ function buildShortIndex(pages: readonly Page[]): string {
     renderSection("Reference — Experimental (Python)", groups.python),
     renderSection("Guides — Backend", groups.backend),
     renderSection("Guides — Frontend", groups.frontend),
-    renderSection("RFCs", groups.rfc),
+    renderSection("RFCs", groups.rfc, groups.rfc.length),
   ]
     .filter(Boolean)
     .join("\n");

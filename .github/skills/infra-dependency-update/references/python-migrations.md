@@ -47,7 +47,8 @@ repository lock/snapshot, or rebuilding an image remains blocked before approval
 3. Change the approved direct specifier in its owning requirements layer.
 4. Resolve/install in a clean isolated environment and inspect all transitive changes before editing source.
 5. Update one compatibility cohort at a time: models/validation, routes/dependencies, telemetry/lifespan, tests/tooling, then container.
-6. Run focused tests and lint after each cohort, then exercise application startup and health/config routes.
+6. Run focused tests and lint after each cohort, then exercise application startup and health/config routes. Locally, `/api/ready` also
+   answers `200` when exp loaded no keys, so check `keysLoaded` too.
 7. Build or otherwise validate production-container dependency installation when runtime packages changed.
 8. Confirm the dev layer still includes the production layer exactly once and no undeclared import is satisfied only by a stale local
    environment.

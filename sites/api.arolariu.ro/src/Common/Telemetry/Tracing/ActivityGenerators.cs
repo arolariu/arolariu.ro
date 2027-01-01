@@ -19,7 +19,7 @@ using System.Diagnostics;
 /// <code>
 /// // Creating a custom activity
 /// using var activity = ActivityGenerators.CommonPackageTracing.StartActivity("ConfigurationLoad");
-/// activity?.SetTag("config.source", "KeyVault");
+/// activity?.SetTag("config.source", "exp");
 /// // Perform configuration loading
 /// activity?.SetStatus(ActivityStatusCode.Ok);
 /// </code>
@@ -28,17 +28,16 @@ public static class ActivityGenerators
 {
   /// <summary>
   /// Activity source for the Common package operations.
-  /// Used to trace shared infrastructure components including configuration, validation, and Key Vault operations.
+  /// Used to trace calls to the exp configuration service.
   /// </summary>
   /// <value>
   /// An <see cref="ActivitySource"/> with the name "arolariu.Backend.Common" for tracing common infrastructure operations.
   /// </value>
   /// <remarks>
   /// This activity source covers:
-  /// - Configuration loading and management
-  /// - Key Vault secret retrieval operations
-  /// - Validation and utility operations
-  /// - Shared service interactions
+  /// - Fetching configuration values from the exp service (<c>exp.config.fetch</c>)
+  /// - The availability check of the exp service (<c>exp.ping</c>)
+  /// - The background refresh cycle of the configuration
   /// </remarks>
   public static readonly ActivitySource CommonPackageTracing = new("arolariu.Backend.Common");
 

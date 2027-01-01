@@ -1,6 +1,6 @@
 # Hook Ownership and Lifecycle Decisions
 
-Use this before implementing a custom hook.
+Use this before implementing a custom hook. The [hook test matrix](../checklists/hook-test-matrix.md) has the matching test cases.
 
 ## Ownership
 
@@ -49,7 +49,7 @@ For each disposable resource, name its owner and terminal event:
 
 Abort is not sufficient by itself: downstream code can still resolve or enter `finally`. Pair cancellation with an invocation token,
 sequence number, or owned signal check before every state commit. Cleanup and supersession aborts are expected outcomes; surface only
-unexpected failures.
+unexpected failures. `sites/arolariu.ro/src/app/domains/invoices/_hooks/analysis/useAnalysisSubmission.tsx` shows the sequence number.
 
 ## Consumer contract
 

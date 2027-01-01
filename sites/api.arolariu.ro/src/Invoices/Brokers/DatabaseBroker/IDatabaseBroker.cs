@@ -17,7 +17,7 @@ using arolariu.Backend.Domain.Invoices.DDD.Entities.Merchants;
 /// business workflow branching, or exception classification beyond direct dependency errors.</para>
 /// <para><b>Responsibilities:</b>
 /// <list type="bullet">
-///   <item><description>Create and conditionally replace invoice and merchant aggregates.</description></item>
+///   <item><description>Create and replace invoice and merchant aggregates.</description></item>
 ///   <item><description>Retrieve single or multiple aggregates (optionally partition-scoped for RU efficiency).</description></item>
 ///   <item><description>Apply soft delete semantics for invoices (and future merchants) by flagging rather than removing.</description></item>
 /// </list></para>
@@ -61,13 +61,15 @@ public interface IDatabaseBroker
   /// Retrieves a single invoice by identifier using either a single point read or a cross-partition (greedy) lookup.
   /// </summary>
   /// <remarks>
-  /// <para>Performs a non-partition-scoped query (higher RU cost). Use the partition-aware overload when the user / owner identifier is available.</para>
-  /// <para>Returns null when not found or soft-deleted.</para>
+  /// <para>With a <paramref name="userIdentifier"/>, performs a point read in that partition. Without one, performs a cross-partition query (higher
+  /// RU cost), so pass the owning user whenever it is known.</para>
+  /// <para>A point read that finds nothing throws <c>InvoiceNotFoundException</c>; a cross-partition query that finds nothing returns null. Both
+  /// throw <c>InvoiceLockedException</c> for a soft-deleted invoice.</para>
   /// </remarks>
   /// <param name="invoiceIdentifier">Invoice aggregate identity (GUID).</param>
   /// <param name="userIdentifier">Partition key. Pass the owning user for a point read; pass null to search across partitions.</param>
   /// <param name="cancellationToken">Cancellation token to abort the operation (required).</param>
-  /// <returns>The matching invoice or null.</returns>
+  /// <returns>The matching invoice, or null when a cross-partition query finds nothing.</returns>
   /// <exception cref="OperationCanceledException">Thrown if the operation is cancelled.</exception>
   ValueTask<Invoice?> ReadInvoiceAsync(Guid invoiceIdentifier, Guid? userIdentifier, CancellationToken cancellationToken);
 

@@ -1,14 +1,14 @@
 ---
-name: Experimental Service Python
-description: Python typing, FastAPI, Ruff, and pytest conventions for the experimental service.
+name: Configuration Service Python
+description: Python typing, FastAPI, Ruff, and pytest conventions for the exp configuration service.
 applyTo: "sites/exp.arolariu.ro/**/*.py,sites/exp.arolariu.ro/config*.json,sites/exp.arolariu.ro/pyproject.toml,sites/exp.arolariu.ro/requirements*.txt"
 ---
 
-# Experimental Service Python
+# Configuration Service Python
 
 ## Scope
 
-Owns Python conventions for `sites/exp.arolariu.ro`.
+Owns Python conventions for `sites/exp.arolariu.ro`, the configuration service.
 
 ## Required Inputs
 
@@ -19,11 +19,12 @@ Owns Python conventions for `sites/exp.arolariu.ro`.
 
 ## Rules
 
-- Type public functions and data boundaries.
+- Type public functions and every value that crosses a module or process boundary.
 - Use PEP 695 aliases where a named alias is needed.
 - Preserve async FastAPI behavior.
 - Validate request and external data at the boundary.
 - Keep route handlers thin and reusable behavior in focused modules.
+- Reuse the existing configuration and feature-flag helpers.
 - Keep feature catalog names bare and apply `FeatureManagement:` only at the storage boundary.
 - Tests use the repository `*.test.py` naming convention.
 - Satisfy the configured Ruff rule set without suppressing diagnostics.
@@ -50,4 +51,4 @@ selection from the service directory.
 
 ## Escalation
 
-Ask before dependencies, public endpoint behavior, auth/security, or storage contract changes.
+Ask before dependencies, public endpoint behavior, auth/security, or storage contract changes, including stored configuration keys.

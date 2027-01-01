@@ -90,14 +90,15 @@ Treat each `"use server"` export as a public RPC boundary. Follow the data in th
 6. map thrown/parser failures to the established result union.
 
 `fetchInvoice.ts` routes successful JSON through `parseInvoiceResponse`/`tryParse`; `types/invoices/transport.ts` owns runtime wire
-validation; `lib/utils.server.ts` owns shared result/error mapping. A TypeScript cast, permissive partial object, or hand-built error shape
-merely moves the failure deeper into the UI. A malformed successful body represents server/client contract drift and remains a server error
-rather than a user input validation error.
+validation; `lib/utils.server.ts` owns shared result/error mapping (`mapHttpStatusToErrorCode`, `createHttpErrorResult`, and
+`createErrorResult`). A TypeScript cast, permissive partial object, or hand-built error shape merely moves the failure deeper into the UI. A
+malformed successful body represents server/client contract drift and remains a server error rather than a user input validation error.
 
-Control only the actual HTTP, Clerk, or provider edge in a regression. Website Vitest aliases that replace `instrumentation.server`,
-`configProxy`, `utils.server`, storage, or user actions with `tests/stubs/**` are migration debt and cannot prove behavior owned by those
-modules. If the real action cannot execute with only its external edge controlled, use a contract or integration boundary and report the
-pressure.
+Control only the actual HTTP, Clerk, or provider edge in a regression. The `server-http` project in `sites/arolariu.ro/vitest.config.ts`
+does this for the real invoice actions: `tests/setup/server-http.ts` substitutes Clerk and `fetch`, and `tests/setup/blob-sdk.ts` the Azure
+SDK. The legacy aliases of the `website` project, which replace `instrumentation.server`, `configProxy`, `utils.server`, storage, or user
+actions with `tests/stubs/**`, are migration debt and cannot prove behavior owned by those modules. If the real action cannot execute with
+only its external edge controlled, use a contract or integration boundary and report the pressure.
 
 ## Store, Persistence, and Hydration Diagnosis
 
@@ -136,8 +137,8 @@ reduced motion, and effect teardown.
 ### Module and singleton lifetime
 
 `sites/cv.arolariu.ro/src/hooks/useTheme.svelte.ts` creates shared state at module evaluation. Browser access must be guarded with
-`$app/environment`, and its test environment must install browser shims before importing the module. The CV setup's module-scope
-`localStorage` is intentional. Moving that setup to `beforeEach` causes collection-time failure before test hooks run.
+`$app/environment`, and its test environment must provide browser APIs before importing the module. The CV suite takes `localStorage` from
+its DOM environment, clears it in `beforeEach`, and re-imports the module after `vi.resetModules()` to test initialization.
 
 Reset singleton state through its public API when possible. Use a fresh module only when import-time initialization itself is the contract,
 and restore any framework shim afterward. A second mount of a documented layout singleton can duplicate global listeners; inspect mount
@@ -160,9 +161,9 @@ regression must control pre-abort, mid-flight abort, body-first completion, the 
 
 For React worker hooks, supply only the browser `Worker` runtime surface while running the real host/protocol. For Node lint/format workers,
 separate the pure dispatch table from Piscina/thread loading and external tool execution. `scripts/workers/lint.worker.test.ts` proves only
-ordered target steps and the root ESLint config's generated-output ignore boundary. `scripts/workers/shell.test.ts` proves the real
-process-availability wrapper. A pass in either does not prove dynamic config import, working directory, structured cloning, or worker
-startup.
+ordered target steps, the CV check step's dispatch and exit code through stand-in CLIs, and the root ESLint config's generated-output ignore
+boundary. `scripts/workers/shell.test.ts` proves the real process-availability wrapper. A pass in either does not prove dynamic config
+import, working directory, structured cloning, or worker startup.
 
 Check that worker inputs and outputs contain cloneable data, not functions, errors with relied-upon prototypes, DOM objects, or repository
 state containers. Verify fail-fast result fields and skipped-step reporting at the worker boundary when those are the symptom.
@@ -181,6 +182,10 @@ Classify these before changing source:
 | Browser API fails during SSR or test collection     | Find module-scope evaluation and add/restore the correct environment guard or external shim         |
 | Generated locale/type artifact is missing           | Fix the source message/key or generator input; do not hand-edit generated output                    |
 | Indexed access or optional field differs by project | Check the nearest merged `tsconfig`; strict flags are not uniform across website and CV             |
+
+`npm run generate -- artifacts i18n` writes the license data and synchronizes `ro.json` and `fr.json` with English. It does not write
+`sites/arolariu.ro/messages/en.d.json.ts`: Next.js creates that ignored file when it loads `next.config.ts` for `dev`, `build`, or
+`typegen`.
 
 Do not solve a module error with a second barrel, broad alias, duplicate implementation, `any`, or a repository-module mock. Fix the owning
 graph or move the regression to the boundary that can load it honestly.

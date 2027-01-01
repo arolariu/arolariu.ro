@@ -39,11 +39,12 @@ tests call that production entry point. The isolated native reset fixture shares
 processes instead of starting real website/API applications.
 
 Data owns invoice-scenario validation, materialization, initialization/write ordering, and provider operations without Aspire dependencies.
-It also owns clear/restore SDK operations and application schema restoration. AppHost retains interactive reset confirmation, native-target
-authorization, repeated live-instance checks, and writer shutdown/restart ordering; Data does not authorize resets. Bootstrap owns the
-guarded command, cancellation, SDK client lifetime, and fixture packaging. AppHost and Bootstrap may reference Data. Identity owns
-loopback-only persona lookup and token creation and remains independent. The helper executables do not reference AppHost or one another.
-They do not adopt the API's Invoices service-layer hierarchy.
+It references the API's `Invoices` and `Core.Auth` projects, so seeded records use the real domain contracts. It also owns clear/restore SDK
+operations and application schema restoration. AppHost retains interactive reset confirmation, native-target authorization, repeated
+live-instance checks, and writer shutdown/restart ordering; Data does not authorize resets. Bootstrap owns the guarded command,
+cancellation, SDK client lifetime, and fixture packaging. AppHost and Bootstrap may reference Data. Identity owns loopback-only persona
+lookup and token creation and remains independent. The helper executables do not reference AppHost or one another. They do not adopt the
+API's Invoices service-layer hierarchy.
 
 Provider operations have one static entry point per capability: `NoSql\NoSqlDataProvider`, `Sql\SqlDataProvider`, and
 `Storage\StorageDataProvider`. They receive caller-owned clients or connection factories rather than keeping global client state. `NoSql` is
@@ -96,9 +97,9 @@ dotnet test tooling\tests\LocalDevelopment.Data.Tests\LocalDevelopment.Data.Test
 dotnet test tooling\tests\LocalDevelopment.Identity.Tests\LocalDevelopment.Identity.Tests.csproj
 ```
 
-Use `--configuration Release` to verify the other build configuration. Check effective MSBuild properties as well as compiler output when
-changing policy. Platform-specific skips are explicit: Windows ACL cases require Windows; Unix permissions and OS-delivered SIGTERM cases
-require a Unix .NET runtime.
+`npm run test:api` runs every test project in `arolariu.slnx` in Release, these included. Use `--configuration Release` to verify the other
+build configuration. Check effective MSBuild properties as well as compiler output when changing policy. Platform-specific skips are
+explicit: Windows ACL cases require Windows; Unix permissions and OS-delivered SIGTERM cases require a Unix .NET runtime.
 
 The SIGTERM test starts the real Bootstrap child against a synthetic loopback storage response. It exercises cancellation without accessing
 real Cosmos/Azurite data. Native graph tests do not start the distributed application.
@@ -153,8 +154,9 @@ version can require downloads through the configured NuGet sources; warm/offline
 existing root commands and engine flags remain unchanged. VS Code's Aspire extension invokes its selected CLI directly, so keep that
 installation aligned with the project's SDK.
 
-AppHost launch currently uses Debug: the SDK's CLI run hook does not forward `--configuration Release` and can fail looking for a Debug
-executable. Release builds and tests remain supported; recheck this launch limitation when upgrading the SDK.
+AppHost launch uses Debug: when the CLI bundle was adopted (SDK 13.6.4), the SDK's CLI run hook did not forward `--configuration Release`
+and could fail looking for a Debug executable. Release builds and tests remain supported; recheck this launch limitation with the current
+SDK and after each upgrade.
 
 Console logging defaults to warnings and errors, with `Aspire.Hosting.DistributedApplication` retained at information level for startup,
 dashboard login, and endpoint announcements. A console-specific default is required because the Aspire CLI's `ASPIRE_LOGLEVEL=Debug`
@@ -165,8 +167,8 @@ future Aspire version adds a stricter filter that the console section does not m
 console-only filter. Other logging providers retain their existing levels; application resource logs remain available in the dashboard.
 
 The existing [VS Code profiles](../.vscode/launch.json) and [tasks](../.vscode/tasks.json) target `tooling\src\AppHost`. Visual Studio uses
-the AppHost project in [the root solution](../arolariu.slnx). Set source or method breakpoints through the debugger's symbol search rather
-than importing line-bound breakpoint XML.
+the AppHost project in [the root solution](../arolariu.slnx); see [.vs/README.md](../.vs/README.md). Set source or method breakpoints
+through the debugger's symbol search rather than importing line-bound breakpoint XML.
 
 | Concern                 | Symbol to inspect                                                                       |
 | ----------------------- | --------------------------------------------------------------------------------------- |
@@ -181,9 +183,9 @@ Exception breakpoints for storage/provider failures or cancellation can help dis
 a bootstrap or readiness breakpoint intentionally leaves dependents waiting; do not interpret that pause as a broken resource gate. Avoid
 inspecting/copying secret values into logs or screenshots.
 
-Configuration generation runs before the dashboard: use AppHost startup output for overlay-generation errors and resource console logs for
-app startup failures. Azurite recovery reattempts only failed idempotent provisioning on health polls; it does not rerun scenario
-initialization/reset or repeat a successful registration.
+Configuration generation runs before the dashboard: use AppHost startup output for overlay-generation errors, such as a missing
+`sites/exp.arolariu.ro/config.docker.json`, and resource console logs for app startup failures. Azurite recovery reattempts only failed
+idempotent provisioning on health polls; it does not rerun scenario initialization/reset or repeat a successful registration.
 
 The website's `/api/health/` probe uses the `API_URL` and `EXP_PROXY_URL` endpoints injected by Aspire. Without explicit overrides, its
 existing Azure/Docker defaults remain in effect. Follow the website's trailing-slash redirect and inspect the final status and dependency

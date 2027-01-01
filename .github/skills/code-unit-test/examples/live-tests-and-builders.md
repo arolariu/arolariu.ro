@@ -116,16 +116,15 @@ behavior. Choose endpoint/mapper integration tests when HTTP results, DI, or mid
 
 **Live source**
 
-- `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Builders/ClassificationTestData.cs`
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Helpers/InvoiceScanTestData.cs`
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Helpers/ReceiptDocumentTestData.cs`
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Builders/InvoiceBuilder.cs`
 
 **Why representative**
 
-The first three helpers encode current classification, scan, and provider record invariants with fixed values. `InvoiceBuilder.cs` is also a
-live inventory source, but it generates random values and is therefore unsuitable for a deterministic regression or exact-boundary assertion
-without explicit overrides.
+The first two helpers encode current scan and provider record invariants with fixed values. `InvoiceBuilder.cs` is also a live inventory
+source, but it generates random values and is therefore unsuitable for a deterministic regression or exact-boundary assertion without
+explicit overrides.
 
 **Inspect**
 

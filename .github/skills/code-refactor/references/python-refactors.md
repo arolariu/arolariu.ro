@@ -34,7 +34,8 @@ Route modules should sequence existing owners:
 Extract repeated request validation, error construction, response assembly, or caller labeling to `api/common.py` only when all affected
 routes have the same contract. Keep target indexes, feature registration, and resolution semantics in `config/catalog.py`; keep
 storage/provider loading, refresh, and caches in `config/loader.py`; keep environment parsing in `config/settings.py`; keep identity policy
-in `security/authz.py`.
+in `security/authz.py`. The configuration registry is private to `config/catalog.py`; other modules look a key up with
+`get_config_definition`.
 
 Do not move business/configuration policy into `main.py` middleware or duplicate middleware-owned headers, request correlation, logging, and
 span enrichment in routers.
@@ -50,7 +51,8 @@ Refactors must preserve:
 - the shared lock around default snapshot state;
 - refresh-disabled behavior when the interval is zero;
 - bare feature IDs in the catalog and storage prefixes at reader boundaries;
-- the intentionally different precedence used by single-value resolution and run-time feature extraction;
+- the intentionally different precedence used by single-value resolution and run-time feature extraction, which the
+  [Python catalog](../../../instructions/references/python.md) documents;
 - false-on-invalid behavior for a present feature representation.
 
 Consolidation is safe only when tests prove the affected readers are semantically equivalent. Similar-looking feature or label code is not

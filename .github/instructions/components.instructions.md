@@ -27,7 +27,7 @@ Owns constraints unique to `@arolariu/components`.
   object-ref ownership.
 - Compose classes with the existing `cn()` helper.
 - Style-owning components use a colocated CSS Module; intentional style-free composition primitives may omit one. Do not use inline style
-  objects.
+  objects, except for the runtime values that [RFC 1006](../../docs/rfc/1006-component-library-architecture.md#styling) allows.
 - Preserve keyboard, focus, disabled, and ARIA behavior.
 - Follow `packages/components/ACCESSIBILITY.md` for applicable WCAG 2.2 A/AA criteria and component/consumer verification boundaries;
   emulated tests do not establish full WCAG conformance.

@@ -4,7 +4,7 @@
 ================================================================================
 
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                                    AZURE SUBSCRIPTION (swedencentral)                                   │
+│                                    AZURE SUBSCRIPTION (francecentral)                                   │
 │  ┌───────────────────────────────────────────────────────────────────────────────────────────────────┐  │
 │  │                                     RESOURCE GROUP (arolariu-rg)                                  │  │
 │  │                                                                                                   │  │
@@ -31,17 +31,17 @@
 │  │  │                                                                                             │  │  │
 │  │  │  ┌─────────────────────────────────────────────────────────────────────────────────────┐   │  │  │
 │  │  │  │                      💻 DEVELOPMENT APP SERVICE PLAN                                │   │  │  │
-│  │  │  │  ┌─────────────────┐                                                                │   │  │  │
-│  │  │  │  │ dev.arolariu.ro │                                                                │   │  │  │
-│  │  │  │  │  (Next.js Dev)  │                                                                │   │  │  │
-│  │  │  │  └─────────────────┘                                                                │   │  │  │
+│  │  │  │  ┌─────────────────┐  ┌─────────────────┐                                           │   │  │  │
+│  │  │  │  │ dev.arolariu.ro │  │ exp-arolariu-ro │                                           │   │  │  │
+│  │  │  │  │  (Next.js Dev)  │  │ (Configuration) │                                           │   │  │  │
+│  │  │  │  └─────────────────┘  └─────────────────┘                                           │   │  │  │
 │  │  │  └─────────────────────────────────────────────────────────────────────────────────────┘   │  │  │
 │  │  │                                                                                             │  │  │
 │  │  │  ┌─────────────────────────────────────────────────────────────────────────────────────┐   │  │  │
 │  │  │  │                         📄 STATIC WEB APPS (Free Tier)                              │   │  │  │
 │  │  │  │  ┌─────────────────┐  ┌─────────────────┐                                           │   │  │  │
 │  │  │  │  │docs.arolariu.ro │  │ cv.arolariu.ro  │                                           │   │  │  │
-│  │  │  │  │    (DocFX)      │  │  (SvelteKit)    │                                           │   │  │  │
+│  │  │  │  │  (Docusaurus)   │  │  (SvelteKit)    │                                           │   │  │  │
 │  │  │  │  └─────────────────┘  └─────────────────┘                                           │   │  │  │
 │  │  │  └─────────────────────────────────────────────────────────────────────────────────────┘   │  │  │
 │  │  └─────────────────────────────────────────────────────────────────────────────────────────────┘  │  │
@@ -58,8 +58,8 @@
 │  │  │                                  ⚙️ CONFIGURATION                                           │  │  │
 │  │  │  ┌─────────────────┐              ┌─────────────────┐                                       │  │  │
 │  │  │  │   Azure Key     │              │ App Configuration│                                      │  │  │
-│  │  │  │    Vault        │◀────────────▶│    Service       │                                      │  │  │
-│  │  │  │  (Secrets)      │              │  (Feature Flags) │                                      │  │  │
+│  │  │  │    Vault        │◀─────────────│    Service       │                                      │  │  │
+│  │  │  │  (Secrets)      │              │  (Key-Values)    │                                      │  │  │
 │  │  │  └─────────────────┘              └─────────────────┘                                       │  │  │
 │  │  └─────────────────────────────────────────────────────────────────────────────────────────────┘  │  │
 │  │                                                                                                   │  │
@@ -74,17 +74,17 @@
 │  │                                                                                                   │  │
 │  │  ┌─────────────────────────────────────────────────────────────────────────────────────────────┐  │  │
 │  │  │                                  📊 OBSERVABILITY                                           │  │  │
-│  │  │  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐                              │  │  │
-│  │  │  │  Log Analytics  │──│  Application    │──│ Managed Grafana │                              │  │  │
-│  │  │  │   Workspace     │  │   Insights      │  │  (Dashboards)   │                              │  │  │
-│  │  │  └─────────────────┘  └─────────────────┘  └─────────────────┘                              │  │  │
+│  │  │  ┌─────────────────┐  ┌─────────────────┐                                                   │  │  │
+│  │  │  │  Log Analytics  │──│  Application    │                                                   │  │  │
+│  │  │  │   Workspace     │  │   Insights      │                                                   │  │  │
+│  │  │  └─────────────────┘  └─────────────────┘                                                   │  │  │
 │  │  └─────────────────────────────────────────────────────────────────────────────────────────────┘  │  │
 │  │                                                                                                   │  │
 │  │  ┌─────────────────────────────────────────────────────────────────────────────────────────────┐  │  │
 │  │  │                                   🤖 AI SERVICES                                            │  │  │
 │  │  │  ┌─────────────────┐              ┌─────────────────┐                                       │  │  │
-│  │  │  │ Azure OpenAI    │              │   AI Foundry    │                                       │  │  │
-│  │  │  │  (GPT Models)   │◀────────────▶│   (ML Hub)      │                                       │  │  │
+│  │  │  │   AI Foundry    │              │ Foundry Project │                                       │  │  │
+│  │  │  │  (AI Services)  │─────────────▶│  (arolariu-ro)  │                                       │  │  │
 │  │  │  └─────────────────┘              └─────────────────┘                                       │  │  │
 │  │  └─────────────────────────────────────────────────────────────────────────────────────────────┘  │  │
 │  │                                                                                                   │  │
@@ -111,14 +111,14 @@
             │                         │                         │
             ▼                         ▼                         ▼
     ┌───────────────┐         ┌───────────────┐         ┌───────────────┐
-    │   Identity    │         │ Configuration │         │    RBAC       │
+    │   Identity    │         │ Configuration │         │      AI       │
     │  Deployment   │         │  Deployment   │         │  Deployment   │
     └───────┬───────┘         └───────┬───────┘         └───────────────┘
-            │                         │                         ▲
-            │                         │                         │
-            ├─────────────────────────┼─────────────────────────┘
             │                         │
-            ▼                         ▼
+            │                         │
+            ├─────────────────────────┼─────────────────────────┐
+            │                         │                         │
+            ▼                         ▼                         ▼
     ┌───────────────┐         ┌───────────────┐         ┌───────────────┐
     │ Observability │         │    Storage    │         │    Compute    │
     │  Deployment   │         │  Deployment   │         │  Deployment   │
@@ -136,9 +136,19 @@
                     │               │               │
                     ▼               ▼               ▼
             ┌───────────────┐ ┌───────────────┐ ┌───────────────┐
-            │    Network    │ │      AI       │ │   Bindings    │
-            │  Deployment   │ │  Deployment   │ │  Deployment   │
+            │    Network    │ │     RBAC      │ │   Bindings    │
+            │  Deployment   │ │    Modules    │ │  Deployment   │
             └───────────────┘ └───────────────┘ └───────────────┘
+
+    Dependencies in facade.bicep:
+
+    Identity, Configuration, AI   none
+    Observability                 Identity, Configuration
+    Storage, Compute              Identity
+    Sites                         Identity, Configuration, Observability, Storage, Compute
+    Network                       Sites
+    Bindings                      Sites, Network, Compute
+    RBAC modules                  Identity and the module of each resource they grant access to
 
 
 ================================================================================
@@ -157,11 +167,10 @@
     │                │ • Infrastructure UAMI Role Assignments                 │
     ├────────────────┼────────────────────────────────────────────────────────┤
     │ Configuration  │ • Azure Key Vault (Secrets)                            │
-    │                │ • App Configuration Service (Feature Flags)            │
+    │                │ • App Configuration Service (Key-Values)               │
     ├────────────────┼────────────────────────────────────────────────────────┤
     │ Observability  │ • Log Analytics Workspace                              │
     │                │ • Application Insights                                 │
-    │                │ • Managed Grafana                                      │
     ├────────────────┼────────────────────────────────────────────────────────┤
     │    Storage     │ • Storage Account (Blobs/Queues/Tables)                │
     │                │ • Container Registry (Docker)                          │
@@ -174,14 +183,15 @@
     │     Sites      │ • arolariu.ro (Next.js Frontend)                       │
     │                │ • api.arolariu.ro (.NET 10 Backend)                    │
     │                │ • dev.arolariu.ro (Development)                        │
-    │                │ • docs.arolariu.ro (DocFX - Static)                    │
+    │                │ • exp-arolariu-ro (Configuration Service)              │
+    │                │ • docs.arolariu.ro (Docusaurus - Static)               │
     │                │ • cv.arolariu.ro (SvelteKit - Static)                  │
     ├────────────────┼────────────────────────────────────────────────────────┤
     │    Network     │ • Azure Front Door (Edge routing + WAF)                │
     │                │ • DNS Zone (arolariu.ro)                               │
     ├────────────────┼────────────────────────────────────────────────────────┤
-    │       AI       │ • Azure OpenAI (GPT Models)                            │
-    │                │ • AI Foundry Hub + Project                             │
+    │       AI       │ • AI Foundry Account (AI Services)                     │
+    │                │ • AI Foundry Project (arolariu-ro)                     │
     ├────────────────┼────────────────────────────────────────────────────────┤
     │   Bindings     │ • Custom Domain Bindings                               │
     │                │ • SSL/TLS Certificate Bindings                         │
@@ -196,17 +206,23 @@
                                        │
                                        ▼
                     ┌──────────────────────────────────────┐
-                    │         Azure Front Door             │
-                    │     (Edge + WAF + Load Balancer)     │
+                    │              DNS Zone                │
+                    │            (arolariu.ro)             │
                     └──────────────────┬───────────────────┘
                                        │
            ┌───────────────┬───────────┴───────────┬───────────────┐
+           │               │                       │               │
+           ▼               │                       │               │
+    ┌─────────────┐        │                       │               │
+    │ Front Door  │        │                       │               │
+    │ (Edge + WAF)│        │                       │               │
+    └──────┬──────┘        │                       │               │
            │               │                       │               │
            ▼               ▼                       ▼               ▼
     ┌─────────────┐ ┌─────────────┐         ┌─────────────┐ ┌─────────────┐
     │arolariu.ro  │ │  api.       │         │docs.        │ │cv.          │
     │ (Frontend)  │ │arolariu.ro  │         │arolariu.ro  │ │arolariu.ro  │
-    │  Next.js    │ │  .NET API   │         │  DocFX      │ │ SvelteKit   │
+    │  Next.js    │ │  .NET API   │         │ Docusaurus  │ │ SvelteKit   │
     └──────┬──────┘ └──────┬──────┘         └─────────────┘ └─────────────┘
            │               │
            │               ├───────────────────────────┐
@@ -219,7 +235,7 @@
            │               │
            │               ▼
            │        ┌─────────────┐
-           │        │ Azure OpenAI│
+           │        │ AI Foundry  │
            │        │ (AI Models) │
            │        └─────────────┘
            │
@@ -230,8 +246,12 @@
     │   (Blobs)   │
     └─────────────┘
 
+    The website and the API read their configuration from exp-arolariu-ro,
+    which reads App Configuration and its Key Vault references.
+
 
 ================================================================================
                         Generated: December 2024
+                        Updated: December 2026
                         Author: arolariu.ro Infrastructure Team
 ================================================================================

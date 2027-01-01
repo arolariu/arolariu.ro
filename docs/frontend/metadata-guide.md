@@ -25,9 +25,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 Page copy comes from the live nested `metadata` message tree. Do not use `__metadata__` or the retired string-namespace translation API.
 
+The base title template turns a page title into `<title> | arolariu.ro`, so leave the site name out of the message. Open Graph and Twitter
+titles are used exactly as passed.
+
 ## Dynamic routes
 
-Current App Router route inputs are promise-backed:
+Current App Router route inputs are promise-backed. No current route reads them in `generateMetadata`; when one needs a parameter, use this
+shape:
 
 ```tsx
 export async function generateMetadata(props: Readonly<PageProps<"/domains/invoices/view-invoice/[id]">>): Promise<Metadata> {
@@ -46,8 +50,11 @@ not leak into metadata for an unauthorized request.
 - description and application identity;
 - icons, manifest, robots, format detection, and other site defaults;
 - propagation of page title/description to Open Graph and Twitter;
-- merging of page-specific Open Graph/Twitter fields;
+- merging of page-specific Open Graph/Twitter fields, one field at a time;
 - current locale and alternate-locale behavior.
+
+Every other field replaces the base value as a whole. A page that passes `robots` or `alternates` therefore passes the complete value, as
+the worker playground does with `robots: "noindex"`.
 
 Do not hand-build a separate route metadata object that copies these defaults.
 
@@ -58,6 +65,8 @@ When a locale is supplied:
 - `openGraph.locale` receives the supplied locale (`en`, `ro`, or `fr`);
 - `openGraph.alternateLocale` maps `en` to `en_US` and `ro` to `ro_RO`;
 - unmapped locales, including current `fr`, fall back to `en_US` for `alternateLocale`.
+
+Without a locale, the base values stay: `openGraph.locale` is `en_US` and `openGraph.alternateLocale` is `["ro_RO"]`.
 
 Adding a French regional mapping requires a source and test change. Do not describe `openGraph.locale` as regionalized when the helper
 stores the short locale there.
@@ -75,11 +84,13 @@ export const metadata: Metadata = {
 };
 ```
 
-Most user-facing routes use localized `generateMetadata`.
+Most user-facing routes use localized `generateMetadata`. The home page is an exception: it exports no metadata and inherits the English
+base object from the root layout.
 
 ## Open Graph and Twitter
 
-Supply title and description once. Add route-specific images or other social fields only as partial overrides:
+Supply title and description once; the helper's type does not accept them inside `openGraph` or `twitter`. Add route-specific images or
+other social fields only as partial overrides:
 
 ```tsx
 return createMetadata({
@@ -93,6 +104,8 @@ return createMetadata({
 ```
 
 Use public, stable URLs and avoid private/customer invoice data.
+
+No current route overrides `alternates` or `openGraph.url`, so every page inherits the site root as its canonical and Open Graph URL.
 
 ## Error and not-found behavior
 
@@ -113,7 +126,8 @@ Test:
 - missing optional values;
 - localized selector paths and locale parity.
 
-After message changes, run the root i18n generator and the smallest website tests/build selected by root guidance.
+`src/metadata.test.ts` covers the helper itself, so extend it when the helper changes. After message changes, run the root i18n generator
+and the smallest website tests/build selected by root guidance.
 
 ## References
 

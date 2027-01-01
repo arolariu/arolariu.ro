@@ -36,7 +36,7 @@ sites/docs.arolariu.ro/
 │                           #             theme-motion.css)
 ├── scripts/
 │   ├── postbuild.ts        # Copies SWA config + emits /llms.txt
-│   ├── generate-llms-txt.ts# Reads built HTML, groups by section, writes llms.txt
+│   ├── generate-llms-txt.ts# Reads built HTML, groups by section, writes llms.txt (lists every RFC)
 │   └── render-og-card.ts   # One-off: SVG → 1200×630 PNG (committed)
 ├── static/
 │   ├── img/                # og-card.{source.svg,png}, favicon.ico
@@ -49,7 +49,8 @@ sites/docs.arolariu.ro/
                             # (gitignored — regenerated on every build)
 ```
 
-Generated content (`_generated/`, `build/`, `.docusaurus/`) is gitignored at the repo root.
+Generated content (`_generated/`, `build/`, `.docusaurus/`) is gitignored at the repo root. Each assembly replaces `_generated/` and
+`docs/monorepo/`, so edit the source, not the copy.
 
 ## Data flow
 
@@ -69,7 +70,7 @@ exp.arolariu.ro            ──pydoc-markdown──────────►
                     postbuild: staticwebapp.config.json + llms.txt
                                   │
                                   ▼
-                     Azure Static Web Apps (prod slot)
+                     Azure Static Web Apps (production)
 ```
 
 The .NET build step itself is a single `dotnet build` invocation against `arolariu.Backend.Core.csproj` — that project is the sole graph
@@ -98,7 +99,8 @@ flavor, set `AROLARIU_DOCS_SITE_ONLY=1` in the shell before starting/building th
 full-reference configuration. Other explicit values fail configuration loading.
 
 The unit suite also runs through the root Nx unit-test target and the hygiene CI docs suite. It checks both the default full-site
-configuration and site-only mode without building or extracting generated references.
+configuration and site-only mode, plus the `llms.txt` index and the BackToTop, DocFeedback, and ReadingProgress components, without building
+or extracting generated references.
 
 Browser coverage is optional: `npm run test:e2e --workspace @arolariu/docs` runs the site-only Chromium checks. Browser installation is not
 part of creation; `PLAYWRIGHT_CHROMIUM_CHANNEL=chrome` can select an already installed compatible Chrome instead. The test owns its local
@@ -118,6 +120,8 @@ dotnet restore sites/api.arolariu.ro/src/Core/arolariu.Backend.Core.csproj
 python -m pip install -r sites/exp.arolariu.ro/requirements-dev.txt
 dotnet tool restore                                                # from repo root
 ```
+
+Assembly runs the `python` on your `PATH`. If `npm run setup` installed the Python packages, activate `sites/exp.arolariu.ro/.venv` first.
 
 `DefaultDocumentation.Console` is declared as a **local** tool in `.config/dotnet-tools.json`, so `dotnet tool restore` is all that is
 needed — there is no global install and nothing to add to `PATH`. The orchestrator invokes it as `dotnet defaultdocumentation` (lowercase;
@@ -151,10 +155,9 @@ Every push to `main` (except pushes that only change top-level `.github/*` files
 
 - **.NET project discovery** (`npm run docs:assemble`): the orchestrator globs `sites/api.arolariu.ro/src/*/*.csproj`, parses
   `<ProjectReference>` entries, and builds only the graph roots so adding a new bounded context doesn't require a hardcoded list update. See
-  `discoverDotnetProjects` + `findDotnetBuildRoots`.
-- **CI restores the API graph root only**. Restoring `arolariu.slnx` breaks Linux runners because the solution includes Visual Studio
-  `.esproj` projects that require `Microsoft.VisualStudio.JavaScript.Sdk`. Generated .NET docs only need the API project graph rooted at
-  `sites/api.arolariu.ro/src/Core/arolariu.Backend.Core.csproj`.
+  `discoverDotnetProjects` + `unreferencedProjects`.
+- **The docs workflow restores the API graph root only**. Generated .NET docs only need the API project graph rooted at
+  `sites/api.arolariu.ro/src/Core/arolariu.Backend.Core.csproj`, not the frontend and tooling projects that `arolariu.slnx` also lists.
 - **Generated docs validation is a deployment gate**. `docs:assemble` fails if any Docusaurus-mounted generated tier is missing or empty.
   Validation counts extractor output only; orchestrator-generated landing pages such as `index.md` / `README.md` do not satisfy the gate.
 - **Broad extractor coverage is intentional**. TypeDoc includes project-owned source trees and excludes tests, stories, generated output,
@@ -168,14 +171,17 @@ Every push to `main` (except pushes that only change top-level `.github/*` files
   so the parser is platform-agnostic.
 - **Mermaid diagrams** render client-side only (theme-mermaid hydrates after initial HTML). Grepping the SSR HTML for `mermaid` is not a
   reliable test — look for the fenced code block source in the client JS chunk.
-- **`docusaurus serve` has a dotted-directory routing bug** that 404s URLs like `/internals/dotnet/arolariu.Backend.Common/`. Azure Static
-  Web Apps (and any neutral static server) serves them correctly. Don't use `docusaurus serve` for smoke-testing the .NET internals tier
-  locally.
+- **`docusaurus serve` and dotted directories**: URLs like `/internals/dotnet/arolariu.Backend.Common/` resolve to their `index.html`, so
+  `docusaurus serve` can smoke-test the .NET internals tier locally. Older `serve-handler` releases returned 404 for them.
+- **`_`-prefixed modules are published**: Docusaurus excludes `_`-prefixed paths by default, so the TypeScript reference plugin sets
+  `exclude: []`. The component library has `_`-prefixed internal modules that other pages link to.
+- **Links in authored pages**: Markdown under the repository's `docs/` folder must not link relatively to files outside `docs/`. The mirror
+  cannot resolve such a link, and an unresolved Markdown link fails the build. Use an absolute GitHub URL.
 
 ### TypeDoc Coverage Limitations
 
-The website TypeDoc extractor (`typedoc.website.json`) excludes the following files/subtrees due to framework-specific type dependencies or
-strict TypeScript compiler requirements:
+The website TypeDoc extractor excludes the following files/subtrees due to framework-specific type dependencies or strict TypeScript
+compiler requirements:
 
 #### Next.js Framework Routes
 
@@ -222,8 +228,9 @@ weakening compiler options. Excluding specific i18n-heavy presentation component
 #### Configuration Notes
 
 - **Module Resolution:** The `files: ["src/types/globals.d.ts"]` entry in `tsconfig.typedoc.json` makes ambient module declarations visible
-  to TypeDoc despite the `**/*.d.ts` exclude pattern. This allows TypeDoc to resolve `*.svg` and `*?raw` imports without requiring
-  source-file changes.
+  to TypeDoc despite the `**/*.d.ts` exclude pattern. This allows TypeDoc to resolve stylesheet (`*.css`, `*.scss`) and `*?raw` imports
+  without requiring source-file changes.
 
-- **Exclusions:** All exclusions are configured in `sites/arolariu.ro/tsconfig.typedoc.json` as the narrowest possible patterns that allow
-  TypeDoc to succeed with strict compiler options intact.
+- **Exclusions:** The exclusions above are configured in `sites/arolariu.ro/tsconfig.typedoc.json` as the narrowest possible patterns that
+  allow TypeDoc to succeed with strict compiler options intact. `typedoc.website.json` separately excludes declarations, tests, stories,
+  dependencies, and generated output.

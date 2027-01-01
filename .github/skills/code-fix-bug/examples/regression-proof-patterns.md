@@ -70,6 +70,7 @@ fields and removed stale fields.
 
 - `sites/api.arolariu.ro/src/Invoices/Services/Foundation/InvoiceStorage/InvoiceStorageFoundationService.Exceptions.cs`
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Foundation/InvoiceStorageFoundationServiceExceptionsTests.cs`
+- `sites/api.arolariu.ro/src/Invoices/Services/Orchestration/InvoiceService/InvoiceOrchestrationService.Exceptions.cs`
 - `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.Exceptions.cs`
 - `sites/api.arolariu.ro/tests/arolariu.Backend.Domain.Tests/Invoices/Services/Management/InvoiceManagementServiceTests.cs`
 - `sites/api.arolariu.ro/src/Invoices/Services/Processing/InvoiceProcessingService.Exceptions.cs`
@@ -78,9 +79,9 @@ fields and removed stale fields.
 **Why representative**
 
 The tests execute the real current layer against an injected direct-layer failure. Foundation wraps the injected Broker exception directly;
-Processing either unwraps one Orchestration layer or retains it depending on the selected classifier; Management marker-scans the chain but
-retains the injected Processing outer. Existing siblings vary in how deeply they assert identity, so the live classifier source is part of
-the contract evidence.
+Orchestration unwraps the Foundation exception to its cause; Processing either unwraps one Orchestration layer or retains it depending on
+the selected classifier; Management marker-scans the chain but retains the injected Processing outer. Existing siblings vary in how deeply
+they assert identity, so the live classifier source is part of the contract evidence.
 
 **Inspect**
 

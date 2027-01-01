@@ -56,10 +56,12 @@ pushes/deletions, or permits direct pushes.
 - **Repository branch/ruleset configuration.** It is managed outside tracked source and can change independently of this document.
 - **Repository-enforced local sandbox settings.** Sandbox and permission configuration is user/enterprise state, not a shared repository
   setting.
-- **CI-side validation of frontmatter / dead refs / version consistency.** Rejected as out-of-scope tooling for this PR.
+- **CI-side validation of frontmatter / dead refs / version consistency.** Rejected as out-of-scope tooling for this PR. The
+  `arolariu-checker` extension checks frontmatter and relative links on demand instead.
 - **Commit signing.** Overkill for solo project.
-- **MCP package provenance.** Workspace MCP commands follow floating package releases and their transitive graphs through `npx`. Native
-  permissions and filesystem roots do not verify package contents or establish supply-chain safety.
+- **MCP package provenance.** Workspace MCP commands start through `cmd /c`, so only on Windows, and follow floating package releases and
+  their transitive graphs through `npx`. Native permissions and filesystem roots do not verify package contents or establish supply-chain
+  safety.
 - **Playwright MCP all-tools scope.** The workspace entry exposes all tools supplied by its floating package. Treat browser automation as
   code-capable, keep native permissions/sandboxing in force, and do not use it against hostile content without an isolated environment.
   Narrowing or pinning it is an MCP/dependency change requiring explicit approval. Verify the active server separately; an existing session
@@ -85,3 +87,4 @@ restricted local policy.
 
 - 2026-05-08: Initial threat model created during agentic codebase hardening PR.
 - 2026-08-26: Updated for Copilot-first configuration, risk-based autonomy, optional CLI extensions, and consolidated governance.
+- 2026-12-31: Noted the on-demand checker and the Windows-only MCP entries.

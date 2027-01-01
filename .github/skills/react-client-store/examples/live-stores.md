@@ -1,6 +1,8 @@
 # Live Store Examples
 
 These are current inspection targets, not static templates. Follow the chain into consumers and tests before deciding.
+[RFC 1005](../../../../docs/rfc/1005-state-management-zustand.md#current-store-inventory) lists every store with its persisted and in-memory
+state.
 
 ## Generic entity-store factory
 
@@ -13,13 +15,14 @@ These are current inspection targets, not static templates. Follow the chain int
 
 ### Why representative
 
-The factory owns generic ID-based CRUD, selection consistency, hydration state, partialized entity persistence, and environment-specific
-devtools wrapping. The storage adapter owns row-level IndexedDB transactions.
+The factory owns generic ID-based CRUD, selection reconciliation on set, update, and remove, hydration state, partialized entity
+persistence, and environment-specific devtools wrapping. The storage adapter owns row-level IndexedDB transactions.
 
 ### Inspect
 
 Verify the requested entity has a stable `id`, the generic action set is sufficient, the table is already supported, and transient fields do
-not belong in the factory. Inspect real storage behavior rather than copying test mocks.
+not belong in the factory. `upsertEntity` does not refresh a selected copy of the entity. Inspect real storage behavior rather than copying
+test mocks.
 
 ## Thin entity stores and consumers
 
@@ -34,7 +37,7 @@ not belong in the factory. Inspect real storage behavior rather than copying tes
 ### Why representative
 
 Invoice and merchant stores configure the generic factory, while the hooks show narrow `useShallow` selectors, hydration-aware loading,
-cached reads, and fresh server-action updates.
+cached reads, and fresh server-action updates. `useInvoices` keeps the stored data when a fetch fails and drops a superseded result.
 
 ### Inspect
 
@@ -56,8 +59,8 @@ while only the scan collection is persisted.
 
 ### Inspect
 
-Check metadata invariants, selection reconciliation, date fields, partialized state, and consumer hydration. Choose a specialized extension
-only when the behavior genuinely exceeds the factory.
+Check metadata invariants, selection reconciliation (`setScans` and `upsertScan` leave `selectedScans` unchanged), date fields, partialized
+state, and consumer hydration. Choose a specialized extension only when the behavior genuinely exceeds the factory.
 
 ## Preferences and browser synchronization
 

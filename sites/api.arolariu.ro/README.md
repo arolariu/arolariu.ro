@@ -75,6 +75,12 @@ Use the standalone API only when full-stack orchestration is unnecessary:
 npm run dev:api
 ```
 
+The standalone API needs exp, SQL Server, Cosmos DB, and Azurite.
+
+Before the first run, set `Endpoints:Observability:Telemetry` to an empty string in the configuration file that exp reads:
+`config.docker.json` for Aspire and selfhost, `config.json` for a standalone exp. The API reads any other value as an Azure Monitor
+connection string, and it stops at startup when the value is not one.
+
 Direct build from the repository root:
 
 ```powershell
@@ -94,12 +100,18 @@ launch profile and the selfhost container serve `http://localhost:5000`.
 | Surface                    | Location                   |
 | -------------------------- | -------------------------- |
 | API                        | `<base URL>`               |
+| Invoices and merchants     | `/rest/v1`                 |
+| Identity                   | `/auth`                    |
 | Swagger UI                 | `<base URL>/`              |
 | Swagger document           | `/swagger/v1/swagger.json` |
 | Microsoft OpenAPI document | `/openapi/v1.json`         |
 | Health                     | `/health`                  |
 
 Derive deployed URLs and route inventories from live configuration and source; do not treat this table as an exhaustive endpoint catalog.
+
+[`playground.http`](./playground.http) holds example requests for an editor with an HTTP client. Under Aspire, Swagger UI can sign you in as
+one of the local personas that the [local environment runbook](../../infra/Local/readme.md) describes. Keep that control limited to local
+development.
 
 ## Tests
 
@@ -123,8 +135,10 @@ Important contract suites include:
 - provider mapping and contract-owned exception translation;
 - telemetry privacy and trace continuity.
 
+[RFC 2003](../../docs/rfc/2003-the-standard-implementation.md#testing-approach) names the test classes for each boundary.
+
 The Postman/Newman collection under this project covers deployed HTTP contracts. Invoke it through the root E2E command so the current
-environment and safety controls are applied.
+environment and safety controls are applied. Without `E2E_TEST_ENVIRONMENT`, it targets production.
 
 For the native Aspire API at `https://localhost:5000`, set `E2E_TEST_ENVIRONMENT=aspire` and provide a local persona token through
 `E2E_TEST_AUTH_TOKEN`, then run `npm run test:e2e:backend` from the repository root. Use only a disposable local stack: the collection ends
@@ -134,17 +148,30 @@ by deleting all invoices for that persona. The `local` profile still targets the
 
 - SQL Server stores ASP.NET Core Identity data.
 - Cosmos DB stores invoice and merchant documents.
-- Azure Blob Storage/Azurite stores invoice scans.
+- Azure Blob Storage/Azurite stores invoice scans. Clients upload them, and the API stores only their address.
 - Azure Queue Storage/Azurite carries durable analysis messages.
-- Document Intelligence, generative AI, and taxonomy providers are isolated behind Brokers.
+- Document Intelligence and generative AI providers are isolated behind Brokers. Category catalogs are embedded resources, not a provider.
+- The [exp configuration service](../exp.arolariu.ro/README.md) supplies the settings. The API does not start without them, and it refreshes
+  them every five minutes. Clients that are created once, such as the Cosmos DB client, keep the value from startup.
 
 Partition selection and provider calls remain in Brokers. Ownership discriminators flow unchanged through Management, Processing,
 Orchestration, and Foundation.
 
+### Category catalogs
+
+Products, merchants, and invoices each have a flat list of 100 numeric category IDs, including `Other`. The API embeds its copies from
+`src/Invoices/Resources/Categories/` and types them with the enums in `src/Invoices/DDD/ValueObjects/Categories/`. The website bundles
+identical copies.
+
+An uncategorized record has the category `null`. In an update request, a missing or `null` category keeps the saved value, and `-1` clears
+it. Never renumber a released ID or use it again. The [development guide](../../DEVELOPMENT.md#invoice-domain-category-catalogs) explains
+how to change a catalog.
+
 ## Observability
 
 The API uses OpenTelemetry Activities, metrics, and source-generated logging. ASP.NET Core and HTTP/database dependencies provide automatic
-instrumentation; the Invoices layers add bounded operation, entity identifier, outcome, and service-layer context.
+instrumentation; Invoices endpoint handlers and the Cosmos DB Broker add bounded operation, entity identifier, outcome, and service-layer
+context. Service-layer Activities are named after their methods and carry only a few extra tags.
 
 Never add OCR text, product or merchant names, prompts, scan URLs, credentials, authorization headers, raw provider responses, or customer
 payloads to telemetry. The current shared exception recorder still emits exception type/message/stack; treat that as existing privacy debt
@@ -155,6 +182,7 @@ See:
 - [`docs/rfc/2002-opentelemetry-backend-observability.md`](../../docs/rfc/2002-opentelemetry-backend-observability.md)
 - [`docs/backend/opentelemetry-guide.md`](../../docs/backend/opentelemetry-guide.md)
 - [`docs/backend/distributed-tracing.md`](../../docs/backend/distributed-tracing.md)
+- [`docs/backend/event-id-registry.md`](../../docs/backend/event-id-registry.md)
 
 ## Documentation
 

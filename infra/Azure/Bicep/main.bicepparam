@@ -5,6 +5,6 @@ param resourceGroupLocation = 'francecentral'
 param resourceGroupAuthor = 'Alexandru-Razvan Olariu <admin@arolariu.ro>'
 
 // Required: Entra ID App Registration client ID for exp.arolariu.ro
-// Create via: az ad app create --display-name "exp-arolariu-ro" --identifier-uris "api://exp-arolariu-ro" --sign-in-audience "AzureADMyOrg"
-// Then copy the appId value here.
+// Create via: az ad app create --display-name "exp-arolariu-ro" --sign-in-audience "AzureADMyOrg"
+// Copy the appId value here, then finish the registration as sites/exp.arolariu.ro/README.md describes.
 param expEntraAppClientId = '<REPLACE_WITH_APP_REGISTRATION_CLIENT_ID>'

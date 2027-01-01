@@ -46,6 +46,7 @@ workflow, or backend API changes.
 | `island.tsx`        | The client-only interaction slice passed the smallest serializable props                                         |
 | `_components/`      | Route-owned pieces not reused elsewhere                                                                          |
 | `src/hooks/`        | Reusable client logic shared across routes                                                                       |
+| `_actions/`         | Server Actions of one domain or route, such as `src/app/domains/invoices/_actions/`                              |
 | `src/lib/actions/`  | Private `server-only` helpers plus client-invoked Server Actions; every `"use server"` export is an RPC boundary |
 
 **Server data versus URL/local/Context/Zustand state** — choose the narrowest owner before writing state:
@@ -57,6 +58,8 @@ workflow, or backend API changes.
 4. Is it shared by a few related components in one mounted subtree? Use Context.
 5. Is it genuinely global client state shared across unrelated mounted route branches or required to persist globally, and does no existing
    store already own it? Only then is a Zustand store in scope, and only an already-approved store may be extended without further approval.
+
+The [state placement table](../skills/react-client-store/references/state-placement-decision-table.md) helps with unclear cases.
 
 **Route-local versus website-shared versus component-library scope**:
 

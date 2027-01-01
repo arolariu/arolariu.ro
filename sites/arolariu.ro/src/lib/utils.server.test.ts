@@ -12,7 +12,6 @@ import {
   createJwtToken,
   fetchWithTimeout,
   mapHttpStatusToErrorCode,
-  parseBackendError,
   verifyJwtToken,
 } from "./utils.server";
 
@@ -576,101 +575,6 @@ describe("fetchWithTimeout - abort timer", () => {
 
     await assertion;
     expect(capturedSignal?.aborted).toBe(true);
-  });
-});
-
-describe("parseBackendError", () => {
-  it("should return specific message for 429 rate limiting", async () => {
-    const message = parseBackendError(429, "{}");
-
-    expect(message).toBe("Too many requests. Please wait a moment and try again.");
-  });
-
-  it("should return specific message for 402 payment required", async () => {
-    const message = parseBackendError(402, "{}");
-
-    expect(message).toBe("This feature requires a paid subscription.");
-  });
-
-  it("should return specific message for 409 conflict", async () => {
-    const message = parseBackendError(409, "{}");
-
-    expect(message).toBe("Conflict: this resource was modified by another user.");
-  });
-
-  it("should return specific message for 413 payload too large", async () => {
-    const message = parseBackendError(413, "{}");
-
-    expect(message).toBe("File is too large. Please check the size limit and try again.");
-  });
-
-  it("should extract maxSize from 413 response body", async () => {
-    const body = JSON.stringify({maxSize: "10MB"});
-    const message = parseBackendError(413, body);
-
-    expect(message).toBe("File is too large. Maximum size is 10MB.");
-  });
-
-  it("should extract detail from 413 response body when no maxSize", async () => {
-    const body = JSON.stringify({detail: "File exceeds the maximum allowed size"});
-    const message = parseBackendError(413, body);
-
-    expect(message).toBe("File exceeds the maximum allowed size");
-  });
-
-  it("should handle malformed JSON in 413 response body", async () => {
-    const message = parseBackendError(413, "not valid json {");
-
-    expect(message).toBe("File is too large. Please check the size limit and try again.");
-  });
-
-  it("should extract detail from JSON response for other status codes", async () => {
-    const body = JSON.stringify({detail: "Custom error message"});
-    const message = parseBackendError(500, body);
-
-    expect(message).toBe("Custom error message");
-  });
-
-  it("should sanitize raw body when JSON parsing fails", async () => {
-    const longBody = "a".repeat(300);
-    const message = parseBackendError(500, longBody);
-
-    expect(message).toHaveLength(200);
-    expect(message).toBe("a".repeat(200));
-  });
-
-  it("should handle empty body gracefully", async () => {
-    const message = parseBackendError(500, "");
-
-    expect(message).toBe("An unknown error occurred.");
-  });
-
-  it("should return fallback message when JSON has no detail field", async () => {
-    const body = JSON.stringify({error: "Something went wrong"});
-    const message = parseBackendError(500, body);
-
-    expect(message).toBe("An unknown error occurred.");
-  });
-
-  it("should handle 400 bad request with detail", async () => {
-    const body = JSON.stringify({detail: "Invalid input format"});
-    const message = parseBackendError(400, body);
-
-    expect(message).toBe("Invalid input format");
-  });
-
-  it("should handle 401 unauthorized with detail", async () => {
-    const body = JSON.stringify({detail: "Token expired"});
-    const message = parseBackendError(401, body);
-
-    expect(message).toBe("Token expired");
-  });
-
-  it("should handle 404 not found with detail", async () => {
-    const body = JSON.stringify({detail: "Resource not found"});
-    const message = parseBackendError(404, body);
-
-    expect(message).toBe("Resource not found");
   });
 });
 
