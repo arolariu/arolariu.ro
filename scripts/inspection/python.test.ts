@@ -192,9 +192,8 @@ async function createPythonFixture(
     pyproject?: string;
     requirements?: string | null;
     includedRequirements?: string;
-    templateConfig?: string | null;
-    dockerConfig?: string | null;
-    aspireConfig?: string | null;
+    exampleConfig?: string | null;
+    localConfig?: string | null;
     /** Scripts consulted before the fixture's own responses. */
     processes?: readonly ScriptedProcess[];
   }> = {},
@@ -226,37 +225,29 @@ async function createPythonFixture(
       resolve(paths.expRoot, "requirements.txt"),
       input.includedRequirements ?? ["requests==2.31.0", "fastapi==0.141.1", ""].join("\n"),
     ),
-    ...(input.templateConfig === null
+    ...(input.exampleConfig === null
       ? []
       : [
           writeFixtureFile(
-            resolve(paths.expRoot, "config.template.json"),
-            input.templateConfig
+            resolve(paths.expRoot, "config.local.example.json"),
+            input.exampleConfig
               ?? JSON.stringify({
-                "Auth:Clerk:SecretKey": "template-secret-value-marker",
-                "Site:Name": "template-site-value-marker",
+                "Auth:Clerk:SecretKey": "example-secret-value-marker",
+                "Site:Name": "example-site-value-marker",
               }),
           ),
         ]),
-    ...(input.dockerConfig === null
+    ...(input.localConfig === null
       ? []
       : [
           writeFixtureFile(
-            resolve(paths.expRoot, "config.docker.json"),
-            input.dockerConfig
+            resolve(paths.expRoot, "config.local.json"),
+            input.localConfig
               ?? JSON.stringify({
-                "Auth:Clerk:SecretKey": "docker-secret-value-marker",
-                "Site:Name": "docker-site-value-marker",
-                "Docker:Only": "docker-only-value-marker",
+                "Auth:Clerk:SecretKey": "local-secret-value-marker",
+                "Site:Name": "local-site-value-marker",
+                "Local:Only": "local-only-value-marker",
               }),
-          ),
-        ]),
-    ...(input.aspireConfig === null
-      ? []
-      : [
-          writeFixtureFile(
-            resolve(paths.expRoot, "config.aspire.json"),
-            input.aspireConfig ?? JSON.stringify({Generated: "aspire-secret-value-marker"}),
           ),
         ]),
     ...(input.createVenv === false ? [] : [writeFixtureFile(actualVenvInterpreter, "placeholder")]),
@@ -1058,12 +1049,11 @@ describe("createPythonProvider", () => {
 
   it("returns key-only configuration parity issues without retaining configuration values", async () => {
     const fixture = await createPythonFixture({
-      templateConfig: JSON.stringify({
-        "Auth:Clerk:SecretKey": "template-secret-marker",
-        "Site:Name": "template-site-marker",
+      exampleConfig: JSON.stringify({
+        "Auth:Clerk:SecretKey": "example-secret-marker",
+        "Site:Name": "example-site-marker",
       }),
-      dockerConfig: JSON.stringify({"Site:Name": "docker-site-marker"}),
-      aspireConfig: '{"Generated":"aspire-secret-marker"',
+      localConfig: JSON.stringify({"Site:Name": "local-site-marker"}),
     });
 
     const outcome = await fixture.provider();
@@ -1071,20 +1061,28 @@ describe("createPythonProvider", () => {
     expect(outcome).toMatchObject({
       kind: "available",
       value: {
-        configurationIssues: [
-          "config.aspire.json is not a valid JSON object.",
-          "config.docker.json is missing required key 'Auth:Clerk:SecretKey'.",
-        ],
+        configurationIssues: ["config.local.json is missing required key 'Auth:Clerk:SecretKey'."],
       },
     });
-    expect(JSON.stringify(outcome)).not.toMatch(/template-secret-marker|template-site-marker|docker-site-marker|aspire-secret-marker/iu);
+    expect(JSON.stringify(outcome)).not.toMatch(/example-secret-marker|example-site-marker|local-site-marker/iu);
   });
 
-  it("treats an absent Aspire overlay as valid while reporting missing required configuration files", async () => {
+  it("reports an unparsable seed file without retaining its contents", async () => {
+    const fixture = await createPythonFixture({localConfig: '{"Site:Name":"local-secret-marker"'});
+
+    const outcome = await fixture.provider();
+
+    expect(outcome).toMatchObject({
+      kind: "available",
+      value: {configurationIssues: ["config.local.json is not a valid JSON object."]},
+    });
+    expect(JSON.stringify(outcome)).not.toContain("local-secret-marker");
+  });
+
+  it("reports missing required configuration files", async () => {
     const fixture = await createPythonFixture({
-      templateConfig: null,
-      dockerConfig: null,
-      aspireConfig: null,
+      exampleConfig: null,
+      localConfig: null,
     });
 
     const outcome = await fixture.provider();
@@ -1092,22 +1090,21 @@ describe("createPythonProvider", () => {
     expect(outcome).toMatchObject({
       kind: "available",
       value: {
-        configurationIssues: ["config.docker.json is missing.", "config.template.json is missing."],
+        configurationIssues: ["config.local.example.json is missing.", "config.local.json is missing."],
       },
     });
   });
 
   it("bounds a large configuration-parity failure without returning values", async () => {
-    const template = Object.fromEntries(
+    const example = Object.fromEntries(
       Array.from({length: 75}, (_, index) => [
         `Config:Key:${index.toString().padStart(3, "0")}`,
         `secret-configuration-value-marker-${String(index)}`,
       ]),
     );
     const fixture = await createPythonFixture({
-      templateConfig: JSON.stringify(template),
-      dockerConfig: "{}",
-      aspireConfig: null,
+      exampleConfig: JSON.stringify(example),
+      localConfig: "{}",
     });
 
     const outcome = await fixture.provider();
@@ -1117,7 +1114,7 @@ describe("createPythonProvider", () => {
       return;
     }
     expect(outcome.value.configurationIssues).toHaveLength(50);
-    expect(outcome.value.configurationIssues[0]).toBe("config.docker.json is missing required key 'Config:Key:000'.");
+    expect(outcome.value.configurationIssues[0]).toBe("config.local.json is missing required key 'Config:Key:000'.");
     expect(outcome.value.configurationIssues.at(-1)).toBe("26 additional configuration issues were omitted.");
     expect(JSON.stringify(outcome)).not.toContain("secret-configuration-value-marker");
   });

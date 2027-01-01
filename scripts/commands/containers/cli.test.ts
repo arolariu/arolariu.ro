@@ -38,7 +38,7 @@ async function run(argv: readonly string[], variables: Readonly<Record<string, s
   const harness = makeTestLayer({
     files: {
       "package.json": JSON.stringify({name: "@arolariu/monorepo"}),
-      "sites/exp.arolariu.ro/config.docker.json": "{}",
+      "sites/exp.arolariu.ro/config.local.json": "{}",
     },
     environment: {variables},
     processes: [{match: () => true, respond: {stdout: "", stderr: "", durationMs: 0}}],
@@ -107,13 +107,15 @@ describe("containers command", () => {
         "run",
         "--rm",
         "-p",
-        "5002:8080",
+        "127.0.0.1:5002:8080",
         "--mount",
-        `type=bind,source=${join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.docker.json")},target=/app/config.docker.json,readonly`,
+        `type=bind,source=${join(repositoryFixtureRoot, "sites", "exp.arolariu.ro", "config.local.json")},target=/app/config.local.json,readonly`,
         "-e",
         "INFRA=local",
         "-e",
-        "EXP_LOCAL_CONFIG_PATH=/app/config.docker.json",
+        "EXP_APPCONFIG_CONNECTION_STRING=Endpoint=http://host.docker.internal:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx",
+        "-e",
+        "EXP_SEED_FILE=/app/config.local.json",
         "arolariu-exp",
       ],
     });

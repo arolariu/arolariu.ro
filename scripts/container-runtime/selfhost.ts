@@ -110,8 +110,8 @@ function assertPersistentSelfhostStorage(
 }
 
 /**
- * Requires the private, gitignored files the start stacks read: the exp `config.docker.json` bind
- * mount and the website `.env` Frontend build secret.
+ * Requires the private, gitignored files the start stacks read: the exp `config.local.json` seed
+ * bind mount and the website `.env` Frontend build secret.
  *
  * @remarks
  * Docker Compose and podman-compose both create a missing bind source as a directory instead of
@@ -128,7 +128,10 @@ function assertSelfhostPrivateConfiguration(): Effect.Effect<
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* resolveRepositoryPaths(import.meta.url);
     const requiredFiles = [
-      {path: join(paths.expRoot, "config.docker.json"), remedy: "Copy sites/exp.arolariu.ro/config.template.json to config.docker.json."},
+      {
+        path: join(paths.expRoot, "config.local.json"),
+        remedy: "Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.",
+      },
       {path: paths.websiteEnvironment, remedy: "Run `npm run setup` to create it."},
     ];
     for (const {path, remedy} of requiredFiles) {
@@ -210,7 +213,9 @@ export function buildLocalStorageBootstrapCommand(): RuntimeCommand {
  *
  * @remarks
  * Keep this value in the shell/session environment only. Do not commit it to `.env` files, VS Code
- * launch profiles, or source control. It stays `Redacted` until the `sqlcmd` call that needs it.
+ * launch profiles, or source control. It stays `Redacted` until the `sqlcmd` call that needs it. The selfhost
+ * exp service interpolates it unescaped into its SQL connection string, so it must not contain `;`, `"` or `'`, and must not start or
+ * end with whitespace, which SqlClient trims from an unquoted value.
  */
 export const getRequiredSqlPassword: Effect.Effect<Redacted.Redacted<string>, ContainerRuntimeError, Environment> = Effect.gen(
   function* () {
@@ -219,6 +224,16 @@ export const getRequiredSqlPassword: Effect.Effect<Redacted.Redacted<string>, Co
     if (sqlPassword === undefined || sqlPassword.trim() === "") {
       return yield* new ContainerRuntimeError({
         message: `${sqlPasswordVariable} environment variable is required for selfhost SQL bootstrap. Set it in your shell/session environment only; do not commit it to .env files, launch profiles, or source control.`,
+      });
+    }
+    if (/[;"']/u.test(sqlPassword)) {
+      return yield* new ContainerRuntimeError({
+        message: `${sqlPasswordVariable} must not contain ';', '"' or "'": exp embeds it unescaped in its SQL connection string.`,
+      });
+    }
+    if (sqlPassword !== sqlPassword.trim()) {
+      return yield* new ContainerRuntimeError({
+        message: `${sqlPasswordVariable} must not start or end with whitespace: exp embeds it unquoted in its SQL connection string, which trims it.`,
       });
     }
     return Redacted.make(sqlPassword);

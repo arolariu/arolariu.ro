@@ -43,9 +43,9 @@ export const SELFHOST_CERTIFICATES: Readonly<Record<string, string>> = {
   "infra/Local/Management/certs/local-key.pem": "local-key",
 };
 
-/** Gitignored exp bind mount and website build secret the start action requires. */
+/** Gitignored exp seed-file bind mount and website build secret the start action requires. */
 export const SELFHOST_PRIVATE_CONFIGURATION: Readonly<Record<string, string>> = {
-  "sites/exp.arolariu.ro/config.docker.json": "{}",
+  "sites/exp.arolariu.ro/config.local.json": "{}",
   "sites/arolariu.ro/.env": "SITE_ENV=DEVELOPMENT",
 };
 

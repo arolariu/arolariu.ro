@@ -55,6 +55,7 @@ npm run dev:selfhost:stop -- --engine podman
 npm run dev:website
 npm run dev:api
 npm run dev:cv
+npm run dev:config-store
 npm run dev:exp
 npm run dev:docs
 npm run dev:status
@@ -307,12 +308,12 @@ this system is `.github/docs/ai-customization-guide.md`.
 
 ## Troubleshooting
 
-| Problem                               | Action                                                                                  |
-| ------------------------------------- | --------------------------------------------------------------------------------------- |
-| Build reports missing generated files | Run `npm run generate -- artifacts gql i18n`                                            |
-| Missing translations                  | Run `npm run generate:i18n`                                                             |
-| API is unavailable                    | Run `npm run dev` (Aspire); standalone `npm run dev:api` also needs `npm run dev:exp`   |
-| Shared component import fails         | Verify `packages/components/src/index.ts`                                               |
-| .NET warnings fail the build          | Fix the warning; do not suppress it                                                     |
-| Public C# API fails CS1591            | Add the required XML documentation                                                      |
-| Copilot extension fails               | Inspect it with Copilot CLI extension management; source presence is not runtime health |
+| Problem                               | Action                                                                                                               |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Build reports missing generated files | Run `npm run generate -- artifacts gql i18n`                                                                         |
+| Missing translations                  | Run `npm run generate:i18n`                                                                                          |
+| API is unavailable                    | Run `npm run dev` (Aspire); standalone `npm run dev:api` also needs `npm run dev:config-store` and `npm run dev:exp` |
+| Shared component import fails         | Verify `packages/components/src/index.ts`                                                                            |
+| .NET warnings fail the build          | Fix the warning; do not suppress it                                                                                  |
+| Public C# API fails CS1591            | Add the required XML documentation                                                                                   |
+| Copilot extension fails               | Inspect it with Copilot CLI extension management; source presence is not runtime health                              |

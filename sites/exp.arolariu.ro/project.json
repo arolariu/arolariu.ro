@@ -10,7 +10,9 @@
         "command": "python -m uvicorn main:app --reload --host 127.0.0.1 --port 5002",
         "cwd": "sites/exp.arolariu.ro",
         "env": {
-          "INFRA": "local"
+          "INFRA": "local",
+          "EXP_APPCONFIG_CONNECTION_STRING": "Endpoint=http://localhost:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx",
+          "EXP_SEED_FILE": "config.local.json"
         }
       }
     },

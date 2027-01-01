@@ -204,10 +204,10 @@ feature_ids=[
 
 `config/loader.py` selects the startup load path in `_load_config_for_infrastructure(infra)` and the label-scoped path in
 `get_config_for_label`; both resolve the mode through `config.settings.get_runtime_infra_mode()`, which reads `INFRA` (anything other than
-`azure`, such as `local` or `proxy`, loads locally). Do not add another branch that reads `INFRA` directly. Local mode reads `config.json`
-and falls back to `config.template.json` with a warning log — it never raises on a missing file. Azure mode requires
-`AZURE_APPCONFIG_ENDPOINT` and raises `RuntimeError` immediately if it is absent, because a silently-empty snapshot in Azure mode would be a
-worse failure than a fast crash:
+`azure`, such as `local` or `proxy`, loads from the local App Configuration emulator). Do not add another branch that reads `INFRA`
+directly. Local mode requires `EXP_APPCONFIG_CONNECTION_STRING` and raises `RuntimeError` when it is absent — there is no JSON file
+fallback, because a silently-empty or stale snapshot would hide a broken store. Azure mode requires `AZURE_APPCONFIG_ENDPOINT` and raises
+`RuntimeError` immediately if it is absent, because a silently-empty snapshot in Azure mode would be a worse failure than a fast crash:
 
 ```python
 # sites/exp.arolariu.ro/config/loader.py
@@ -233,9 +233,9 @@ the local JSON file has no concept of labels.
 ### Edge case: concurrent access to the process-global snapshot
 
 `_config`, `_loaded`, `_last_loaded_at`, and `_load_count` are module-level globals guarded by one `threading.RLock()` (`_config_lock`).
-Every function that reads or writes the snapshot — `load_config`, `get_config`, `update_config_value`, `get_config_stats` — acquires that
-same lock. If you add a new function that touches `_config`, acquire `_config_lock`; do not introduce a second lock or an unguarded read,
-since FastAPI/uvicorn can serve concurrent requests in the same process.
+Every function that reads or writes the snapshot — `load_config`, `get_config`, `refresh_config`, `get_config_stats` — acquires that same
+lock. If you add a new function that touches `_config`, acquire `_config_lock`; do not introduce a second lock or an unguarded read, since
+FastAPI/uvicorn can serve concurrent requests in the same process.
 
 ## Ruff: satisfying the configured rule set instead of suppressing it
 

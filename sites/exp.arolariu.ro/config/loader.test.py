@@ -72,62 +72,6 @@ class TestGetConfigSection:
         assert "Common:Auth" not in result
 
 
-class TestLoadLocalConfig:
-    def test_loads_explicit_local_config_path(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "local-config.json"
-        payload = {"Auth:JWT:Issuer": "https://example.test"}
-        config_path.write_text(json.dumps(payload), encoding="utf-8")
-
-        monkeypatch.setenv("EXP_LOCAL_CONFIG_PATH", str(config_path))
-
-        from config.loader import _load_local_config
-
-        result = _load_local_config()
-        assert result["Auth:JWT:Issuer"] == "https://example.test"
-
-    def test_loads_default_service_root_config_when_override_is_not_set(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "config.json"
-        config_path.write_text(json.dumps({"Endpoints:Service:Api": "http://exp"}), encoding="utf-8")
-        monkeypatch.delenv("EXP_LOCAL_CONFIG_PATH", raising=False)
-
-        import config.loader as config_loader
-
-        monkeypatch.setattr(config_loader, "_service_root", lambda: tmp_path)
-
-        result = config_loader._load_local_config()
-        assert result["Endpoints:Service:Api"] == "http://exp"
-
-    def test_returns_empty_dict_for_malformed_json(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "broken-config.json"
-        config_path.write_text("{ invalid json", encoding="utf-8")
-        monkeypatch.setenv("EXP_LOCAL_CONFIG_PATH", str(config_path))
-
-        from config.loader import _load_local_config
-
-        assert _load_local_config() == {}
-
-    def test_returns_empty_dict_for_non_object_payload(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "array-config.json"
-        config_path.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
-        monkeypatch.setenv("EXP_LOCAL_CONFIG_PATH", str(config_path))
-
-        from config.loader import _load_local_config
-
-        assert _load_local_config() == {}
-
-    def test_normalizes_local_config_values_to_strings(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "typed-config.json"
-        payload = {"Feature:Enabled": True, "Feature:Limit": 5}
-        config_path.write_text(json.dumps(payload), encoding="utf-8")
-        monkeypatch.setenv("EXP_LOCAL_CONFIG_PATH", str(config_path))
-
-        from config.loader import _load_local_config
-
-        result = _load_local_config()
-        assert result["Feature:Enabled"] == "True"
-        assert result["Feature:Limit"] == "5"
-
-
 class TestEmulatorMode:
     def test_local_with_connection_string_loads_emulator_snapshot(self, appconfig, monkeypatch):
         import config.loader as config_loader
@@ -146,14 +90,11 @@ class TestEmulatorMode:
 
         assert config_loader.load_config() == {"Site:Name": "dev.arolariu.ro"}
 
-    def test_local_without_connection_string_keeps_json_path(self, tmp_path, monkeypatch):
+    def test_local_without_connection_string_raises(self):
         import config.loader as config_loader
 
-        config_path = tmp_path / "config.json"
-        config_path.write_text(json.dumps({"Site:Name": "from-json"}), encoding="utf-8")
-        monkeypatch.setenv("EXP_LOCAL_CONFIG_PATH", str(config_path))
-
-        assert config_loader.load_config() == {"Site:Name": "from-json"}
+        with pytest.raises(RuntimeError, match="EXP_APPCONFIG_CONNECTION_STRING is required when INFRA=local"):
+            config_loader.load_config()
 
     def test_get_config_for_label_serves_the_single_local_label_for_any_label(self, appconfig):
         import config.loader as config_loader
@@ -164,13 +105,11 @@ class TestEmulatorMode:
         assert config_loader.get_config_for_label("production") == {"Site:Name": "dev.arolariu.ro"}
         assert config_loader.get_config_for_label("DEVELOPMENT") == {"Site:Name": "dev.arolariu.ro"}
 
-    def test_get_config_for_label_ignores_the_label_without_a_label_aware_store(self, monkeypatch):
+    def test_get_config_for_label_without_a_store_fails_instead_of_returning_the_default_snapshot(self):
         import config.loader as config_loader
 
-        config_loader._config = {"Site:Name": "default"}
-        config_loader._loaded = True
-
-        assert config_loader.get_config_for_label("PRODUCTION") == {"Site:Name": "default"}
+        with pytest.raises(RuntimeError, match="EXP_APPCONFIG_CONNECTION_STRING is required when INFRA=local"):
+            config_loader.get_config_for_label("PRODUCTION")
 
 
 class TestAzureLabels:
@@ -226,7 +165,7 @@ class TestRefreshInterval:
         config_loader._loaded = True
         config_loader._last_loaded_at = 0.0
         monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "10")
-        monkeypatch.setattr(config_loader, "_load_local_config", lambda: {"x": "2"})
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", lambda infra: {"x": "2"})
         monkeypatch.setattr(config_loader, "_is_refresh_due", lambda current_time=None: True)
         monkeypatch.setenv("INFRA", "local")
 

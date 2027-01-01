@@ -3,6 +3,7 @@
 # - Microsoft NoSQL Server (CosmosDB);
 # - Azure Storage Emulator (Azurite for blob storage);
 # - Redis Cache Server;
+# - Azure App Configuration emulator (the store behind exp.arolariu.ro);
 
 name: "arolariu-storage"
 
@@ -13,6 +14,8 @@ volumes:
     name: arolariu-selfhost-mssql-data
   cosmos-data:
     name: arolariu-selfhost-cosmos-data
+  appconfig-data:
+    name: arolariu-selfhost-appconfig-1.2.0
 
 networks:
   default: {}
@@ -141,6 +144,28 @@ services:
       - "traefik.http.routers.redis.entrypoints=websecure"
       - "traefik.http.routers.redis.tls=true"
 
+  appconfig:
+    # Local Azure App Configuration emulator: the store exp reads and seeds. The image is distroless
+    # (no shell), so it has no healthcheck. The credential is a committed, non-secret loopback value. It shares the
+    # selfhost profile with exp so a storage-only "up" does not take host port 8483 from the standalone store or Aspire.
+    profiles: [selfhost]
+    image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000"
+    container_name: "appconfig"
+    environment:
+      Tenant__HmacSha256Enabled: "true"
+      Tenant__AccessKeys__0__Id: "arolariu-local"
+      Tenant__AccessKeys__0__Secret: "bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx"
+      Tenant__AnonymousAuthEnabled: "true"
+      Authentication__Anonymous__AnonymousUserRole: "Owner"
+    ports:
+      - "127.0.0.1:8483:8483" # App Configuration emulator REST endpoint
+    volumes:
+      - "appconfig-data:/app/.aace"
+    networks:
+      - arolariu-network
+      - default
+    restart: "unless-stopped"
+
   exp:
     profiles: [selfhost]
     build:
@@ -148,13 +173,32 @@ services:
       dockerfile: infra/containers/Dockerfile.exp
     container_name: exp-arolariu-ro
     ports:
-      - "5002:8080"
+      # Loopback only: the admin UI and its API are unauthenticated outside Azure mode and now write a persistent store.
+      - "127.0.0.1:5002:8080"
     environment:
       - INFRA=local
       - EXP_CONFIG_REFRESH_INTERVAL_SECONDS=300
-      - EXP_LOCAL_CONFIG_PATH=/app/config.docker.json
+      # Committed, non-secret loopback credential of the local emulator (see the appconfig service).
+      - EXP_APPCONFIG_CONNECTION_STRING=Endpoint=http://appconfig:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx
+      - EXP_SEED_FILE=/app/config.local.json
+      # The seed file holds host-perspective values; the containers reach each other by service name. exp upserts these on
+      # every start, as the AppHost does for Aspire, so the endpoints track the running stack. The Cosmos key is the
+      # emulator's published well-known key, and the SQL password is the SQL container's own MSSQL_SA_PASSWORD. The ":-" default
+      # keeps "down" and "config" valid when the variable is unset; "up" is always run by the wrapper that provides it.
+      - EXP_SEED_OVERRIDE__Endpoints__Service__Api=http://api:8080
+      # The website is the published container, served over plain HTTP at the browser-facing origin (not a service name).
+      - EXP_SEED_OVERRIDE__Site__Url=http://localhost:3000
+      - EXP_SEED_OVERRIDE__Endpoints__Storage__Blob=http://azurite:10000/devstoreaccount1
+      # Kept on one line: Prettier would fold this value at the space in "User Id".
+      # prettier-ignore
+      - EXP_SEED_OVERRIDE__Endpoints__Database__SQL=Server=mssql,1433;Database=arolariu-sql;User Id=sa;Password=${MSSQL_SA_PASSWORD:-};Encrypt=False;TrustServerCertificate=true;
+      - EXP_SEED_OVERRIDE__Endpoints__Database__NoSQL=AccountEndpoint=http://cosmosdb:8081/;AccountKey=C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==;
     volumes:
-      - "../../../sites/exp.arolariu.ro/config.docker.json:/app/config.docker.json:ro"
+      - "../../../sites/exp.arolariu.ro/config.local.json:/app/config.local.json:ro"
+    depends_on:
+      - appconfig
+    # The emulator image has no shell, so a healthcheck is impossible; exp retries until the emulator is up.
+    restart: "on-failure:10"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/ready', timeout=5)"]
       interval: 30s

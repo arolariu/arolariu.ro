@@ -41,6 +41,8 @@
     "dev:aspire:podman": "node scripts/cli.ts dev aspire --engine podman",
     "dev:aspire:rancher": "node scripts/cli.ts dev aspire --engine rancher",
     "dev:components": "nx run components:dev",
+    "dev:config-store": "node scripts/cli.ts containers compose --file infra/Local/ConfigStore/docker-compose.yml -- up -d",
+    "dev:config-store:stop": "node scripts/cli.ts containers compose --file infra/Local/ConfigStore/docker-compose.yml -- down",
     "dev:cv": "nx run cv:dev",
     "dev:docs": "nx run docs:dev",
     "dev:exp": "nx run exp:dev",

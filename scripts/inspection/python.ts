@@ -1150,21 +1150,18 @@ function readConfigurationDocument(path: string, canonicalRoot: string): Effect.
 
 function inspectConfiguration(paths: RepositoryPaths, canonicalRoot: string): Effect.Effect<readonly string[], never, ReadOnlyFiles> {
   return Effect.gen(function* () {
-    const [template, docker, aspire] = yield* Effect.all(
+    const [example, local] = yield* Effect.all(
       [
-        readConfigurationDocument(resolve(paths.expRoot, "config.template.json"), canonicalRoot),
-        readConfigurationDocument(resolve(paths.expRoot, "config.docker.json"), canonicalRoot),
-        readConfigurationDocument(resolve(paths.expRoot, "config.aspire.json"), canonicalRoot),
+        readConfigurationDocument(resolve(paths.expRoot, "config.local.example.json"), canonicalRoot),
+        readConfigurationDocument(resolve(paths.expRoot, "config.local.json"), canonicalRoot),
       ],
       {concurrency: "unbounded"},
     );
 
     const issues: string[] = [];
-    const appendDocumentIssue = (name: string, document: ConfigurationDocument, optional: boolean): void => {
+    const appendDocumentIssue = (name: string, document: ConfigurationDocument): void => {
       if (document.kind === "missing") {
-        if (!optional) {
-          issues.push(`${name} is missing.`);
-        }
+        issues.push(`${name} is missing.`);
       } else if (document.kind === "unavailable") {
         issues.push(`${name} could not be read.`);
       } else if (document.kind === "invalid") {
@@ -1172,15 +1169,14 @@ function inspectConfiguration(paths: RepositoryPaths, canonicalRoot: string): Ef
       }
     };
 
-    appendDocumentIssue("config.template.json", template, false);
-    appendDocumentIssue("config.docker.json", docker, false);
-    appendDocumentIssue("config.aspire.json", aspire, true);
+    appendDocumentIssue("config.local.example.json", example);
+    appendDocumentIssue("config.local.json", local);
 
-    if (template.kind === "available" && docker.kind === "available") {
-      const dockerKeys = new Set(docker.keys);
-      for (const key of [...template.keys].sort(compareText)) {
-        if (!dockerKeys.has(key)) {
-          issues.push(`config.docker.json is missing required key '${key}'.`);
+    if (example.kind === "available" && local.kind === "available") {
+      const localKeys = new Set(local.keys);
+      for (const key of [...example.keys].sort(compareText)) {
+        if (!localKeys.has(key)) {
+          issues.push(`config.local.json is missing required key '${key}'.`);
         }
       }
     }

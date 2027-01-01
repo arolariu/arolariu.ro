@@ -21,10 +21,10 @@ examples, not an exhaustive inventory.
 - Tests use `*.test.py`, not `test_*.py`.
 - Feature flags use bare catalog names and the `FeatureManagement:` storage prefix.
 - `requirements-dev.txt` includes `requirements.txt`; install one, not both.
-- Local mode with `EXP_APPCONFIG_CONNECTION_STRING` reads the App Configuration emulator's single label, `LOCAL_LABEL` (`DEVELOPMENT`), for
-  every caller; `config/emulator.py` owns seeding from `config.local.json` (add-missing for developer keys, upsert for
-  `EXP_SEED_OVERRIDE__*` keys). `config.local.example.json` is the committed example; the JSON loader without a connection string is
-  deprecated.
+- Local mode (`INFRA=local`) requires `EXP_APPCONFIG_CONNECTION_STRING` and reads the App Configuration emulator's single label,
+  `LOCAL_LABEL` (`DEVELOPMENT`), for every caller; there is no JSON loader, and a missing connection string fails startup.
+  `config/emulator.py` owns seeding from `config.local.json` (add-missing for developer keys, upsert for `EXP_SEED_OVERRIDE__*` keys).
+  `config.local.example.json` is the committed example.
 - Tests reach the emulator only through the `appconfig` fixture in `conftest.py`, which fakes the SDK client at `_create_client`. Blocking
   SDK calls reached from async handlers run through `run_in_threadpool`.
 
@@ -39,11 +39,15 @@ python -m pytest -q
 
 ## Development
 
-Prefer the exp development command owned by root `AGENTS.md`; its Nx target sets `INFRA=local` and listens on port 5002. A direct run from
-`sites/exp.arolariu.ro` must set `INFRA` itself because `/api/v1/*` authorization returns `500` when it is unset:
+Prefer the exp development command owned by root `AGENTS.md`; its Nx target sets `INFRA=local`, the emulator connection string and seed
+file, and listens on port 5002. Start the emulator first with `npm run dev:config-store`. A direct run from `sites/exp.arolariu.ro` must set
+`INFRA`, `EXP_APPCONFIG_CONNECTION_STRING` and `EXP_SEED_FILE` itself (see the README); `/api/v1/*` authorization returns `500` when `INFRA`
+is unset, and without the seed file an empty emulator serves no configuration:
 
 ```powershell
 pip install -r requirements-dev.txt
 $env:INFRA = "local"
+$env:EXP_APPCONFIG_CONNECTION_STRING = "Endpoint=http://localhost:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx"
+$env:EXP_SEED_FILE = "config.local.json"
 python -m uvicorn main:app --reload --port 5002
 ```

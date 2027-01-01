@@ -215,6 +215,42 @@ describe("getRequiredSqlPassword", () => {
       makeTestLayer({environment: {variables: value === undefined ? {} : {MSSQL_SA_PASSWORD: value}}}).layer,
     );
   }
+
+  // The password is interpolated into exp's SQL connection string, so these characters would split or quote it.
+  for (const unsafe of ["pa;ss", 'pa"ss', "pa'ss"]) {
+    effectTest(
+      `rejects a SQL password that cannot be embedded in a connection string (${JSON.stringify(unsafe)})`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(getRequiredSqlPassword);
+
+          // Assert
+          expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
+          expect(error.message).toContain("must not contain");
+          expect(error.message).not.toContain(unsafe);
+        }),
+      makeTestLayer({environment: {variables: {MSSQL_SA_PASSWORD: unsafe}}}).layer,
+    );
+  }
+
+  // SqlClient trims an unquoted connection-string value, so padding would reach SQL Server intact but not the API.
+  for (const padded of [" StrongPass123!", "StrongPass123! ", "\tStrongPass123!"]) {
+    effectTest(
+      `rejects a SQL password with leading or trailing whitespace (${JSON.stringify(padded)})`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(getRequiredSqlPassword);
+
+          // Assert
+          expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
+          expect(error.message).toContain("must not start or end with whitespace");
+          expect(error.message).not.toContain("StrongPass123!");
+        }),
+      makeTestLayer({environment: {variables: {MSSQL_SA_PASSWORD: padded}}}).layer,
+    );
+  }
 });
 
 describe("runSelfhost start", () => {
@@ -378,9 +414,9 @@ describe("runSelfhost start", () => {
 
   for (const {name, missing, expected} of [
     {
-      name: "exp Docker configuration",
-      missing: "sites/exp.arolariu.ro/config.docker.json",
-      expected: "Copy sites/exp.arolariu.ro/config.template.json to config.docker.json.",
+      name: "exp local configuration seed",
+      missing: "sites/exp.arolariu.ro/config.local.json",
+      expected: "Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.",
     },
     {name: "website build secret", missing: "sites/arolariu.ro/.env", expected: "Run `npm run setup` to create it."},
   ]) {
@@ -408,7 +444,7 @@ describe("runSelfhost start", () => {
     "rejects a private configuration path that a container engine turned into a directory",
     {
       privateConfiguration: {
-        "sites/exp.arolariu.ro/config.docker.json/created-by-engine": "",
+        "sites/exp.arolariu.ro/config.local.json/created-by-engine": "",
         "sites/arolariu.ro/.env": "SITE_ENV=DEVELOPMENT",
       },
     },
@@ -420,8 +456,8 @@ describe("runSelfhost start", () => {
         // Assert
         expect(error).toMatchObject({_tag: "ContainerRuntimeError"});
         expect(error.message.replaceAll("\\", "/")).toContain("Private runtime configuration must be a file: ");
-        expect(error.message.replaceAll("\\", "/")).toContain("sites/exp.arolariu.ro/config.docker.json");
-        expect(error.message).toContain("Remove it, then: Copy sites/exp.arolariu.ro/config.template.json to config.docker.json.");
+        expect(error.message.replaceAll("\\", "/")).toContain("sites/exp.arolariu.ro/config.local.json");
+        expect(error.message).toContain("Remove it, then: Copy sites/exp.arolariu.ro/config.local.example.json to config.local.json.");
         expect(formatCalls(fixture)).toHaveLength(podmanPreflightProbeCount + 1);
         expect(fixture.harness.httpCalls()).toEqual([]);
       }),

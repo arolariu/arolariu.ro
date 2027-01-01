@@ -23,16 +23,6 @@ def get_appconfig_connection_string() -> str | None:
     return os.getenv("EXP_APPCONFIG_CONNECTION_STRING", "").strip() or None
 
 
-def supports_label_selection() -> bool:
-    """Return whether requests may be routed through :func:`config.loader.get_config_for_label`.
-
-    Azure App Configuration serves each label separately. The local emulator holds a single label and
-    ``get_config_for_label`` answers every requested label from it; the legacy local JSON file has no labels.
-    """
-
-    return get_runtime_infra_mode() == "azure" or get_appconfig_connection_string() is not None
-
-
 def get_refresh_interval_seconds(*, allow_zero: bool = False) -> int:
     """Return the configured snapshot refresh interval in seconds.
 
