@@ -12,6 +12,7 @@ import {Effect} from "effect";
 import type {HttpClient} from "effect/http";
 
 import type {Environment} from "../../platform/Environment.ts";
+import type {Sink} from "../../platform/Output.ts";
 import {Process, type ProcessError} from "../../platform/Process.ts";
 import {fetchWebsiteBuildEnvironmentWithRetry, type ExpLabel} from "./env.ts";
 import type {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
@@ -29,7 +30,7 @@ import {resolveBuildMetadata} from "./metadata.ts";
 export function runWithBuildEnvironment(
   label: ExpLabel,
   command: readonly [string, ...string[]],
-): Effect.Effect<void, ExpUnavailable | ExpBuildConfigurationInvalid | ProcessError, Environment | HttpClient.HttpClient | Process> {
+): Effect.Effect<void, ExpUnavailable | ExpBuildConfigurationInvalid | ProcessError, Environment | HttpClient.HttpClient | Process | Sink> {
   return Effect.gen(function* () {
     const buildEnvironment = yield* fetchWebsiteBuildEnvironmentWithRetry(label);
     const metadata = yield* resolveBuildMetadata;

@@ -16,6 +16,7 @@ import {HttpClient, HttpClientRequest} from "effect/http";
 
 import {Environment} from "../../platform/Environment.ts";
 import {readBoundedText} from "../../platform/Http.ts";
+import {Sink} from "../../platform/Output.ts";
 import {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
 
 /** App Configuration label an exp document is read from. */
@@ -288,29 +289,46 @@ const TRANSIENT_RETRIES = 2;
 /** Pause before each retry. */
 const TRANSIENT_RETRY_DELAY = "2 seconds";
 
+const TRANSIENT_ATTEMPTS = TRANSIENT_RETRIES + 1;
+
 /**
  * Fetches the public website build environment, retrying a transient exp failure.
  *
  * @remarks
  * A CI job or a build must not fail because exp answered one request with a gateway error or timed out, but a
  * deterministic failure (an unset `EXP_PROXY_URL`, a `4xx`, or a document with missing values) is never retried.
- * At most {@link TRANSIENT_RETRIES} retries are made, {@link TRANSIENT_RETRY_DELAY} apart; the last failure is reported.
+ * At most {@link TRANSIENT_RETRIES} retries are made, {@link TRANSIENT_RETRY_DELAY} apart; the last failure is reported and
+ * names the attempt count. Each retry is announced on stderr, never stdout, because `exp env` output is appended to
+ * `$GITHUB_ENV`.
  *
  * @param label - The App Configuration label to read.
  * @returns The four public build variables, failing as {@link fetchWebsiteBuildEnvironment} does.
  */
 export function fetchWebsiteBuildEnvironmentWithRetry(
   label: ExpLabel,
-): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient> {
+): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient | Sink> {
   const attempt = (
     remaining: number,
-  ): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient> =>
+  ): Effect.Effect<WebsiteBuildEnvironment, ExpUnavailable | ExpBuildConfigurationInvalid, Environment | HttpClient.HttpClient | Sink> =>
     fetchWebsiteBuildEnvironment(label).pipe(
-      Effect.catchTag("ExpUnavailable", (error) =>
-        remaining > 0 && error.retryable === true
-          ? Effect.sleep(TRANSIENT_RETRY_DELAY).pipe(Effect.andThen(attempt(remaining - 1)))
-          : Effect.fail(error),
-      ),
+      Effect.catchTag("ExpUnavailable", (error) => {
+        const made = TRANSIENT_ATTEMPTS - remaining;
+        if (error.retryable !== true) {
+          return Effect.fail(error);
+        }
+        if (remaining <= 0) {
+          return Effect.fail(new ExpUnavailable({...error, message: `${error.message} (after ${String(made)} attempts)`}));
+        }
+        return Effect.gen(function* () {
+          const sink = yield* Sink;
+          yield* sink.write({
+            stream: "stderr",
+            text: `exp attempt ${String(made)} of ${String(TRANSIENT_ATTEMPTS)} failed: ${error.message}; retrying in ${TRANSIENT_RETRY_DELAY}\n`,
+          });
+          yield* Effect.sleep(TRANSIENT_RETRY_DELAY);
+          return yield* attempt(remaining - 1);
+        });
+      }),
     );
   return attempt(TRANSIENT_RETRIES);
 }

@@ -35,6 +35,12 @@ describe("website build workflow", () => {
     return {header, test, build};
   };
 
+  it("defines exactly the test and build jobs this suite slices", () => {
+    // The slicing regex ignores any other job, so a new job would silently escape every assertion below.
+    const [, jobsSection = ""] = read().split(/^jobs:$/mu);
+    expect([...jobsSection.matchAll(/^ {2}([\w-]+):$/gmu)].map((match) => match[1])).toEqual(["test", "build"]);
+  });
+
   it("keeps only the exp origin and the label input at workflow level", () => {
     const {header} = jobs(read());
     expect(header).toContain("EXP_PROXY_URL: https://exp.arolariu.ro");
@@ -66,7 +72,8 @@ describe("website build workflow", () => {
 
     expect(start).toBeGreaterThan(-1);
     expect(step).toContain(exportStep);
-    expect(step).not.toMatch(/continue-on-error|^\s+if:|\|\|\s*(true|:|exit 0)/mu);
+    // A pipe would hide the launcher's exit status because the default shell has no `pipefail`.
+    expect(step).not.toMatch(/continue-on-error|^\s+if:|\|\|\s*(true|:|exit 0)|\||\btee\b/mu);
     expect(body.match(/exp env --label/gu)).toHaveLength(1);
   });
 
@@ -77,6 +84,13 @@ describe("website build workflow", () => {
       expect(dockerBuild).toContain(`--build-arg "${name}=\${${name}}"`);
     }
     expect(build).not.toMatch(/secrets\.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY|\$\{\{ env\.SITE_(URL|NAME) \}\}/u);
+  });
+
+  it("smoke-tests the built image against the same exp label", () => {
+    const {build} = jobs(read());
+    expect(build).toContain(
+      'node tests/container/runtime-configuration.smoke.mjs "${ACR_LOGIN_SERVER}/${CONTAINER_NAME}:${CONTAINER_TAG}" "$SITE_ENV"',
+    );
   });
 });
 

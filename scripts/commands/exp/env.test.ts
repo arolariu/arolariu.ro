@@ -510,6 +510,29 @@ describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
   }
 
   {
+    const harness = sequencedHarness([503, 200]);
+    effectTest(
+      "announces_each_retry_on_stderr_and_keeps_stdout_clean_for_github_env",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT"));
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* Fiber.join(fiber);
+
+          // Assert: a recovered run still leaves a trace, so a flapping exp is noticed; nothing reaches stdout.
+          expect(harness.output().filter((record) => record.stream === "stdout")).toEqual([]);
+          const notices = harness.output().filter((record) => record.stream === "stderr");
+          expect(notices).toHaveLength(1);
+          expect(notices[0]?.text).toContain("exp attempt 1 of 3 failed");
+          expect(notices[0]?.text).toContain("exp returned 503");
+          expect(notices[0]?.text).toContain("retrying in 2 seconds");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
     const harness = sequencedHarness([503]);
     effectTest(
       "gives_up_after_two_retries_and_reports_the_last_failure",
@@ -522,8 +545,10 @@ describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
 
           // Assert
           expect(error).toBeInstanceOf(ExpUnavailable);
-          expect(error).toMatchObject({status: 503});
+          expect(error).toMatchObject({status: 503, retryable: true});
+          expect(error.message).toContain("after 3 attempts");
           expect(harness.httpCalls()).toHaveLength(3);
+          expect(harness.output().filter((record) => record.stream === "stderr")).toHaveLength(2);
         }),
       harness.layer,
     );
@@ -542,7 +567,9 @@ describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
 
           // Assert
           expect(error).toMatchObject({status});
+          expect(error.message).not.toContain("attempts");
           expect(harness.httpCalls()).toHaveLength(1);
+          expect(harness.output()).toEqual([]);
         }),
       harness.layer,
     );
