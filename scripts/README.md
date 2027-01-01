@@ -459,7 +459,8 @@ npx eslint scripts\container-runtime scripts\commands\dev scripts\commands\conta
 
 The exp service is the only source of configuration, so builds receive their public build inputs from it instead of from a dotenv file.
 `exp env` and `exp run` ([`commands/exp/cli.ts`](./commands/exp/cli.ts)) read the website build-time document from `EXP_PROXY_URL`
-(required, no default) for `--label` (case-insensitive; default `PRODUCTION` only when `SITE_ENV` is `PRODUCTION`, otherwise `DEVELOPMENT`).
+(required, no default; an http(s) URL without credentials, a query string, or a fragment, because a failed request quotes it) for `--label`
+(case-insensitive; default `PRODUCTION` only when `SITE_ENV` is `PRODUCTION`, otherwise `DEVELOPMENT`).
 
 - **Allow-listed mapping.** Only `Site:Environment`→`SITE_ENV`, `Site:Name`→`SITE_NAME`, `Site:Url`→`SITE_URL`, and
   `Auth:Clerk:PublishableKey`→`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` are exported. The website build-time document carries no secret.

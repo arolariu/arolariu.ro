@@ -238,6 +238,8 @@ describe("fetchWebsiteBuildEnvironment", () => {
           "Site:Url",
           "not a key; rm -rf /",
           "bareSecretLookingTokenWithoutColon0123456789",
+          "user:credentialLookingSentinel0123",
+          "Auth:Clerk:SecretKey",
         ],
       }),
       {expUrl: LOCAL_EXP, status: 500},
@@ -255,6 +257,34 @@ describe("fetchWebsiteBuildEnvironment", () => {
           expect(error).toMatchObject({keys: ["Auth:Clerk:PublishableKey", "Site:Url"]});
           expect(JSON.stringify(error)).not.toContain("rm -rf");
           expect(JSON.stringify(error)).not.toContain("bareSecretLookingToken");
+          // Only the four keys the launcher maps may be named, so even a colon-shaped value cannot reach the output.
+          expect(JSON.stringify(error)).not.toContain("credentialLookingSentinel");
+          expect(JSON.stringify(error)).not.toContain("Auth:Clerk:SecretKey");
+        }),
+      harness.layer,
+    );
+  }
+
+  for (const [label, configured] of [
+    ["credentials", "http://operator:hunter2sentinel@localhost:5002"],
+    ["a query string", "http://localhost:5002?token=hunter2sentinel"],
+    ["a fragment", "http://localhost:5002#hunter2sentinel"],
+    ["a non-http scheme", "ftp://localhost:5002"],
+  ] as const) {
+    const harness = expHarness(JSON.stringify({config: publicConfig}), {expUrl: configured});
+    effectTest(
+      `rejects_an_EXP_PROXY_URL_with_${label.replaceAll(" ", "_")}_without_sending_a_request_or_echoing_it`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpUnavailable);
+          expect(error.message).toContain("EXP_PROXY_URL");
+          expect(error.message).not.toContain("hunter2sentinel");
+          expect(error.message).not.toContain("operator");
+          expect(harness.httpCalls()).toEqual([]);
         }),
       harness.layer,
     );

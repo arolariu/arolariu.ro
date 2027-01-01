@@ -104,14 +104,14 @@ function readPublicValue(config: Readonly<Record<string, unknown>>, key: string)
   return [...value].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f) ? undefined : value;
 }
 
-/** A configuration key name: exp catalog keys are colon-separated segments, so a bare token (such as a secret) never matches. */
-const CONFIGURATION_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,64}(?::[A-Za-z0-9_.-]{1,64}){1,7}$/u;
+/** The exp keys the website build-time document supplies; a failure body may name only these, so nothing else can reach the output. */
+const BUILD_TIME_KEYS: ReadonlySet<string> = new Set(["Site:Environment", "Site:Name", "Site:Url", "Auth:Clerk:PublishableKey"]);
 
 /**
  * Reads the key names exp lists in its `missingRequiredKeys` failure body.
  *
  * @param body - The non-2xx response body.
- * @returns The key names that look like configuration keys, at most twenty; nothing else from the body is kept.
+ * @returns The listed names that are build-time keys, once each in exp's order; nothing else from the body is kept.
  */
 function missingRequiredKeys(body: string): readonly string[] {
   try {
@@ -119,7 +119,7 @@ function missingRequiredKeys(body: string): readonly string[] {
     const listed =
       typeof payload === "object" && payload !== null && "missingRequiredKeys" in payload ? payload.missingRequiredKeys : undefined;
     return Array.isArray(listed)
-      ? listed.filter((key): key is string => typeof key === "string" && CONFIGURATION_KEY_PATTERN.test(key)).slice(0, 20)
+      ? [...new Set(listed.filter((key): key is string => typeof key === "string" && BUILD_TIME_KEYS.has(key)))]
       : [];
   } catch {
     return [];
@@ -154,7 +154,8 @@ function acquireBearerToken(isCI: boolean): Effect.Effect<Redacted.Redacted<stri
  * Resolves the exp base URL from `EXP_PROXY_URL`.
  *
  * @param variables - The invocation environment variables.
- * @returns The URL without a trailing slash, failing with {@link ExpUnavailable} when it is unset or invalid.
+ * @returns The URL without a trailing slash, failing with {@link ExpUnavailable} when it is unset, invalid, not http(s), or carries
+ * credentials, a query string, or a fragment: a request failure quotes the URL, and a secret in it would reach the logs.
  */
 function resolveExpBaseUrl(variables: Readonly<Record<string, string | undefined>>): Effect.Effect<string, ExpUnavailable> {
   const configured = variables["EXP_PROXY_URL"]?.trim() ?? "";
@@ -164,6 +165,12 @@ function resolveExpBaseUrl(variables: Readonly<Record<string, string | undefined
         message:
           "EXP_PROXY_URL must be set to a valid exp URL (http://localhost:5002 for local development, https://exp.arolariu.ro for cloud).",
       }),
+    );
+  }
+  const {protocol, username, password, search, hash} = new URL(configured);
+  if ((protocol !== "http:" && protocol !== "https:") || username !== "" || password !== "" || search !== "" || hash !== "") {
+    return Effect.fail(
+      new ExpUnavailable({message: "EXP_PROXY_URL must be an http(s) URL without credentials, a query string, or a fragment."}),
     );
   }
   return Effect.succeed(configured.replace(/\/+$/u, ""));
