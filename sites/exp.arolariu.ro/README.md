@@ -393,8 +393,7 @@ The Infrastructure UAMI (the CI/CD identity) is allow-listed in exp's Easy Auth 
 build jobs, so its CI identity must be listed there, and both labels must hold `Site:Environment`, `Site:Name`, `Site:Url`, and
 `Auth:Clerk:PublishableKey`.
 
-`npm run generate:env` is a local/offline utility that is being retired in favor of that launcher. With `INFRA=azure` it fetches
-`/api/v1/build-time?for=website` to write a local `.env`; cloud website builds do not run it.
+The retired `generate env` task and the website `.env` file no longer exist; `exp env` / `exp run` are the only local path to those values.
 
 ### Local Docker consumers
 
@@ -911,7 +910,8 @@ Aspire seeds the emulator from the gitignored `config.local.json`. Create it onc
 `config.docker.json`, which has the same shape) and fill in your values; afterwards edit values through `/admin`:
 
 ```powershell
-Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json
+# Fails instead of replacing an existing config.local.json, which holds your values.
+[System.IO.File]::Copy("$PWD/sites/exp.arolariu.ro/config.local.example.json", "$PWD/sites/exp.arolariu.ro/config.local.json", $false)
 ```
 
 For container parity, `npm run dev:selfhost -- --engine rancher` (or `--engine podman`) mounts the same `config.local.json` into exp as

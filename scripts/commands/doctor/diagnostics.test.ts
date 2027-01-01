@@ -15,6 +15,7 @@ import {effectTest, makeTestLayer} from "../../platform/testing.ts";
 import {
   boundEvidence,
   boundCommandExcerpt,
+  escapeControlCharacters,
   normalizeErrorForReport,
   passDiagnostic,
   warnDiagnostic,
@@ -163,6 +164,19 @@ describe("normalizeErrorForReport", () => {
 
   it("stringifies a non-Error thrown value", () => {
     expect(normalizeErrorForReport(42, "fallback")).toBe("42");
+  });
+});
+
+describe("escapeControlCharacters", () => {
+  it("shows an escape sequence as printable text that the report accepts", () => {
+    const result = escapeControlCharacters("sites/\u001B[31mred\u001B[0m/.env");
+    expect(result).toBe("sites/\\x1b[31mred\\x1b[0m/.env");
+    expect(result).not.toMatch(/\u001B/);
+  });
+
+  it("escapes line breaks, NUL, DEL, and C1 controls but keeps ordinary and non-Latin text", () => {
+    expect(escapeControlCharacters("a\nb\u0000c\u007Fd\u0085e")).toBe("a\\x0ab\\x00c\\x7fd\\x85e");
+    expect(escapeControlCharacters("conf\u00EDg-\u0219.json")).toBe("conf\u00EDg-\u0219.json");
   });
 });
 

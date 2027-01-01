@@ -701,6 +701,121 @@ describe("pip upgrade and dependency installation", () => {
   });
 });
 
+describe("exp local configuration readiness", () => {
+  it("degrades with copy instructions when config.local.json is missing, without creating it", async () => {
+    const harness = await createHarness({pythonOutcomes: [availableOutcome({configurationIssues: ["config.local.json is missing."]})]});
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain("config.local.json is missing.");
+    expect(result.nextActions.join("\n")).toContain("sites/exp.arolariu.ro/config.local.example.json");
+    expect(result.nextActions.join("\n")).toContain("sites/exp.arolariu.ro/config.local.json");
+    // The file could appear between the inspection and the copy, so the advice never tells the developer to overwrite it.
+    expect(result.nextActions.join("\n")).toContain("only if that file is still absent");
+    expect(harness.actionIds).toEqual(["python.pip.upgrade", "python.dependencies.install"]);
+  });
+
+  it("reports the configuration observed after the dependency steps, not the one seen before them", async () => {
+    // The dependency install runs for minutes; a seed file created meanwhile must not leave the phase degraded.
+    const harness = await createHarness({
+      pythonOutcomes: [
+        availableOutcome({configurationIssues: ["config.local.json is missing."]}),
+        availableOutcome({configurationIssues: ["config.local.json is missing."]}),
+        availableOutcome({configurationIssues: []}),
+      ],
+    });
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("succeeded");
+    expect(result.evidence).not.toContain("config.local.json is missing.");
+    expect(result.nextActions).toEqual([]);
+  });
+
+  it("reports a seed problem that appears while the dependency steps run", async () => {
+    const issue = "config.local.json is not a valid JSON object.";
+    const harness = await createHarness({
+      pythonOutcomes: [availableOutcome(), availableOutcome(), availableOutcome({configurationIssues: [issue]})],
+    });
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain(issue);
+    expect(result.nextActions.join("\n")).toContain("valid JSON object");
+  });
+
+  it("degrades and names the key when config.local.json lacks a required key", async () => {
+    const issue = "config.local.json is missing required key 'Auth:Clerk:SecretKey'.";
+    const harness = await createHarness({pythonOutcomes: [availableOutcome({configurationIssues: [issue]})]});
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain(issue);
+    // The file exists, so the advice is to edit it, not to copy the example over it.
+    expect(result.nextActions.join("\n")).not.toContain("Copy ");
+    expect(result.nextActions.join("\n")).toContain("Fix the listed keys in sites/exp.arolariu.ro/config.local.json");
+  });
+
+  it("reports configuration issues beside the planned actions in dry-run", async () => {
+    const harness = await createHarness({
+      options: setupOptions({dryRun: true}),
+      pythonOutcomes: [
+        availableOutcome({
+          virtualEnvironment: {exists: false, compatible: false},
+          configurationIssues: ["config.local.json is missing."],
+        }),
+      ],
+      dispositions: {
+        "python.venv.create": "planned",
+        "python.pip.upgrade": "planned",
+        "python.dependencies.install": "planned",
+      },
+    });
+
+    const result = await runPhase(harness);
+
+    // The file is missing whatever the planned actions do, so the phase cannot be reported as simply planned.
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain("config.local.json is missing.");
+    expect(result.nextActions.join("\n")).toContain("Copy sites/exp.arolariu.ro/config.local.example.json");
+  });
+
+  it("reports configuration issues when the interpreter installation is planned by dry-run", async () => {
+    const wingetKey = commandKey({command: "winget", args: ["--version"]});
+    const harness = await createHarness({
+      options: setupOptions({dryRun: true}),
+      pythonOutcomes: [availableOutcome({interpreters: [], selected: undefined, configurationIssues: ["config.local.json is missing."]})],
+      responses: {[wingetKey]: succeeded({stdout: "v1.11.0\n"})},
+      dispositions: {"python.install-interpreter": "planned"},
+    });
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.evidence).toContain("Planned action: python.install-interpreter");
+    expect(result.evidence).toContain("config.local.json is missing.");
+    expect(result.nextActions.join("\n")).toContain("Copy sites/exp.arolariu.ro/config.local.example.json");
+  });
+
+  it.each([
+    ["config.local.json could not be read.", "readable"],
+    ["config.local.json is not a valid JSON object.", "valid JSON object"],
+    ["config.local.example.json is missing.", "git restore"],
+  ])("gives repair advice that matches the seed problem: %s", async (issue, advice) => {
+    const harness = await createHarness({pythonOutcomes: [availableOutcome({configurationIssues: [issue]})]});
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("degraded");
+    expect(result.nextActions.join("\n")).toContain(advice);
+    expect(result.nextActions.join("\n")).not.toContain("Fix the listed keys");
+    expect(result.nextActions.join("\n")).not.toContain("Copy ");
+  });
+});
+
 describe("python cache freshness around mutations", () => {
   it("invalidates and re-inspects python after each executed mutation, including venv creation", async () => {
     const createKey = commandKey({command: "py", args: ["-3.12", "-m", "venv", venvDirectoryWin32]});

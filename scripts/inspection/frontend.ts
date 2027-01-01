@@ -26,26 +26,12 @@ import type {InspectionOutcome, InspectionProvider} from "./types.ts";
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
-/** Website `.env` classification exposing only recognized key names, never configured values. */
-export interface EnvironmentFacts {
-  /** Line-numbered syntax problems found while parsing the file. */
-  readonly syntaxErrors: readonly string[];
-  /** Recognized keys with a non-empty configured value, in sorted order. */
-  readonly presentKeys: readonly string[];
-  /** Recognized core site keys absent or empty, in canonical order. */
-  readonly missingCoreKeys: readonly string[];
-  /** Recognized Clerk authentication keys absent or empty, in canonical order. */
-  readonly missingAuthenticationKeys: readonly string[];
-}
-
 /** Shared read-only React and website facts consumed by setup and doctor policy. */
 export interface ReactFacts {
   /** Shared installed-package inventory for every React/Next.js and Svelte package name. */
   readonly packages: PackageInventoryFacts;
   /** Deterministic issues for the website's registry-resolved component dependency. */
   readonly workspaceLinkIssues: readonly string[];
-  /** Website `.env` classification. */
-  readonly environment: EnvironmentFacts;
   /** Deterministic issues comparing `en`, `ro`, and `fr` message dictionaries and their declaration. */
   readonly i18nIssues: readonly string[];
   /** Deterministic issues for website category, license, and message inputs. */
@@ -122,10 +108,6 @@ function failureOutcome<T>(failure: FrontendInspectionFailure): InspectionOutcom
 }
 
 const WORKSPACE_LINKED_PACKAGE = "@arolariu/components";
-const CORE_ENVIRONMENT_KEYS = ["SITE_ENV", "SITE_NAME", "SITE_URL"] as const;
-const AUTHENTICATION_ENVIRONMENT_KEYS = ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY"] as const;
-const RECOGNIZED_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([...CORE_ENVIRONMENT_KEYS, ...AUTHENTICATION_ENVIRONMENT_KEYS]);
-const ENVIRONMENT_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const SVELTE_CONFIG_FILE_NAMES = ["svelte.config.js", "svelte.config.ts"] as const;
 const VITE_CONFIG_FILE_NAMES = ["vite.config.ts", "vite.config.js"] as const;
 const SITE_ENGINE_PATTERN = /^>=(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?$/u;
@@ -184,71 +166,6 @@ function readFirstExistingTextFile(
     }
     return {kind: "missing"};
   });
-}
-
-/**
- * Classifies one website `.env` file's recognized keys without retaining configured values.
- *
- * @param content - Complete `.env` file contents.
- * @returns Syntax errors, recognized present keys, and missing core or authentication keys.
- */
-export function inspectEnvironmentContent(content: string): EnvironmentFacts {
-  const syntaxErrors: string[] = [];
-  const seenAtLine = new Map<string, number>();
-  const presentKeys = new Set<string>();
-
-  const lines = content.split(/\r\n|\n|\r/u);
-  lines.forEach((rawLine, index) => {
-    const lineNumber = index + 1;
-    const trimmed = rawLine.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) {
-      return;
-    }
-
-    const separatorIndex = trimmed.indexOf("=");
-    if (separatorIndex <= 0) {
-      syntaxErrors.push(`Line ${String(lineNumber)}: expected KEY=VALUE syntax.`);
-      return;
-    }
-
-    const key = trimmed.slice(0, separatorIndex).trim();
-    if (!ENVIRONMENT_KEY_PATTERN.test(key)) {
-      syntaxErrors.push(`Line ${String(lineNumber)}: '${key}' is not a valid environment key name.`);
-      return;
-    }
-
-    if (seenAtLine.has(key)) {
-      syntaxErrors.push(`Line ${String(lineNumber)}: '${key}' duplicates the key first defined on line ${String(seenAtLine.get(key))}.`);
-      return;
-    }
-    seenAtLine.set(key, lineNumber);
-
-    let value = trimmed.slice(separatorIndex + 1).trim();
-    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
-      value = value.slice(1, -1);
-    }
-
-    if (RECOGNIZED_ENVIRONMENT_KEYS.has(key) && value.trim() !== "") {
-      presentKeys.add(key);
-    }
-  });
-
-  return {
-    syntaxErrors,
-    presentKeys: [...presentKeys].toSorted(),
-    missingCoreKeys: CORE_ENVIRONMENT_KEYS.filter((key) => !presentKeys.has(key)).toSorted(),
-    missingAuthenticationKeys: AUTHENTICATION_ENVIRONMENT_KEYS.filter((key) => !presentKeys.has(key)).toSorted(),
-  };
-}
-
-function readEnvironmentContent(path: string): Effect.Effect<string, FrontendInspectionFailure, ReadOnlyFiles> {
-  return readText(path).pipe(
-    Effect.catch((error) =>
-      fileErrorCode(error) === "ENOENT"
-        ? Effect.succeed("")
-        : Effect.fail(new FrontendInspectionFailure({kind: "unavailable", message: "The website environment file could not be read."})),
-    ),
-  );
 }
 
 function hasLocalComponentsPrerequisite(targets: UnknownRecord, targetName: string): boolean {
@@ -577,7 +494,7 @@ function inspectFrameworkConfig(paths: RepositoryPaths): Effect.Effect<readonly 
  *
  * @param input - Canonical repository paths, shared package inventory, and opaque probe runner;
  * repository files are read through `ReadOnlyFiles`.
- * @returns An inspection provider with explicit unavailable/invalid outcomes at package, environment, and probe boundaries.
+ * @returns An inspection provider with explicit unavailable/invalid outcomes at package and probe boundaries.
  */
 export function createReactProvider(input: FrontendProviderInput): InspectionProvider<ReactFacts> {
   return timed(
@@ -592,10 +509,9 @@ export function createReactProvider(input: FrontendProviderInput): InspectionPro
       const packages = packagesOutcome.value;
 
       // Every repository read below starts concurrently, exactly as the previous `Promise.all` did.
-      const {workspaceLinkIssues, envContent, i18nIssues, artifactIssues, frameworkIssues} = yield* Effect.all(
+      const {workspaceLinkIssues, i18nIssues, artifactIssues, frameworkIssues} = yield* Effect.all(
         {
           workspaceLinkIssues: inspectWorkspaceLink(input.paths, packages),
-          envContent: readEnvironmentContent(input.paths.websiteEnvironment),
           i18nIssues: inspectI18n(input.paths),
           artifactIssues: inspectArtifacts(input.paths),
           frameworkIssues: inspectFrameworkConfig(input.paths),
@@ -608,7 +524,6 @@ export function createReactProvider(input: FrontendProviderInput): InspectionPro
       const value: ReactFacts = {
         packages,
         workspaceLinkIssues,
-        environment: inspectEnvironmentContent(envContent),
         i18nIssues,
         artifactIssues,
         playwright,

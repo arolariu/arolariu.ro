@@ -71,6 +71,30 @@ const VENV_CREATE_ACTION = "python.venv.create";
 const PIP_UPGRADE_ACTION = "python.pip.upgrade";
 const DEPENDENCIES_INSTALL_ACTION = "python.dependencies.install";
 const PYTHON_MANUAL_INSTALL = "Install a compatible Python interpreter from https://www.python.org/downloads/, then rerun setup.";
+/** The inspection issue that means the developer seed file does not exist yet. */
+const LOCAL_CONFIGURATION_MISSING_ISSUE = "config.local.json is missing.";
+const LOCAL_CONFIGURATION_UNREADABLE_ISSUE = "config.local.json could not be read.";
+const LOCAL_CONFIGURATION_INVALID_ISSUE = "config.local.json is not a valid JSON object.";
+
+/**
+ * Chooses the next action for a seed file that is absent, unreadable, malformed, or incomplete: copying the example over
+ * an existing file would discard the developer's real values, so that advice is only for an absent file.
+ */
+function localConfigurationNextAction(issues: readonly string[]): string {
+  if (issues.some((issue) => issue.startsWith("config.local.example.json "))) {
+    return "Restore sites/exp.arolariu.ro/config.local.example.json with 'git restore sites/exp.arolariu.ro/config.local.example.json', then rerun setup.";
+  }
+  if (issues.includes(LOCAL_CONFIGURATION_MISSING_ISSUE)) {
+    return "Copy sites/exp.arolariu.ro/config.local.example.json to sites/exp.arolariu.ro/config.local.json only if that file is still absent (never over an existing one), replace every <replace-...> value (Aspire and selfhost overwrite the endpoint keys), then rerun setup.";
+  }
+  if (issues.includes(LOCAL_CONFIGURATION_UNREADABLE_ISSUE)) {
+    return "Make sites/exp.arolariu.ro/config.local.json readable by the current user, then rerun setup.";
+  }
+  if (issues.includes(LOCAL_CONFIGURATION_INVALID_ISSUE)) {
+    return "Repair sites/exp.arolariu.ro/config.local.json so it holds one valid JSON object (config.local.example.json shows its shape), then rerun setup.";
+  }
+  return "Fix the listed keys in sites/exp.arolariu.ro/config.local.json (config.local.example.json shows every key and its expected shape), then rerun setup.";
+}
 
 function normalizedVersion(version: MinimumVersion): string {
   return `${version.major}.${version.minor}.${version.patch}`;
@@ -686,17 +710,29 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
     }
 
     let facts = initialOutcome.value;
+    // A phase that stops early, or only plans its actions, has no later observation, so it reports this one.
+    const initialConfigurationIssues = facts.configurationIssues;
+    // A missing or incomplete seed stays missing whatever the planned actions do, so a dry run cannot report it as merely planned.
+    const reportConfiguration = (result: Omit<SetupPhaseResult, "durationMs">): Omit<SetupPhaseResult, "durationMs"> =>
+      result.status === "skipped" && initialConfigurationIssues.length > 0
+        ? {
+            ...result,
+            status: "degraded",
+            evidence: [...result.evidence, ...initialConfigurationIssues],
+            nextActions: [...result.nextActions, localConfigurationNextAction(initialConfigurationIssues)],
+          }
+        : result;
     evidence.push(...selectedInterpreterEvidence(facts, context.requirements.python));
 
     const interpreterOutcome = yield* ensureInterpreter(context, facts, evidence);
     if ("result" in interpreterOutcome) {
-      return interpreterOutcome.result;
+      return reportConfiguration(interpreterOutcome.result);
     }
     facts = interpreterOutcome.facts;
 
     const venvOutcome = yield* ensureVirtualEnvironment(context, facts, evidence, plannedActions);
     if ("result" in venvOutcome) {
-      return venvOutcome.result;
+      return reportConfiguration(venvOutcome.result);
     }
     facts = venvOutcome.facts;
 
@@ -704,16 +740,30 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
     const venvSpec = pythonInVirtualEnvironment(context.paths.expRoot, platform);
     const pipOutcome = yield* ensurePipDependencies(context, venvSpec, facts, evidence, plannedActions);
     if ("result" in pipOutcome) {
-      return pipOutcome.result;
+      return reportConfiguration(pipOutcome.result);
     }
+    facts = pipOutcome.facts;
 
     if (plannedActions.length > 0) {
-      return {
+      return reportConfiguration({
         id: "python",
         status: "skipped",
         summary: "Required Python preparation actions are planned by dry-run.",
         evidence,
         nextActions: [],
+      });
+    }
+
+    // exp reads its local configuration only from `config.local.json`; setup reports it but never writes it. The dependency steps can
+    // run for minutes, so the verdict is the last observation (the facts refreshed after them), not the one taken before they ran.
+    const configurationIssues = facts.configurationIssues;
+    if (configurationIssues.length > 0) {
+      return {
+        id: "python",
+        status: "degraded",
+        summary: "The Python toolchain is ready, but sites/exp.arolariu.ro/config.local.json is missing or incomplete.",
+        evidence: [...evidence, ...configurationIssues],
+        nextActions: [localConfigurationNextAction(configurationIssues)],
       };
     }
 

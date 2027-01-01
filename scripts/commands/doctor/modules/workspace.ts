@@ -26,6 +26,7 @@ import {
   boundCommandExcerpt,
   boundEvidence,
   diagnosticResult,
+  escapeControlCharacters,
   moduleRunContext,
   normalizeErrorForReport,
   skippedDiagnostic,
@@ -60,6 +61,11 @@ const REQUIRED_CONFIG_PATHS = [
   join(".github", "scripts", "package.json"),
   join(".github", "scripts", "package-lock.json"),
 ] as const;
+
+/** Directories whose own and immediate subdirectories' retired `.env` and `.env.*` files doctor reports (every site and every local compose stack). */
+const LEGACY_ENVIRONMENT_PARENT_DIRECTORIES = ["sites", "infra/Local"] as const;
+/** exp JSON configuration files that nothing reads now that exp reads configuration from its store. */
+const LEGACY_EXP_CONFIG_FILES: readonly string[] = ["config.json", "config.docker.json", "config.aspire.json"];
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
@@ -844,6 +850,114 @@ function diagnoseConfigFiles(context: Readonly<ModuleRunContext>): Effect.Effect
   });
 }
 
+function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.Effect<DiagnosticResult, never, ReadOnlyFiles> {
+  return Effect.gen(function* () {
+    const startedAt = context.monotonicNow();
+    const files = yield* ReadOnlyFiles;
+    const listNames = (relativeDirectory: string): Effect.Effect<readonly string[], PlatformError.PlatformError> =>
+      files.readDirectory(resolve(context.paths.root, relativeDirectory)).pipe(
+        Effect.catchIf(
+          (error) => hasPlatformReason(error, "NotFound"),
+          () => Effect.succeed([] as readonly string[]),
+        ),
+      );
+
+    const legacy: string[] = [];
+    const inaccessible: string[] = [];
+
+    // One unreadable entry is recorded and skipped: it must not hide the healthy siblings that still need sweeping.
+    const listChildDirectories = (relativeDirectory: string): Effect.Effect<readonly string[], PlatformError.PlatformError> =>
+      Effect.gen(function* () {
+        const directories: string[] = [];
+        for (const name of yield* listNames(relativeDirectory)) {
+          const relativePath = `${relativeDirectory}/${name}`;
+          const info = yield* Effect.result(
+            files.stat(resolve(context.paths.root, relativePath)).pipe(
+              Effect.catchIf(
+                (error) => hasPlatformReason(error, "NotFound"),
+                () => Effect.succeed(undefined),
+              ),
+            ),
+          );
+          if (info._tag === "Failure") {
+            inaccessible.push(`${relativePath}: ${normalizeErrorForReport(info.failure, "directory access failed.")}`);
+          } else if (info.success?.type === "Directory") {
+            directories.push(name);
+          }
+        }
+        return directories;
+      });
+
+    const inspectDirectory = (relativeDirectory: string, matches: (name: string) => boolean): Effect.Effect<void, never, ReadOnlyFiles> =>
+      Effect.gen(function* () {
+        const listed = yield* Effect.result(listNames(relativeDirectory));
+        if (listed._tag === "Failure") {
+          inaccessible.push(`${relativeDirectory}: ${normalizeErrorForReport(listed.failure, "directory access failed.")}`);
+          return;
+        }
+        for (const name of listed.success.filter(matches)) {
+          const relativePath = relativeDirectory === "." ? name : `${relativeDirectory}/${name}`;
+          const isFile = yield* Effect.result(pathIsFile(resolve(context.paths.root, relativePath)));
+          if (isFile._tag === "Failure") {
+            inaccessible.push(`${relativePath}: ${normalizeErrorForReport(isFile.failure, "file access failed.")}`);
+          } else if (isFile.success) {
+            legacy.push(relativePath);
+          }
+        }
+      });
+
+    const directories: string[] = [".", ...LEGACY_ENVIRONMENT_PARENT_DIRECTORIES];
+    for (const parent of LEGACY_ENVIRONMENT_PARENT_DIRECTORIES) {
+      // A file beside the directories (for example `sites/.DS_Store`) is not a place to sweep, and is not a failure.
+      const children = yield* Effect.result(listChildDirectories(parent));
+      if (children._tag === "Failure") {
+        inaccessible.push(`${parent}: ${normalizeErrorForReport(children.failure, "directory access failed.")}`);
+      } else {
+        directories.push(...children.success.map((name) => `${parent}/${name}`));
+      }
+    }
+    for (const directory of directories) {
+      // Windows and macOS file systems ignore letter case, so `.ENV` is loaded like `.env`.
+      yield* inspectDirectory(directory, (name) => name.toLowerCase() === ".env" || name.toLowerCase().startsWith(".env."));
+    }
+    yield* inspectDirectory("sites/exp.arolariu.ro", (name) => LEGACY_EXP_CONFIG_FILES.includes(name.toLowerCase()));
+
+    if (legacy.length > 0 || inaccessible.length > 0) {
+      return issueDiagnostic(context, startedAt, {
+        id: "workspace.legacy-config-files",
+        name: "Legacy configuration files",
+        status: "fail",
+        summary: "Legacy configuration files that no longer have any effect are present.",
+        evidence: boundEvidence(
+          [
+            // A file name can hold an escape sequence, which the report rejects rather than prints.
+            ...legacy.toSorted().map((path) => `Legacy configuration file: ${escapeControlCharacters(path)}`),
+            ...inaccessible.map((detail) => `Inaccessible: ${escapeControlCharacters(detail)}`),
+          ],
+          context.options.verbose,
+        ),
+        rootCause:
+          "Configuration now lives only in the exp configuration service. Repository tooling no longer reads dotenv or exp JSON files, but frameworks such as Next.js and Docker Compose still load a .env they find and it would shadow exp.",
+        fixes: [
+          {
+            description:
+              "Move each value you still need into sites/exp.arolariu.ro/config.local.json (copy config.local.example.json only when it is absent) under its exp key: SITE_ENV to Site:Environment, SITE_NAME to Site:Name, SITE_URL to Site:Url, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY to Auth:Clerk:PublishableKey, CLERK_SECRET_KEY to Auth:Clerk:SecretKey, API_URL to Endpoints:Service:Api, API_JWT to Auth:JWT:Secret, API_JWT_ISSUER to Auth:JWT:Issuer, API_JWT_AUDIENCE to Auth:JWT:Audience, STORAGE_BLOB_ENDPOINT to Endpoints:Storage:Blob, RESEND_API_KEY to Communication:Email:ApiKey. The Aspire and selfhost tooling set INFRA, EXP_PROXY_URL, and the build metadata, so drop those. exp seeds only keys its store lacks, so when the store already holds a key, change that value on the /admin page of the running exp service as well. Then delete the listed files by hand; doctor never deletes them.",
+          },
+        ],
+      });
+    }
+
+    return passDiagnostic(
+      context,
+      startedAt,
+      "workspace.legacy-config-files",
+      "Legacy configuration files",
+      "No legacy dotenv or exp JSON configuration files are present in the repository root, sites, or local compose stacks.",
+      ["Configuration is read only from the exp configuration service."],
+    );
+  });
+}
+
 function formatBytes(bytes: number): string {
   return `${(bytes / GIBIBYTE).toFixed(2)} GiB`;
 }
@@ -1164,6 +1278,7 @@ export const workspaceDoctorModule: DiagnosticModule = {
         diagnoseNxProjects(context, workspaceOutcome),
         diagnoseNxGraph(context, workspaceOutcome),
         yield* diagnoseConfigFiles(context),
+        yield* diagnoseLegacyConfigFiles(context),
         yield* diagnoseHostCapacity(context),
         yield* diagnoseNpmAudit(context),
         yield* diagnoseNpmOutdated(context),

@@ -323,7 +323,8 @@ pattern):
 // Resolved at startup for every INFRA mode via the exp config proxy:
 // exp key "Endpoints:Observability:Telemetry" → AzureOptions:ApplicationInsightsEndpoint
 // (CloudOptionsManager; refreshed by ConfigRefreshHostedService). exp reads Azure App
-// Configuration (+ Key Vault references) when INFRA=azure, otherwise its local config.json.
+// Configuration (+ Key Vault references) when INFRA=azure, otherwise the local App Configuration emulator
+// seeded from config.local.json.
 using var serviceProvider = builder.Services.BuildServiceProvider();
 var connectionString = serviceProvider
   .GetRequiredService<IOptionsManager>()

@@ -1,18 +1,20 @@
 /**
- * @fileoverview React workspace, website environment, and Playwright setup phase.
+ * @fileoverview React workspace and Playwright setup phase.
  * @module scripts/commands/setup/phases/react
  *
  * @remarks
  * Every read-only React observation (installed package inventory, the `@arolariu/components`
- * registry dependency, website `.env` key/syntax classification, generated artifacts, i18n and
- * framework contracts, and the installed Playwright browser inventory) is consumed exclusively
- * through `context.inspection.inspect("packages")` and `context.inspection.inspect("react")`.
- * This phase never runs `npm ls`, never parses a Playwright inventory listing, and never reads a
- * package manifest, lock file, or generated artifact itself.
+ * registry dependency, generated artifacts, i18n and framework contracts, and the installed
+ * Playwright browser inventory) is consumed exclusively through `context.inspection.inspect("packages")`
+ * and `context.inspection.inspect("react")`. This phase never runs `npm ls`, never parses a
+ * Playwright inventory listing, and never reads a package manifest, lock file, or generated
+ * artifact itself.
+ *
+ * The phase never reads or writes website configuration: configuration lives only in the exp
+ * service, and the exp `config.local.json` seed is validated by the Python phase.
  *
  * Setup still owns policy that no shared fact models: comparing the shared inventory against the
- * manifest-derived locked versions, the secret-bearing website `.env` read/prompt/additive atomic
- * write, and the Linux Playwright host-library probe and installation.
+ * manifest-derived locked versions, and the Linux Playwright host-library probe and installation.
  *
  * Every attempted fact-changing mutation runs through {@link runReactMutation}, which invalidates
  * exactly `"react"` in a finalizer around the mutation so a failed or interrupted attempt can never
@@ -22,53 +24,20 @@
  * against the refreshed facts. The Linux system-dependency action is deliberately excluded because
  * the shared fact contract does not model host libraries.
  *
- * The phase runs its commands through `Process` with the setup command defaults, reads and writes
- * the website environment through `ReadOnlyFiles` and `writeTextAtomic`, prompts through `Prompts`,
- * and reads the host platform and the non-interactive decision from `Environment`. Every observed
- * or entered Clerk credential is held `Redacted` and unwrapped only to decide its mode, to write it,
- * or to sanitize failure evidence. {@link prepareWebsiteEnvironment} stays exported because the
- * secret-bearing additive `.env` policy is business logic, not a runtime capability.
+ * The phase runs its commands through `Process` with the setup command defaults and reads the host
+ * platform from `Environment`.
  */
 
-import {Clock, Effect, FileSystem, PlatformError, Redacted, Terminal} from "effect";
+import {Clock, Effect, PlatformError} from "effect";
 
 import type {ReactFacts} from "../../../inspection/frontend.ts";
 import type {PackageInventoryFacts} from "../../../inspection/packages.ts";
 import type {InspectionOutcome} from "../../../inspection/types.ts";
 import {Environment} from "../../../platform/Environment.ts";
-import {ReadOnlyFiles, writeTextAtomic} from "../../../platform/Files.ts";
 import type {ProcessRequest} from "../../../platform/Process.ts";
-import {Prompts} from "../../../platform/Prompts.ts";
-import {appendMissingEnvironmentValues, parseEnvironmentFile} from "../../generate/env.ts";
 import {SetupActionFailed, SetupPhaseFailed} from "../errors.ts";
 import {commandFailureEvidence, phaseResult, runPhaseCommand, submitSetupAction, type PhaseCommandOutcome} from "../phase-support.ts";
-import type {
-  SetupActionDisposition,
-  SetupActionScope,
-  SetupContext,
-  SetupPhaseDefinition,
-  SetupPhaseResult,
-  SetupRequirements,
-} from "../types.ts";
-
-type ClerkMode = "test" | "live";
-
-/** Outcome of additive website environment preparation. */
-export interface EnvironmentPreparationResult {
-  /** Whether both Clerk credentials are valid and mode-compatible. */
-  readonly status: "complete" | "degraded";
-  /** Existing setup-owned key names in canonical order. */
-  readonly preservedKeys: readonly string[];
-  /** Newly written or dry-run-planned key names in canonical order. */
-  readonly writtenKeys: readonly string[];
-  /** Absent or invalid external credential key names. */
-  readonly missingExternalKeys: readonly string[];
-}
-
-interface EnvironmentPreparationOutcome extends EnvironmentPreparationResult {
-  readonly actionDisposition?: SetupActionDisposition;
-  readonly refreshed?: InspectionOutcome<ReactFacts>;
-}
+import type {SetupActionScope, SetupContext, SetupPhaseDefinition, SetupPhaseResult, SetupRequirements} from "../types.ts";
 
 /** Result of evaluating one policy-controlled `react` mutation and its immediate cache refresh. */
 type ReactMutationOutcome =
@@ -99,20 +68,10 @@ const LOCKED_PACKAGES = ["react", "react-dom", "next", "@clerk/nextjs", "@docusa
 const WORKSPACE_LINKED_PACKAGE = "@arolariu/components";
 const ROOT_DEPENDENCIES_ACTION = "workspace.root-dependencies";
 const GENERATORS_ACTION = "workspace.generators";
-const LOCAL_DEFAULTS = new Map<string, string>([
-  ["SITE_ENV", "DEVELOPMENT"],
-  ["SITE_NAME", "dev.arolariu.ro"],
-  ["SITE_URL", "https://localhost:3000"],
-]);
-const CLERK_KEYS = ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY"] as const;
-const SETUP_OWNED_KEYS = [...LOCAL_DEFAULTS.keys(), ...CLERK_KEYS] as const;
-const ENVIRONMENT_WRITE_ACTION = "react.environment.write";
 const BROWSER_INSTALL_ACTION = "react.playwright.chromium.install";
 const SYSTEM_DEPENDENCIES_ACTION = "react.playwright.system-dependencies.install";
 const CHROMIUM_BROWSER_PREFIX = "chromium-";
 const REACT_NEXT_ACTION = "Resolve the reported React setup failure, then rerun setup.";
-/** POSIX permission bits the secret-bearing website environment file is created and kept at. */
-const ENVIRONMENT_FILE_MODE = 0o600;
 /**
  * Bounded ceiling for the long-running Playwright installation mutations this phase owns.
  *
@@ -143,22 +102,6 @@ const SYSTEM_DEPENDENCIES_INSTALL: ProcessRequest = {
  */
 function transportCompleted(outcome: Readonly<PhaseCommandOutcome>): boolean {
   return outcome.kind === "succeeded" || outcome.error._tag === "ProcessExited";
-}
-
-/**
- * Replaces every known credential in a diagnostic text with `[REDACTED]`.
- *
- * @param value - The diagnostic text.
- * @param secrets - The observed or entered credentials.
- * @returns The sanitized text.
- */
-function sanitize(value: string, secrets: readonly Redacted.Redacted<string>[]): string {
-  let sanitized = value;
-  const rawSecrets = secrets.map((secret) => Redacted.value(secret)).filter((candidate) => candidate !== "");
-  for (const secret of rawSecrets.toSorted((left, right) => right.length - left.length)) {
-    sanitized = sanitized.replaceAll(secret, "[REDACTED]");
-  }
-  return sanitized;
 }
 
 function failedResult(
@@ -324,200 +267,6 @@ function playwrightReadinessIssues(facts: Readonly<ReactFacts>, lockedVersion: s
         ]),
     ...(chromiumEntryPresent(facts) ? [] : [`The installed Playwright browser inventory has no Chromium browser entry.`]),
   ];
-}
-
-function clerkMode(key: (typeof CLERK_KEYS)[number], value: string | undefined): ClerkMode | null {
-  if (value === undefined) {
-    return null;
-  }
-  const trimmed = value.trim();
-  const prefix = key === "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" ? "pk" : "sk";
-  for (const mode of ["test", "live"] as const) {
-    const requiredPrefix = `${prefix}_${mode}_`;
-    if (trimmed.startsWith(requiredPrefix) && trimmed.length > requiredPrefix.length) {
-      return mode;
-    }
-  }
-  return null;
-}
-
-/**
- * Reads the website environment file, treating an absent file as empty.
- *
- * @param path - The website environment path.
- * @returns The file contents; fails with the platform error of any other read failure.
- */
-function readEnvironment(path: string): Effect.Effect<string, PlatformError.PlatformError, ReadOnlyFiles> {
-  return Effect.gen(function* () {
-    const files = yield* ReadOnlyFiles;
-    return yield* files.readFileString(path).pipe(
-      Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
-        () => Effect.succeed(""),
-      ),
-    );
-  });
-}
-
-/**
- * Asks for one Clerk credential: the publishable key as text, the secret key as a secret.
- *
- * @param key - The credential key, used as the prompt message.
- * @returns The trimmed answer, redacted; a terminal quit interrupts setup, and an unavailable prompt
- * fails the phase.
- */
-function promptCredential(key: (typeof CLERK_KEYS)[number]): Effect.Effect<Redacted.Redacted<string>, SetupPhaseFailed, Prompts> {
-  return Effect.gen(function* () {
-    const prompts = yield* Prompts;
-    const answer = key === "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" ? Redacted.make(yield* prompts.text(key)) : yield* prompts.secret(key);
-    return Redacted.make(Redacted.value(answer).trim());
-  }).pipe(
-    Effect.catch((error) =>
-      Terminal.isQuitError(error) ? Effect.interrupt : Effect.fail(new SetupPhaseFailed({phaseId: "react", message: error.message})),
-    ),
-  );
-}
-
-/**
- * Additively prepares the secret-bearing website environment file.
- *
- * @remarks
- * The shared `"react"` environment fact deliberately never exposes configured values, so this
- * mutation policy is the one place setup reads them: Clerk mode compatibility cannot be decided
- * from key names alone. Existing content is preserved byte-for-byte, only absent setup-owned keys
- * are appended, and every observed or entered credential is recorded (redacted) in `knownSecrets`
- * so failure evidence can be sanitized.
- *
- * Interactivity is decided from the `Environment` snapshot, using the same standard-input terminal
- * signal the prompt service itself requires, so a non-interactive invocation degrades instead of
- * failing inside a prompt.
- *
- * @param context - The setup context.
- * @param knownSecrets - Mutable accumulator of credentials that must never reach evidence.
- * @returns Preserved, written, and degraded credential state plus the mutation disposition.
- */
-function prepareEnvironment(context: SetupContext, knownSecrets: Redacted.Redacted<string>[]): ReactStep<EnvironmentPreparationOutcome> {
-  return Effect.gen(function* () {
-    const environment = yield* Environment;
-    const original = yield* readEnvironment(context.paths.websiteEnvironment);
-    const existing = parseEnvironmentFile(original);
-    const additions = new Map<string, Redacted.Redacted<string>>();
-    const prompted = new Map<(typeof CLERK_KEYS)[number], Redacted.Redacted<string>>();
-
-    for (const [key, value] of LOCAL_DEFAULTS) {
-      if (!existing.has(key)) {
-        additions.set(key, Redacted.make(value));
-      }
-    }
-
-    for (const key of CLERK_KEYS) {
-      const current = existing.get(key)?.trim();
-      if (current !== undefined && current !== "") {
-        knownSecrets.push(Redacted.make(current));
-      }
-      if (existing.has(key) || context.options.dryRun || !environment.stdinIsTTY) {
-        continue;
-      }
-
-      const answer = yield* promptCredential(key);
-      if (Redacted.value(answer) !== "") {
-        knownSecrets.push(answer);
-        prompted.set(key, answer);
-      }
-    }
-
-    const candidateValues = new Map<(typeof CLERK_KEYS)[number], string>();
-    for (const key of CLERK_KEYS) {
-      const existingValue = existing.get(key);
-      if (existingValue !== undefined) {
-        candidateValues.set(key, existingValue);
-        continue;
-      }
-      const promptedValue = prompted.get(key);
-      if (promptedValue !== undefined) {
-        candidateValues.set(key, Redacted.value(promptedValue));
-      }
-    }
-
-    const publishableMode = clerkMode("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", candidateValues.get("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"));
-    const secretMode = clerkMode("CLERK_SECRET_KEY", candidateValues.get("CLERK_SECRET_KEY"));
-    const modesMismatch = publishableMode !== null && secretMode !== null && publishableMode !== secretMode;
-    const missingExternalKeys = CLERK_KEYS.filter((key) => {
-      const mode = clerkMode(key, candidateValues.get(key));
-      return mode === null || modesMismatch;
-    });
-
-    for (const key of CLERK_KEYS) {
-      const value = prompted.get(key);
-      if (value !== undefined && clerkMode(key, Redacted.value(value)) !== null && !modesMismatch) {
-        additions.set(key, value);
-      }
-    }
-
-    // The raw credential values are needed only to build the content the write action stores.
-    const nextContent = appendMissingEnvironmentValues(
-      original,
-      new Map([...additions].map(([key, value]) => [key, Redacted.value(value)])),
-    );
-    let actionDisposition: SetupActionDisposition | undefined;
-    let refreshed: InspectionOutcome<ReactFacts> | undefined;
-    if (nextContent !== original) {
-      const mutation = yield* runReactMutation(context, {
-        id: ENVIRONMENT_WRITE_ACTION,
-        scope: "repository",
-        summary: "Append missing setup-owned website environment keys.",
-        mutate: Effect.gen(function* () {
-          yield* writeTextAtomic(context.paths.websiteEnvironment, nextContent, {mode: ENVIRONMENT_FILE_MODE});
-          if (environment.platform !== "win32") {
-            const files = yield* FileSystem.FileSystem;
-            yield* files.chmod(context.paths.websiteEnvironment, ENVIRONMENT_FILE_MODE);
-          }
-        }),
-      });
-      if (mutation.disposition === "declined") {
-        return yield* new SetupActionFailed({
-          actionId: ENVIRONMENT_WRITE_ACTION,
-          message: `Required action '${ENVIRONMENT_WRITE_ACTION}' was declined.`,
-        });
-      }
-      actionDisposition = mutation.disposition;
-      if (mutation.disposition === "executed") {
-        refreshed = mutation.outcome;
-      }
-    }
-
-    return {
-      status: missingExternalKeys.length === 0 ? "complete" : "degraded",
-      preservedKeys: SETUP_OWNED_KEYS.filter((key) => existing.has(key)),
-      writtenKeys: SETUP_OWNED_KEYS.filter((key) => additions.has(key)),
-      missingExternalKeys,
-      ...(actionDisposition === undefined ? {} : {actionDisposition}),
-      ...(refreshed === undefined ? {} : {refreshed}),
-    };
-  });
-}
-
-/**
- * Additively prepares the website environment.
- *
- * @remarks
- * The secret-bearing `.env` policy stays business logic here; every boundary it needs — the
- * filesystem and atomic write, the prompts, the host platform and terminal snapshot, and the
- * consent-gated write action — comes from the invocation services.
- *
- * @param context - The setup context.
- * @returns Preserved, written, and degraded credential state; fails with the platform error of an
- * unreadable environment file, or when the required write failed or was declined.
- */
-export function prepareWebsiteEnvironment(
-  context: SetupContext,
-): Effect.Effect<EnvironmentPreparationResult, ReactStepError, SetupRequirements> {
-  return Effect.map(prepareEnvironment(context, []), ({status, preservedKeys, writtenKeys, missingExternalKeys}) => ({
-    status,
-    preservedKeys,
-    writtenKeys,
-    missingExternalKeys,
-  }));
 }
 
 /**
@@ -695,17 +444,11 @@ function preparePlaywright(
  * mutation happens on this path. An `"invalid"` React fact is a defect, never a deferral.
  *
  * @param context - The setup context.
- * @param knownSecrets - Mutable accumulator of credentials that must never reach evidence.
  * @param evidence - Mutable accumulator of human-readable phase evidence.
  * @returns The deferred, dry-run-only phase result.
  */
-function planFreshCheckoutDryRun(
-  context: SetupContext,
-  knownSecrets: Redacted.Redacted<string>[],
-  evidence: string[],
-): ReactStep<SetupPhaseResult> {
+function planFreshCheckoutDryRun(context: SetupContext, evidence: string[]): ReactStep<SetupPhaseResult> {
   return Effect.gen(function* () {
-    const environment = yield* prepareEnvironment(context, knownSecrets);
     const browser = yield* runReactMutation(context, {
       id: BROWSER_INSTALL_ACTION,
       scope: "repository",
@@ -727,14 +470,8 @@ function planFreshCheckoutDryRun(
     evidence.push(
       `Deferred every shared React package, registry dependency, generated artifact, and Playwright postcondition to the planned ${ROOT_DEPENDENCIES_ACTION} action.`,
     );
-    if (environment.actionDisposition === "planned") {
-      evidence.push(`Planned action: ${ENVIRONMENT_WRITE_ACTION}`);
-    }
     if (browser.disposition === "planned") {
       evidence.push(`Planned action: ${BROWSER_INSTALL_ACTION}`);
-    }
-    if (environment.missingExternalKeys.length > 0) {
-      evidence.push(`Missing or invalid external keys: ${environment.missingExternalKeys.join(", ")}.`);
     }
     return {
       id: "react",
@@ -748,62 +485,13 @@ function planFreshCheckoutDryRun(
 }
 
 /**
- * Verifies the environment write postcondition against refreshed, invalidated facts.
- *
- * @param environment - Completed environment preparation outcome.
- * @param evidence - Mutable accumulator of human-readable phase evidence.
- * @returns Either a terminal phase result, or the refreshed facts to continue with.
- */
-function verifyEnvironmentWrite(environment: EnvironmentPreparationOutcome, evidence: string[]): ReactStepOutcome | null {
-  if (environment.actionDisposition !== "executed") {
-    return null;
-  }
-  const refreshed = environment.refreshed;
-  if (refreshed === undefined || refreshed.kind !== "available") {
-    return {
-      result: failedResult(
-        "The website environment could not be verified after the setup-owned write.",
-        [
-          ...evidence,
-          `Failed postcondition for action: ${ENVIRONMENT_WRITE_ACTION}`,
-          ...(refreshed === undefined ? [] : outcomeEvidence(refreshed)),
-        ],
-        [`Resolve and rerun required action '${ENVIRONMENT_WRITE_ACTION}'.`],
-      ),
-    };
-  }
-
-  const absentKeys = environment.writtenKeys.filter((key) => !refreshed.value.environment.presentKeys.includes(key));
-  const problems = [
-    ...(absentKeys.length === 0 ? [] : [`Written setup-owned environment key(s) remain absent: ${absentKeys.join(", ")}.`]),
-    ...refreshed.value.environment.syntaxErrors,
-  ];
-  if (problems.length > 0) {
-    return {
-      result: failedResult(
-        "The website environment write did not satisfy its postcondition.",
-        [...evidence, `Failed postcondition for action: ${ENVIRONMENT_WRITE_ACTION}`, ...problems],
-        [`Resolve and rerun required action '${ENVIRONMENT_WRITE_ACTION}'.`],
-      ),
-    };
-  }
-  evidence.push(`Executed and verified action: ${ENVIRONMENT_WRITE_ACTION}`);
-  return {facts: refreshed.value};
-}
-
-/**
  * Prepares the React workspace up to the phase result, without its duration.
  *
  * @param context - The setup context.
- * @param knownSecrets - Mutable accumulator of credentials that must never reach evidence.
  * @param evidence - Mutable accumulator of human-readable phase evidence.
  * @returns The phase result (its duration is replaced); fails with the failure a step reported.
  */
-function prepareReact(
-  context: SetupContext,
-  knownSecrets: Redacted.Redacted<string>[],
-  evidence: string[],
-): ReactStep<Omit<SetupPhaseResult, "durationMs">> {
+function prepareReact(context: SetupContext, evidence: string[]): ReactStep<Omit<SetupPhaseResult, "durationMs">> {
   return Effect.gen(function* () {
     const plannedActions: string[] = [];
     const policy = yield* Effect.try({
@@ -824,11 +512,11 @@ function prepareReact(
     const reactOutcome = yield* context.inspection.inspect("react");
     if (reactOutcome.kind !== "available") {
       if (freshCheckout && reactOutcome.kind === "unavailable") {
-        return yield* planFreshCheckoutDryRun(context, knownSecrets, evidence);
+        return yield* planFreshCheckoutDryRun(context, evidence);
       }
       return failedResult("The shared React workspace facts could not be inspected.", [...evidence, ...outcomeEvidence(reactOutcome)]);
     }
-    let facts = reactOutcome.value;
+    const facts = reactOutcome.value;
 
     if (comparison.defects.length > 0) {
       return failedResult("The installed React workspace packages do not satisfy their locked requirements.", [
@@ -884,37 +572,12 @@ function prepareReact(
       evidence.push("Verified every website category catalog, license, and locale input.");
     }
 
-    if (facts.environment.syntaxErrors.length > 0) {
-      return failedResult("The website environment file has syntax errors.", [...evidence, ...facts.environment.syntaxErrors]);
-    }
-
-    const environment = yield* prepareEnvironment(context, knownSecrets);
-    evidence.push(
-      `Preserved setup-owned environment keys: ${environment.preservedKeys.join(", ") || "none"}.`,
-      `${environment.actionDisposition === "planned" ? "Planned" : "Wrote"} setup-owned environment keys: ${
-        environment.writtenKeys.join(", ") || "none"
-      }.`,
-    );
-    if (environment.actionDisposition === "planned") {
-      evidence.push(`Planned action: ${ENVIRONMENT_WRITE_ACTION}`);
-    }
-    const environmentVerification = verifyEnvironmentWrite(environment, evidence);
-    if (environmentVerification !== null) {
-      if ("result" in environmentVerification) {
-        return environmentVerification.result;
-      }
-      facts = environmentVerification.facts;
-    }
-    if (environment.missingExternalKeys.length > 0) {
-      evidence.push(`Missing or invalid external keys: ${environment.missingExternalKeys.join(", ")}.`);
-    }
-
     const playwright = yield* preparePlaywright(context, policy.playwrightVersion, facts, evidence, plannedActions);
     if ("result" in playwright) {
       return playwright.result;
     }
 
-    if (plannedActions.length > 0 || environment.actionDisposition === "planned" || deferredArtifacts || deferredPackages) {
+    if (plannedActions.length > 0 || deferredArtifacts || deferredPackages) {
       return {
         id: "react",
         status: "skipped",
@@ -924,20 +587,10 @@ function prepareReact(
       };
     }
 
-    if (environment.status === "degraded") {
-      return {
-        id: "react",
-        status: "degraded",
-        summary: "React tooling is ready, but Clerk credentials are incomplete or invalid outside keyless local development.",
-        evidence,
-        nextActions: ["Provide a valid mode-compatible Clerk credential pair for CI, production, or authenticated local development."],
-      };
-    }
-
     return {
       id: "react",
       status: "succeeded",
-      summary: "React packages, generated artifacts, website environment, and Playwright Chromium are ready.",
+      summary: "React packages, generated artifacts, and Playwright Chromium are ready.",
       evidence,
       nextActions: [],
     };
@@ -945,21 +598,7 @@ function prepareReact(
 }
 
 /**
- * Renders a step failure as evidence: an unreadable website environment file names the file.
- *
- * @param context - The setup context.
- * @param error - The step failure.
- * @returns The unsanitized failure message.
- */
-function failureMessage(context: SetupContext, error: ReactStepError): string {
-  return error._tag === "PlatformError"
-    ? `Unable to read website environment file '${context.paths.websiteEnvironment}': ${error.message}`
-    : error.message;
-}
-
-/**
- * Runs the React phase: a failed step becomes one failed result whose evidence never contains an
- * observed or entered credential; an interruption propagates.
+ * Runs the React phase: a failed step becomes one failed result; an interruption propagates.
  *
  * @param context - The setup context.
  * @returns The phase result.
@@ -968,8 +607,7 @@ function runReactSetup(context: SetupContext): Effect.Effect<SetupPhaseResult, n
   return Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
     const evidence: string[] = [];
-    const knownSecrets: Redacted.Redacted<string>[] = [];
-    const outcome = yield* Effect.result(prepareReact(context, knownSecrets, evidence));
+    const outcome = yield* Effect.result(prepareReact(context, evidence));
     if (outcome._tag === "Success") {
       const {durationMs: _durationMs, ...result} = outcome.success as SetupPhaseResult;
       return yield* phaseResult(startedAt, result);
@@ -978,7 +616,7 @@ function runReactSetup(context: SetupContext): Effect.Effect<SetupPhaseResult, n
       id: "react",
       status: "failed",
       summary: "The required React workspace preparation phase failed.",
-      evidence: [...evidence, sanitize(failureMessage(context, outcome.failure), knownSecrets)],
+      evidence: [...evidence, outcome.failure.message],
       nextActions: [REACT_NEXT_ACTION],
     });
   }).pipe(Effect.withSpan("setup.react"));
@@ -988,9 +626,9 @@ function runReactSetup(context: SetupContext): Effect.Effect<SetupPhaseResult, n
  * Creates the React setup phase.
  *
  * @remarks
- * The phase accepts no host or filesystem boundary: the platform, the terminal snapshot, the
- * filesystem, prompts, processes, and the clock all come from the invocation services, so a test
- * replaces them through its layer rather than on this factory.
+ * The phase accepts no host or filesystem boundary: the platform, processes, and the clock all
+ * come from the invocation services, so a test replaces them through its layer rather than on this
+ * factory.
  *
  * @returns The required React setup phase definition.
  */
@@ -1004,5 +642,5 @@ export function createReactSetupPhase(): SetupPhaseDefinition {
   };
 }
 
-/** Required phase that prepares React workspaces, website environment, and Playwright. */
+/** Required phase that prepares React workspaces and Playwright. */
 export const reactSetupPhase: SetupPhaseDefinition = createReactSetupPhase();

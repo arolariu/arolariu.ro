@@ -34,9 +34,8 @@ Dockerfile
 Dockerfile.*
 
 # --- Dotfiles with no parser (gitignore / INI / dotenv syntax) ---
-# NOTE: .env.example is deliberately re-included by .gitignore, so it reaches
-# Prettier and must be excluded here or Prettier errors with "No parser could
-# be inferred".
+# NOTE: .env files are gitignored and never read by the repository; a leftover local one must not
+# reach Prettier, which would error with "No parser could be inferred".
 **/.env
 **/.env.*
 **/.dockerignore

@@ -4,7 +4,7 @@ import {Effect, FileSystem, type PlatformError} from "effect";
 import {describe, expect} from "vitest";
 import {effectTest, makeTestLayer, repositoryFixtureRoot, type TestHarness} from "../../platform/testing.ts";
 import {BackendLicenseGenerator, FrontendLicenseGenerator, generateArtifacts, type FrontendLicenseRequirements} from "./artifacts.ts";
-import type {GenerateRequirements} from "./env.ts";
+import type {GenerateRequirements} from "./types.ts";
 import {ArtifactGenerationFailed} from "./errors.ts";
 
 const WORKSPACE_FILES: Readonly<Record<string, string>> = {

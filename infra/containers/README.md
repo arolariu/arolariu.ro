@@ -66,14 +66,15 @@ from `SITE_ENV` and defaults to `DEVELOPMENT`), `dev:selfhost` reads them from t
 `scripts/` directory, so its recipe runs the launcher-free `npm run build:next` instead of `npm run build`, which wraps it in the exp
 launcher.
 
-Frontend `containers:run` starts the container with only `INFRA=local` and `EXP_PROXY_URL=http://host.docker.internal:5002`; the website
-fetches every private value from that exp at startup. The exp seeded from `config.local.example.json` answers with host-side endpoints such
-as `https://localhost:5000`, which inside the container points back at the container itself, so this run mode proves configuration loading
-but not API calls; use `dev:selfhost` or Aspire for a container-reachable backend. Exp `containers:run` requires
+Frontend `containers:run` reads nothing from disk: it starts the container with only `INFRA=local` and
+`EXP_PROXY_URL=http://host.docker.internal:5002` (start that exp with `npm run dev:exp` or `containers run --target exp`), and the website
+fetches every private value from it at startup. The exp seeded from `config.local.example.json` answers with host-side endpoints such as
+`https://localhost:5000`, which inside the container points back at the container itself, so this run mode proves configuration loading but
+not API calls; use `dev:selfhost` or Aspire for a container-reachable backend. Exp `containers:run` requires
 `sites/exp.arolariu.ro/config.local.json`, mounts it read-only as the seed file (`EXP_SEED_FILE`) and points
 `EXP_APPCONFIG_CONNECTION_STRING` at the local App Configuration emulator on the host (`host.docker.internal:8483`; start it with
 `npm run dev:config-store`; verified from a container on Rancher Desktop for Windows against the loopback-published port, not verified on
-Podman, where `host.docker.internal` may not resolve, and not a supported route on native Linux). Neither file is copied into an image.
+Podman, where `host.docker.internal` may not resolve, and not a supported route on native Linux). The seed file is not copied into an image.
 Runtime configuration is never passed as environment variables: the website and API read it from exp.
 
 Use the package feeds configured for your environment. The image helper accepts `AROLARIU_CONTAINER_NPM_CONFIG`,

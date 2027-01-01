@@ -3,32 +3,30 @@
  * @module scripts/commands/generate/index
  *
  * @remarks
- * {@link runGenerate} runs the selected leaf generators (`env`, `i18n`, `gql`, `artifacts`) one at
+ * {@link runGenerate} runs the selected leaf generators (`i18n`, `gql`, `artifacts`) one at
  * a time in that fixed order. Each leaf runs silently, as the legacy orchestrator's nested
  * `presentation: "silent"` invocations did, so the orchestrator stays the only renderer of
  * progress: it logs `Running <label>...` and the leaf summary, and the first typed failure (or an
  * i18n run that changed locale files) stops the run and is reported as {@link GenerateResult.failed}.
- * A terminal quit and interruption propagate unchanged.
+ * Interruption propagates unchanged.
  */
 
-import {Effect, Layer, Terminal} from "effect";
+import {Effect, Layer} from "effect";
 
 import {Environment} from "../../platform/Environment.ts";
 import {debugLogsEnabled, outputLayer, Presenter, Sink, type OutputSettings} from "../../platform/Output.ts";
 import {generateArtifacts, type ArtifactGenerationError} from "./artifacts.ts";
-import {generateEnvironment, type GenerateEnvironmentError, type GenerateRequirements} from "./env.ts";
 import {generateGraphql} from "./gql.ts";
 import {generateI18n, type GenerateI18nError} from "./i18n.ts";
+import type {GenerateRequirements} from "./types.ts";
 
 /** Every generator the orchestrator can select, in fixed execution order. */
-export type GenerateTaskName = "env" | "i18n" | "gql" | "artifacts";
+export type GenerateTaskName = "i18n" | "gql" | "artifacts";
 
 /** Typed input accepted by the generation orchestrator. */
 export interface GenerateInput {
   /** Enables verbose logging for the orchestrator and every selected generator. */
   readonly verbose: boolean;
-  /** Selects the environment configuration generator. */
-  readonly env: boolean;
   /** Selects the internationalization generator. */
   readonly i18n: boolean;
   /** Selects the GraphQL type generator. */
@@ -48,7 +46,7 @@ export interface GenerateResult {
 }
 
 /** Every failure a leaf generator may report. */
-type GenerateTaskError = GenerateEnvironmentError | GenerateI18nError | ArtifactGenerationError;
+type GenerateTaskError = GenerateI18nError | ArtifactGenerationError;
 
 /** Outcome of one leaf generator that completed. */
 interface GenerateTaskOutcome {
@@ -68,16 +66,8 @@ interface GenerateTask {
   readonly run: (verbose: boolean) => Effect.Effect<GenerateTaskOutcome, GenerateTaskError, GenerateRequirements>;
 }
 
-/** Line logged when required environment values were not provided. */
-const MISSING_ENVIRONMENT_LINE = "Aborting: Missing environment variables were not provided.";
-
-/** The fixed `env -> i18n -> gql -> artifacts` execution plan. */
+/** The fixed `i18n -> gql -> artifacts` execution plan. */
 const GENERATE_TASKS: readonly GenerateTask[] = [
-  {
-    name: "env",
-    label: "environment configuration generator",
-    run: () => Effect.map(generateEnvironment, ({summary}) => ({summary, negative: false})),
-  },
   {
     name: "i18n",
     label: "internationalization (i18n) generator",
@@ -104,9 +94,6 @@ const GENERATE_TASKS: readonly GenerateTask[] = [
  */
 export function generateTaskDisplayName(name: GenerateTaskName): string {
   switch (name) {
-    case "env": {
-      return "Env";
-    }
     case "i18n": {
       return "i18n";
     }
@@ -171,27 +158,19 @@ function renderConfiguration(input: Readonly<GenerateInput>): Effect.Effect<void
  *
  * @param task - The selected generator.
  * @param verbose - Verbosity forwarded to the leaf input.
- * @returns `true` when the leaf completed with a zero result; a terminal quit propagates.
+ * @returns `true` when the leaf completed with a zero result.
  */
-function runTask(task: GenerateTask, verbose: boolean): Effect.Effect<boolean, Terminal.QuitError, GenerateRequirements> {
+function runTask(task: GenerateTask, verbose: boolean): Effect.Effect<boolean, never, GenerateRequirements> {
   return Effect.gen(function* () {
     const presenter = yield* Presenter;
     yield* Effect.logInfo(`Running ${task.label}...`);
     const outcome = yield* silently(task.run(verbose)).pipe(
       Effect.map((value) => ({kind: "completed", value}) as const),
-      Effect.catch((error) => (Terminal.isQuitError(error) ? Effect.fail(error) : Effect.succeed({kind: "failed", error} as const))),
+      Effect.catch((error) => Effect.succeed({kind: "failed", error} as const)),
     );
 
     if (outcome.kind === "failed") {
-      const {error} = outcome;
-      if (error._tag === "MissingEnvironmentValues") {
-        yield* Effect.logError(MISSING_ENVIRONMENT_LINE);
-      } else {
-        yield* Effect.logError(`The ${task.label} failed: ${error.message}`);
-        if (error._tag === "PromptUnavailable") {
-          yield* Effect.logError(MISSING_ENVIRONMENT_LINE);
-        }
-      }
+      yield* Effect.logError(`The ${task.label} failed: ${outcome.error.message}`);
       return false;
     }
 
@@ -208,52 +187,51 @@ function runTask(task: GenerateTask, verbose: boolean): Effect.Effect<boolean, T
 }
 
 /**
- * Runs every selected generator sequentially in the fixed `env -> i18n -> gql -> artifacts` order.
+ * Runs every selected generator sequentially in the fixed `i18n -> gql -> artifacts` order.
  *
  * @remarks
  * No selection renders a warning and a tip and completes with nothing run. Otherwise the first
- * typed leaf failure is logged (`MissingEnvironmentValues` and `PromptUnavailable` also log the
- * legacy abort line), the run stops, and the result names the failing task; an i18n run that
- * changed locale files stops the run the same way. A `Terminal.QuitError` (Ctrl+C at a prompt) and
- * interruption propagate unchanged.
+ * typed leaf failure is logged, the run stops, and the result names the failing task; an i18n run
+ * that changed locale files stops the run the same way. Interruption propagates unchanged.
  *
  * @param input - Typed orchestrator input.
  * @returns Selected generators, completed generators, and the first failing generator.
  */
-export const runGenerate: (input: Readonly<GenerateInput>) => Effect.Effect<GenerateResult, Terminal.QuitError, GenerateRequirements> =
-  Effect.fn("generate.run")(function* (input: Readonly<GenerateInput>) {
-    const presenter = yield* Presenter;
-    const tasks = GENERATE_TASKS.filter((task) => input[task.name]);
-    const selected = tasks.map((task) => task.name);
+export const runGenerate: (input: Readonly<GenerateInput>) => Effect.Effect<GenerateResult, never, GenerateRequirements> = Effect.fn(
+  "generate.run",
+)(function* (input: Readonly<GenerateInput>) {
+  const presenter = yield* Presenter;
+  const tasks = GENERATE_TASKS.filter((task) => input[task.name]);
+  const selected = tasks.map((task) => task.name);
 
-    yield* renderConfiguration(input);
+  yield* renderConfiguration(input);
 
-    if (selected.length === 0) {
-      yield* Effect.logWarning("No generation tasks selected. Nothing to do.");
-      yield* presenter.line("stdout", "   Tip: Pass one or more tasks (e.g. npm run generate -- env i18n gql artifacts).");
-      return {selected, completed: []};
-    }
+  if (selected.length === 0) {
+    yield* Effect.logWarning("No generation tasks selected. Nothing to do.");
+    yield* presenter.line("stdout", "   Tip: Pass one or more tasks (e.g. npm run generate -- i18n gql artifacts).");
+    return {selected, completed: []};
+  }
 
-    const completed: GenerateTaskName[] = [];
-    let failed: GenerateTaskName | undefined;
-    // Sequential by design: a later generator observes every earlier generator's written files,
-    // and the first failing generator stops the run.
-    yield* Effect.forEach(
-      tasks,
-      (task) =>
-        Effect.suspend(() =>
-          failed === undefined
-            ? Effect.map(runTask(task, input.verbose), (succeeded) => {
-                if (succeeded) {
-                  completed.push(task.name);
-                } else {
-                  failed = task.name;
-                }
-              })
-            : Effect.void,
-        ),
-      {concurrency: 1, discard: true},
-    );
+  const completed: GenerateTaskName[] = [];
+  let failed: GenerateTaskName | undefined;
+  // Sequential by design: a later generator observes every earlier generator's written files,
+  // and the first failing generator stops the run.
+  yield* Effect.forEach(
+    tasks,
+    (task) =>
+      Effect.suspend(() =>
+        failed === undefined
+          ? Effect.map(runTask(task, input.verbose), (succeeded) => {
+              if (succeeded) {
+                completed.push(task.name);
+              } else {
+                failed = task.name;
+              }
+            })
+          : Effect.void,
+      ),
+    {concurrency: 1, discard: true},
+  );
 
-    return failed === undefined ? {selected, completed} : {selected, completed, failed};
-  });
+  return failed === undefined ? {selected, completed} : {selected, completed, failed};
+});

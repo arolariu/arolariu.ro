@@ -45,7 +45,6 @@ __pycache__/
 # --- Secrets & environment files ---
 .env
 .env.*
-!.env.example
 
 # --- Generated & lock files ---
 package-lock.json

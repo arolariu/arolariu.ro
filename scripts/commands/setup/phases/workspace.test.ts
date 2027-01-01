@@ -706,7 +706,7 @@ describe("workspace generators", () => {
     expect(calls().map(({request}) => request)).toEqual([{command: "npx", args: ["--no-install", "nx", "show", "projects", "--json"]}]);
     expect(calls()[0]?.options.cwd).toBe(FIXTURE_ROOT);
     expect(generate).toHaveBeenCalledTimes(1);
-    expect(generate).toHaveBeenCalledWith({verbose: false, env: false, i18n: true, gql: true, artifacts: true});
+    expect(generate).toHaveBeenCalledWith({verbose: false, i18n: true, gql: true, artifacts: true});
   });
 
   it("propagates the setup verbosity into the nested generation run", async () => {

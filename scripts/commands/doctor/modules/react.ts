@@ -5,7 +5,7 @@
  * @remarks
  * Every diagnostic row in this module is derived exclusively from the shared
  * `ReactFacts` produced by `context.inspection.inspect("react")`. This module never spawns a
- * command, never reads a package manifest, environment file, message dictionary, artifact file,
+ * command, never reads a package manifest, message dictionary, artifact file,
  * or framework configuration file, and never uses an unrestricted runner. When the shared React
  * inspection outcome itself is `unavailable` or `invalid`, every row below is an explicit
  * failure or skip; no diagnostic ever fabricates a healthy value from missing facts.
@@ -36,7 +36,6 @@ const REACT_PACKAGE_NAMES = [
   "playwright",
 ] as const;
 const WORKSPACE_LINKED_PACKAGE = "@arolariu/components";
-const AUTHENTICATION_ENVIRONMENT_KEYS = ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY"] as const;
 const CHROMIUM_BROWSER_PATTERN = /chromium-\d/u;
 
 const REACT_INSPECTION_RESOLUTION_FIX = "Resolve the reported React inspection problem, then rerun doctor.";
@@ -248,74 +247,6 @@ function diagnoseWorkspaceLink(context: Readonly<ModuleRunContext>, facts: Reado
   });
 }
 
-function diagnoseEnvironment(context: Readonly<ModuleRunContext>, facts: Readonly<ReactFacts>): DiagnosticResult {
-  const startedAt = context.monotonicNow();
-  const environment = facts.environment;
-
-  if (environment.syntaxErrors.length > 0) {
-    const evidence = boundedIssues(environment.syntaxErrors);
-    return issueDiagnostic(context, startedAt, {
-      id: "react.environment",
-      name: "React environment",
-      status: "fail",
-      summary: "The website .env file contains syntax errors.",
-      evidence,
-      ...buildIssueDiagnosis(environment.syntaxErrors),
-      fixes: [{description: "Correct the malformed or duplicate entries in sites/arolariu.ro/.env, then rerun doctor."}],
-    });
-  }
-
-  if (environment.missingCoreKeys.length > 0) {
-    const issues = environment.missingCoreKeys.map((key) => `Missing required core key: ${key}`);
-    const evidence = boundedIssues(issues);
-    return issueDiagnostic(context, startedAt, {
-      id: "react.environment",
-      name: "React environment",
-      status: "fail",
-      summary: "The website .env file is missing required core site keys.",
-      evidence,
-      ...buildIssueDiagnosis(issues),
-      fixes: [{description: "Add the missing core site keys to sites/arolariu.ro/.env, then rerun doctor."}],
-    });
-  }
-
-  if (environment.missingAuthenticationKeys.length === 2) {
-    const keylessDevelopmentSummary = "Both Clerk credentials are absent; ordinary non-CI Next.js development may use Clerk keyless mode.";
-    return issueDiagnostic(context, startedAt, {
-      id: "react.environment",
-      name: "React environment",
-      status: "warn",
-      summary: keylessDevelopmentSummary,
-      evidence: environment.missingAuthenticationKeys.map((key) => `${key}: absent`),
-      rootCause: keylessDevelopmentSummary,
-      fixes: [{description: "Configure both Clerk keys for CI, production, or authenticated local development."}],
-    });
-  }
-
-  if (environment.missingAuthenticationKeys.length === 1) {
-    return issueDiagnostic(context, startedAt, {
-      id: "react.environment",
-      name: "React environment",
-      status: "fail",
-      summary: "Only one Clerk credential is present; the publishable/secret key pair is inconsistent.",
-      evidence: AUTHENTICATION_ENVIRONMENT_KEYS.map(
-        (key) => `${key}: ${environment.missingAuthenticationKeys.includes(key) ? "absent" : "present"}`,
-      ),
-      rootCause: "Only one Clerk credential is present; the publishable/secret key pair is inconsistent.",
-      fixes: [{description: "Configure both Clerk keys, or remove both, in sites/arolariu.ro/.env, then rerun doctor."}],
-    });
-  }
-
-  return passDiagnostic(
-    context,
-    startedAt,
-    "react.environment",
-    "React environment",
-    "Required core site keys are present and the Clerk credential pair is consistent.",
-    environment.presentKeys.map((key) => `${key}: present`),
-  );
-}
-
 function diagnoseI18n(context: Readonly<ModuleRunContext>, facts: Readonly<ReactFacts>): DiagnosticResult {
   const startedAt = context.monotonicNow();
   const issues = facts.i18nIssues;
@@ -519,7 +450,6 @@ function degradedResults(context: Readonly<ModuleRunContext>, issues: readonly s
   return [
     packagesResult,
     genericFail("react.workspace-link", "Website components registry dependency"),
-    genericFail("react.environment", "React environment"),
     genericFail("react.i18n", "React i18n dictionaries"),
     genericFail("react.categories-and-licenses", "React categories and licenses"),
     playwrightResult,
@@ -547,7 +477,6 @@ export const reactDoctorModule: DiagnosticModule = {
       return [
         diagnosePackages(context, facts),
         diagnoseWorkspaceLink(context, facts),
-        diagnoseEnvironment(context, facts),
         diagnoseI18n(context, facts),
         diagnoseCategoriesAndLicenses(context, facts),
         diagnosePlaywright(context, facts),

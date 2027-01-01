@@ -268,7 +268,10 @@ async function createWorkspaceFixture(
     probeOverrides?: ReadonlyMap<string, ProbeOutcome>;
     inspectionOverrides?: ReadonlyMap<string, InspectionOutcome<unknown>>;
     omitConfigPaths?: readonly string[];
+    extraFiles?: readonly string[];
     accessFailure?: PlatformError.PlatformError;
+    /** Makes `stat` fail for one directory, as an unreadable entry beside healthy ones would. */
+    statFailure?: Readonly<{directory: string; error: PlatformError.PlatformError}>;
   }> = {},
 ): Promise<WorkspaceFixture> {
   const root = await mkdtemp(join(tmpdir(), "arolariu-doctor-workspace-"));
@@ -278,6 +281,7 @@ async function createWorkspaceFixture(
   const omitted = new Set(input.omitConfigPaths ?? []);
 
   await Promise.all([
+    ...(input.extraFiles ?? []).map((relativePath) => writeFixtureFile(resolve(root, relativePath), "SECRET=kept\n")),
     ...REQUIRED_CONFIG_PATHS.filter((relativePath) => !omitted.has(relativePath)).map((relativePath) =>
       writeFixtureFile(
         resolve(root, relativePath),
@@ -332,7 +336,7 @@ async function createWorkspaceFixture(
     input.requirementsValid === false
       ? {status: "invalid", errors: [".nvmrc disagrees with package.json#engines.node"]}
       : {status: "valid", requirements: validRequirements};
-  const {accessFailure: failure} = input;
+  const {accessFailure: failure, statFailure} = input;
   const run = (): Promise<readonly DiagnosticResult[]> =>
     runScoped(
       Effect.gen(function* () {
@@ -346,9 +350,17 @@ async function createWorkspaceFixture(
         };
         const context: DoctorContext = {options, paths, requirements, inspection: recording, probes: inspectionProbeRunner};
         const program = Effect.provideService(workspaceDoctorModule.run(context), Clock.Clock, countingClock());
+        const withStatFailure =
+          statFailure === undefined
+            ? program
+            : Effect.updateService(program, ReadOnlyFiles, (files) => ({
+                ...files,
+                stat: (path) =>
+                  resolve(path) === resolve(root, statFailure.directory) ? Effect.fail(statFailure.error) : files.stat(path),
+              }));
         return yield* failure === undefined
-          ? program
-          : Effect.updateService(program, ReadOnlyFiles, (files) => ({...files, access: () => Effect.fail(failure)}));
+          ? withStatFailure
+          : Effect.updateService(withStatFailure, ReadOnlyFiles, (files) => ({...files, access: () => Effect.fail(failure)}));
       }),
       Layer.merge(harness.layer, unscriptedNetwork),
     );
@@ -378,6 +390,7 @@ describe("workspaceDoctorModule", () => {
       "workspace.nx-projects",
       "workspace.nx-graph",
       "workspace.config-files",
+      "workspace.legacy-config-files",
       "workspace.host-capacity",
       "workspace.npm-audit",
       "workspace.npm-outdated",
@@ -815,6 +828,105 @@ describe("workspaceDoctorModule", () => {
     const configFiles = resultById(results, "workspace.config-files");
     expect(configFiles.status).toBe("fail");
     expect(configFiles.evidence).toContain("Missing: arolariu.slnx");
+  });
+
+  it("legacyConfigFiles_whenLegacyFilesPresent_failsWithRemovalInstructionsAndKeepsThem", async () => {
+    const legacy = [
+      ".env",
+      ".env.backup",
+      "infra/Local/Frontend/.env",
+      "sites/arolariu.ro/.env",
+      "sites/arolariu.ro/.env.test",
+      "sites/exp.arolariu.ro/config.aspire.json",
+      "sites/exp.arolariu.ro/config.docker.json",
+      "sites/exp.arolariu.ro/config.json",
+    ];
+    const fixture = await createWorkspaceFixture({extraFiles: legacy, options: {verbose: true}});
+
+    const results = await fixture.run();
+
+    const diagnostic = resultById(results, "workspace.legacy-config-files");
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toEqual(legacy.map((path) => `Legacy configuration file: ${path}`));
+    const guidance = diagnostic.fixes.map(({description}) => description).join("\n");
+    expect(guidance).toContain("config.local.json");
+    expect(guidance).toContain("CLERK_SECRET_KEY to Auth:Clerk:SecretKey");
+    expect(guidance).toContain("API_JWT to Auth:JWT:Secret");
+    // The seed only adds keys the store lacks, so advice that stops at the file would leave a stored value winning silently.
+    expect(guidance).toContain("already holds");
+    expect(guidance).toContain("/admin");
+    for (const path of legacy) {
+      await expect(readFile(resolve(fixture.root, path), "utf8")).resolves.toBe("SECRET=kept\n");
+    }
+  });
+
+  it("legacyConfigFiles_sweepsEveryLocalComposeStack", async () => {
+    const legacy = ["infra/Local/.env", "infra/Local/Storage/.env", "infra/Local/ConfigStore/.env.local"];
+    const fixture = await createWorkspaceFixture({extraFiles: legacy, options: {verbose: true}});
+
+    const results = await fixture.run();
+
+    expect(resultById(results, "workspace.legacy-config-files").evidence).toEqual(
+      legacy.toSorted().map((path) => `Legacy configuration file: ${path}`),
+    );
+  });
+
+  it("legacyConfigFiles_ignoresFilesBesideSitesAndDotenvDirectories", async () => {
+    const fixture = await createWorkspaceFixture({
+      extraFiles: ["sites/.DS_Store", "sites/README.md", "infra/Local/readme.md", "sites/arolariu.ro/.env/notes.txt"],
+    });
+
+    const results = await fixture.run();
+
+    expect(resultById(results, "workspace.legacy-config-files").status).toBe("pass");
+  });
+
+  it("legacyConfigFiles_whenOneChildCannotBeStatted_reportsItAndStillSweepsItsSiblings", async () => {
+    const fixture = await createWorkspaceFixture({
+      extraFiles: ["sites/broken/notes.txt", "sites/works/.env"],
+      statFailure: {directory: "sites/broken", error: accessFailure("EACCES", "Stat denied.")},
+      options: {verbose: true},
+    });
+
+    const diagnostic = resultById(await fixture.run(), "workspace.legacy-config-files");
+
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toContain("Legacy configuration file: sites/works/.env");
+    expect(diagnostic.evidence.some((line) => line.startsWith("Inaccessible: sites/broken"))).toBe(true);
+  });
+
+  it("legacyConfigFiles_matchesNamesInAnyLetterCase", async () => {
+    const legacy = [".ENV", ".Env.Local", "sites/arolariu.ro/.ENV", "sites/exp.arolariu.ro/Config.Docker.JSON"];
+    const fixture = await createWorkspaceFixture({extraFiles: legacy, options: {verbose: true}});
+
+    const diagnostic = resultById(await fixture.run(), "workspace.legacy-config-files");
+
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toEqual(legacy.toSorted().map((path) => `Legacy configuration file: ${path}`));
+  });
+
+  // Windows cannot create a file name with a control character, so this case runs on the Linux and macOS runners.
+  it.skipIf(process.platform === "win32")("legacyConfigFiles_showsControlCharactersInANameInsteadOfAbortingTheReport", async () => {
+    const fixture = await createWorkspaceFixture({extraFiles: ["sites/arolariu.ro/.env.\u001B[31mred"], options: {verbose: true}});
+
+    const diagnostic = resultById(await fixture.run(), "workspace.legacy-config-files");
+
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toEqual(["Legacy configuration file: sites/arolariu.ro/.env.\\x1b[31mred"]);
+  });
+
+  it("legacyConfigFiles_whenAbsent_passes", async () => {
+    const fixture = await createWorkspaceFixture({
+      extraFiles: [
+        "sites/exp.arolariu.ro/config.local.json",
+        "sites/exp.arolariu.ro/config.local.example.json",
+        "sites/arolariu.ro/env.ts",
+      ],
+    });
+
+    const results = await fixture.run();
+
+    expect(resultById(results, "workspace.legacy-config-files").status).toBe("pass");
   });
 
   it("reads facts through the shared session and probes through the opaque probe runner", async () => {

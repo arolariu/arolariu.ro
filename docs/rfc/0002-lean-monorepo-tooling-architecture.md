@@ -57,17 +57,17 @@ and deletes the homegrown kernel.
 
 Every user-facing command is a subcommand of `scripts/cli.ts`:
 
-| Family            | Command path                                                                  | Family module                                                        |
-| ----------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Setup             | `setup`                                                                       | `scripts/commands/setup/`                                            |
-| Health            | `doctor`, `status`                                                            | `scripts/commands/doctor/`, `scripts/commands/status/`               |
-| Generation        | `generate [env] [i18n] [gql] [artifacts]`, `generate --website-licenses-only` | `scripts/commands/generate/`                                         |
-| Documentation     | `docs assemble`, `docs prepare-site`                                          | `scripts/commands/docs/`                                             |
-| Data maintenance  | `rates update`                                                                | `scripts/commands/rates/`                                            |
-| Local development | `dev aspire`, `dev selfhost`                                                  | `scripts/commands/dev/`, `scripts/container-runtime/`                |
-| Containers        | `containers build`, `containers run`, `containers compose`                    | `scripts/commands/containers/`, `scripts/container-runtime/`         |
-| Testing           | `test e2e`                                                                    | `scripts/commands/e2e/`                                              |
-| Quality           | `format`, `lint`                                                              | `scripts/commands/quality/` (spawns the frozen closure, section 3.2) |
+| Family            | Command path                                                            | Family module                                                        |
+| ----------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Setup             | `setup`                                                                 | `scripts/commands/setup/`                                            |
+| Health            | `doctor`, `status`                                                      | `scripts/commands/doctor/`, `scripts/commands/status/`               |
+| Generation        | `generate [i18n] [gql] [artifacts]`, `generate --website-licenses-only` | `scripts/commands/generate/`                                         |
+| Documentation     | `docs assemble`, `docs prepare-site`                                    | `scripts/commands/docs/`                                             |
+| Data maintenance  | `rates update`                                                          | `scripts/commands/rates/`                                            |
+| Local development | `dev aspire`, `dev selfhost`                                            | `scripts/commands/dev/`, `scripts/container-runtime/`                |
+| Containers        | `containers build`, `containers run`, `containers compose`              | `scripts/commands/containers/`, `scripts/container-runtime/`         |
+| Testing           | `test e2e`                                                              | `scripts/commands/e2e/`                                              |
+| Quality           | `format`, `lint`                                                        | `scripts/commands/quality/` (spawns the frozen closure, section 3.2) |
 
 The service boundary also applies to supporting production modules under `scripts/**`, including the inspection providers and the two
 inspection worker entrypoints. The exclusions are defined in section 3.
@@ -252,7 +252,7 @@ version, and shell completions, and starts the program once with `NodeRuntime.ru
 arolariu setup [--dry-run] [--yes] [--engine <rancher|podman>]
 arolariu doctor [--quick]
 arolariu status
-arolariu generate [env] [i18n] [gql] [artifacts]
+arolariu generate [i18n] [gql] [artifacts]
 arolariu generate --website-licenses-only
 arolariu docs assemble
 arolariu docs prepare-site
@@ -568,7 +568,7 @@ output filtering.
 | Doctor                 | Read-only probe allowlist, modules, scoring, evidence, fixed ordering, quick/full policy         | Parsing, `NetworkProbe` over `GetOnlyHttp`, concurrency, `Inspection`, failure rendering                |
 | Status                 | Six-section schema, strict payload parsing, null-on-unavailable policy, dashboard/JSON rendering | Parsing, `Process`, `ReadOnlyFiles`, concurrent independent collectors, Doctor composition as an effect |
 | Generate               | Selected tasks, ordering, stop-on-first-failure, aggregate summary                               | Parsing, plain-effect composition, output, exit mapping                                                 |
-| Generate environment   | Azure/local source, required keys, secret classification, env content, copy destinations         | `HttpClient`, `Prompts`, `FileSystem`, `Environment`, `Redacted`                                        |
+| Exp build launcher     | Public build-time document fetch, required keys, label validation, env/build-arg emission        | `HttpClient`, `Environment`, `Process`, `Redacted`, output                                              |
 | Generate i18n          | English source of truth, locale traversal, missing-key insertion, deterministic serialization    | `FileSystem`, repository paths, output                                                                  |
 | Generate GraphQL       | Output location and placeholder behavior                                                         | `FileSystem`                                                                                            |
 | Generate artifacts     | Website license attribution from installed package metadata                                      | `FileSystem`, `Environment`, and atomic output                                                          |
@@ -584,7 +584,7 @@ output filtering.
 
 - documentation extractors remain concurrent, followed by normalization;
 - Doctor modules remain independently concurrent with a fixed report order;
-- generation remains `env -> i18n -> gql -> artifacts`;
+- generation remains `i18n -> gql -> artifacts` (the former `env` step is gone: the exp service is the only configuration store);
 - Setup phases remain sequential and dependency-aware;
 - Status collectors remain independently settled;
 - E2E `all` remains sequential;
@@ -742,7 +742,8 @@ Command-specific mitigations:
 - `test e2e` reads `E2E_TEST_AUTH_TOKEN` as `Redacted` and unwraps it only for Newman's `--env-var authToken=...` argument, because Newman
   has no environment channel. The Newman run never echoes its command, captures its output, and re-emits it only after removing the runtime
   token, bearer values, and JWT patterns; every `ProcessError` is rebuilt as a `NewmanFailed` from that redacted output alone;
-- `generate env` keeps secret values `Redacted` until they are written.
+- `exp env` and `exp run` fetch only the public build-time document from exp, keep the caller's bearer token `Redacted`, and pass the
+  allow-listed public values to the child as environment or build arguments; nothing is written to disk.
 
 ### 12.4 Repository Mutation
 
@@ -923,7 +924,7 @@ Revision 3 is complete when:
 
 | Risk                                                                                                                                                                                                                                                     | Decision                                                                                                                                                                                       |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No output masking. Secrets can appear in child-process output or a command echo (selfhost SQL password, `generate env` values, setup user secrets, the E2E token in CI logs).                                                                            | Accepted. Mitigations only: `Redacted<string>` keeps our own logs clean, secrets travel through `env` where the tool allows, and selfhost and E2E apply the targeted measures of section 12.3. |
+| No output masking. Secrets can appear in child-process output or a command echo (selfhost SQL password, setup user secrets, the E2E token in CI logs).                                                                                                   | Accepted. Mitigations only: `Redacted<string>` keeps our own logs clean, secrets travel through `env` where the tool allows, and selfhost and E2E apply the targeted measures of section 12.3. |
 | CI runs the scripts Vitest suite (hygiene `test-typescript` provider, suite `tooling`) with coverage disabled, and no CI job type-checks `scripts/`, so CI enforces neither the coverage thresholds nor the scripts types.                               | Accepted. Every change to `scripts/` records the local suite, type-check, and lint results. Adding a type-check or coverage gate is a separate workflow change.                                |
 | The POSIX signal and process-tree legs of the cancellation test are not exercised on the Windows development host.                                                                                                                                       | Accepted. The test runs them on POSIX (verified in a `node:24` Linux container); Windows uses the self-interrupt path.                                                                         |
 | On POSIX, a `SIGTERM` sent to the CLI alone, or a programmatic interruption, reaches only the direct child of a terminal-attached (`tee`/`inherit`) child, because that child must stay in the terminal's process group to prompt and to receive Ctrl+C. | Accepted. A terminal Ctrl+C or hang-up reaches the whole foreground group; signal the process group to stop every descendant. Captured children keep the process-group tree kill.              |

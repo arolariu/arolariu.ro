@@ -113,9 +113,9 @@ inputs:
     default: "false"
 
   workspace-generate-args:
-    description: "Generator names passed to `npm run generate` (env, artifacts, gql, i18n)."
+    description: "Generator names passed to `npm run generate` (artifacts, gql, i18n)."
     required: false
-    default: "env artifacts gql i18n"
+    default: "artifacts gql i18n"
 
   components-build:
     description: "Whether to build the @arolariu/components package."
@@ -429,7 +429,7 @@ runs:
         fi
         echo "::endgroup::"
 
-    - name: 🔨 Generate artifacts (env, licenses, GraphQL, i18n)
+    - name: 🔨 Generate artifacts (licenses, GraphQL, i18n)
       if: inputs.workspace-generate == 'true'
       shell: bash
       env:

@@ -142,12 +142,11 @@ describe("buildImageBuildCommand", () => {
 });
 
 describe("buildImageRunCommand", () => {
-  it("delivers private runtime configuration by variable name and mount path, not argument values", () => {
+  it("delivers private runtime configuration by mount path, not argument values", () => {
     const command = buildImageRunCommand(getContainerAdapter("podman"), {
       tag: "arolariu-exp",
       ports: ["5002:8080"],
       environment: {INFRA: "local"},
-      environmentNames: ["RUNTIME_API_KEY"],
       mounts: ["type=bind,source=C:\\private\\exp.json,target=/app/config.local.json,readonly"],
     });
 
@@ -156,8 +155,6 @@ describe("buildImageRunCommand", () => {
       "--rm",
       "-p",
       "5002:8080",
-      "-e",
-      "RUNTIME_API_KEY",
       "--mount",
       "type=bind,source=C:\\private\\exp.json,target=/app/config.local.json,readonly",
       "-e",
@@ -220,8 +217,19 @@ describe("runImage", () => {
 
           const result = yield* runImage({action: "run", target: "frontend", engine: "podman"});
 
+          // Identical to the run that had a dotenv file beside it: the file is never an input.
           expect(result).toEqual({engine: "podman", action: "run", target: "frontend"});
-          expect(harness.processCalls().at(-1)?.request.args[0]).toBe("run");
+          expect(harness.processCalls().at(-1)?.request.args).toEqual([
+            "run",
+            "--rm",
+            "-p",
+            "3000:3000",
+            "-e",
+            "INFRA=local",
+            "-e",
+            "EXP_PROXY_URL=http://host.docker.internal:5002",
+            "arolariu-frontend",
+          ]);
         }),
       harness.layer,
     );

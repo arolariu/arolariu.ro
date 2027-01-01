@@ -34,7 +34,6 @@ describe("createRepositoryPaths", () => {
       apiRoot: resolve(root, "sites", "api.arolariu.ro"),
       componentsRoot: resolve(root, "packages", "components"),
       websiteRoot: resolve(root, "sites", "arolariu.ro"),
-      websiteEnvironment: resolve(root, "sites", "arolariu.ro", ".env"),
       cvRoot: resolve(root, "sites", "cv.arolariu.ro"),
       docsRoot: resolve(root, "sites", "docs.arolariu.ro"),
       statusRoot: resolve(root, "sites", "status.arolariu.ro"),
@@ -43,6 +42,7 @@ describe("createRepositoryPaths", () => {
       pythonRequirements: resolve(root, "sites", "exp.arolariu.ro", "requirements-dev.txt"),
       toolingConfig: resolve(root, ".arolariu", "tooling.local.json"),
     });
+    expect(paths).not.toHaveProperty("websiteEnvironment");
   });
 });
 

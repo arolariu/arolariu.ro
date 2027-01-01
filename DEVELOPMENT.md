@@ -15,13 +15,12 @@
 
 > **First time?** Clone the repository, run `npm ci` to install the root dependencies, then run `npm run setup` — it validates the root npm
 > tree (it never installs it), restores `.github/scripts` dependencies, generates checkout artifacts, prepares the .NET SDK/AppHost
-> secrets/HTTPS certificate, an isolated Python virtual environment, the website's local `.env` defaults, ensures Playwright's locked
-> Chromium browser is installed, and selects/persists a Rancher Desktop or Podman Desktop container engine. It never installs or upgrades
-> Node.js or npm, and it does not build, type-check, test, or start any service. `python` and `infrastructure` are both required phases — a
-> declined or unavailable Python install, or no supported container engine, fails the run with exit code `1`. Add
-> `npm run setup -- --verbose` for diagnostic detail, `npm run setup -- --dry-run` to preview every planned mutation,
-> `npm run setup -- --yes` to approve system-scoped installs without prompting, and `npm run setup -- --engine rancher|podman` to select the
-> container engine explicitly.
+> secrets/HTTPS certificate, an isolated Python virtual environment, ensures Playwright's locked Chromium browser is installed, and
+> selects/persists a Rancher Desktop or Podman Desktop container engine. It never installs or upgrades Node.js or npm, and it does not
+> build, type-check, test, or start any service. `python` and `infrastructure` are both required phases — a declined or unavailable Python
+> install, or no supported container engine, fails the run with exit code `1`. Add `npm run setup -- --verbose` for diagnostic detail,
+> `npm run setup -- --dry-run` to preview every planned mutation, `npm run setup -- --yes` to approve system-scoped installs without
+> prompting, and `npm run setup -- --engine rancher|podman` to select the container engine explicitly.
 
 ---
 
@@ -85,9 +84,12 @@ Local data persists across restarts. First use initializes the four-persona scen
 confirmed **Reset local data** action is the destructive path. Review the
 [owned-store scope and recovery behavior](infra/Local/readme.md#persistent-data-and-explicit-reset) before using it.
 
-Local configuration lives only in the App Configuration emulator, served by exp. Before the first run, create the gitignored seed file once:
-`Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json` (or copy an existing
-`config.docker.json`) and fill in your values; afterwards edit values through the exp admin UI at `http://localhost:5002/admin`.
+Local configuration lives only in the App Configuration emulator, served by exp. Before the first run, create the gitignored seed file once,
+only if it does not exist yet (this .NET call fails instead of replacing an existing file, and unlike a separate `Test-Path` check it cannot
+race a process that creates the file in between):
+`[System.IO.File]::Copy("$PWD/sites/exp.arolariu.ro/config.local.example.json", "$PWD/sites/exp.arolariu.ro/config.local.json", $false)`,
+fill in your values, and run `npm run setup`, which reports a missing or incomplete file; afterwards edit values through the exp admin UI at
+`http://localhost:5002/admin`.
 
 > **Pressing F5 in VS Code / Visual Studio 2026** runs the same AppHost — the only difference is the IDE attaches a debugger.
 
@@ -380,7 +382,6 @@ npm run build:components # Build component library
 
 ```bash
 npm run generate -- artifacts gql i18n  # Prepare Website licenses, GraphQL types, and i18n
-npm run generate:env     # ⚠️ Destructive manual regeneration — rewrites root .env and overwrites sites/arolariu.ro/.env; not a routine post-setup step
 npm run generate:i18n    # i18n translation sync
 npm run generate:gql     # GraphQL type generation
 ```
@@ -543,27 +544,39 @@ Storybook, and the Playwright web server run through the launcher `node scripts/
 `SITE_URL`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` to the command, together with `COMMIT_SHA` and `TIMESTAMP`.
 `node scripts/cli.ts exp env --format json|github-env|build-args` prints the same values for CI and container builds. Next.js refuses to
 build or serve unless `SITE_ENV`, `SITE_URL`, `SITE_NAME`, and a publishable `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` are in its process
-environment, naming the missing ones, so a plain `npx next dev` fails instead of inlining empty values — unless the legacy
-`sites/arolariu.ro/.env` still supplies them, because Next loads that file itself. `Site:Environment` in the store must match the requested
-label. The launcher does not read `sites/arolariu.ro/.env`: `npm run setup` still writes it and `npm run generate:env` can still rewrite it,
-but both are being retired, and **`generate:env` overwrites both `.env` files unconditionally** — it is a manual, destructive regeneration
-command, not a step to run after `npm run setup`.
+environment, naming the missing ones, so a plain `npx next dev` fails instead of inlining empty values — unless a leftover
+`sites/arolariu.ro/.env` still supplies them, because Next loads that file itself (`npm run doctor` flags it; delete it). `Site:Environment`
+in the store must match the requested label.
 
-### Required Variables
+The repository's own tooling never reads a `.env` file, and `npm run setup` does not create one. Frameworks still do, though: Next.js and
+Docker Compose load any `.env` they find, and it would shadow exp. `npm run doctor` therefore fails when it finds a leftover `.env` or
+`.env.*` in the repository root, a site, or a local compose stack (`infra/Local` and its immediate subdirectories), or an exp `config.json`
+/ `config.docker.json` / `config.aspire.json` file. Move any value you still need into `sites/exp.arolariu.ro/config.local.json`, then
+delete those files by hand. exp seeds only the keys its store lacks, so a key the store already holds keeps its stored value: change it on
+the `/admin` page of the running exp service as well. `npm run setup` also reports a `config.local.json` whose required keys are missing,
+empty, or still the template's `<replace-with-…>` placeholder. Setup marks that Python phase `degraded` and still finishes ("ready with
+degraded capabilities"), because the toolchain itself is ready and setup never writes the file; `npm run doctor` fails its
+`python.configuration` check for the same file until it is complete. `npm run setup -- --dry-run` reports the same `degraded` verdict beside
+its planned actions, but it prepares nothing, so the toolchain it lists is not ready until a real run. Aspire and selfhost overwrite the
+endpoint keys (`Endpoints:Database:*`, `Endpoints:Service:Api`, `Endpoints:Storage:Blob`, `Site:Url`), so setup and doctor accept their
+template placeholders; standalone `npm run dev:exp` sets no overrides and needs real values for them.
 
-| Variable                            | Service | Description                                                                                                                                                                                            |
-| ----------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SITE_ENV`                          | Website | `DEVELOPMENT` or `PRODUCTION`                                                                                                                                                                          |
-| `SITE_URL`                          | Website | `https://localhost:3000` locally                                                                                                                                                                       |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Website | Clerk publishable key from a matching test/live pair. Both keys may be absent only for ordinary non-CI `next dev`, where Clerk can use keyless development.                                            |
-| `CLERK_SECRET_KEY`                  | Website | Matching Clerk secret key. CI, production, and explicitly configured Clerk runtimes require the complete valid pair; `npm run setup` still exits `0` with a degraded React phase when it is not ready. |
-| `ASPNETCORE_ENVIRONMENT`            | API     | `Development`                                                                                                                                                                                          |
+### Required Configuration Keys
 
-> **Warning:** `npm run generate:env` unconditionally rewrites the root `.env` and overwrites `sites/arolariu.ro/.env` — it is a manual,
-> destructive regeneration command, not a routine step after `npm run setup`. See the root `.env.example` for the monorepo-wide reference
-> and per-app templates such as `sites/arolariu.ro/.env.example` for service-specific values. If you copy `sites/arolariu.ro/.env.example`
-> to `sites/arolariu.ro/.env` before running `npm run setup`, the Clerk keys already exist (empty) in that file, so setup will not prompt
-> for them — fill the publishable/secret pair in by hand, or omit those two lines from your copy first if you want the interactive prompt.
+Every value below lives in the exp configuration store (seeded locally from `sites/exp.arolariu.ro/config.local.json`; see
+`config.local.example.json` for the complete key list). Edit them through the exp admin UI, never through a file the website or API reads.
+
+| Key                         | Service | Description                                                                                                                                                         |
+| --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Site:Environment`          | Website | Must match the requested label, `Development` or `Production` (case-insensitive)                                                                                    |
+| `Site:Name`                 | Website | Site host name, for example `dev.arolariu.ro`                                                                                                                       |
+| `Site:Url`                  | Website | `https://localhost:3000` locally                                                                                                                                    |
+| `Auth:Clerk:PublishableKey` | Website | Clerk publishable key from a matching test/live pair; build-time value, inlined into the client bundle                                                              |
+| `Auth:Clerk:SecretKey`      | Website | Matching Clerk secret key; run-time value, never part of the build-time document. The website fails startup in every mode when exp cannot supply a valid Clerk pair |
+| `FeatureManagement:<flag>`  | Website | Feature flags such as `website.commander.enabled` and `website.web-vitals.enabled`; a flag exp has never supplied is off                                            |
+
+`ASPNETCORE_ENVIRONMENT` (`Development` locally) is the one process-level variable left: the .NET host reads it before it can reach exp, and
+Aspire sets it for you.
 
 ---
 

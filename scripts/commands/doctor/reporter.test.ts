@@ -29,6 +29,7 @@ const stableDiagnosticIds = [
   "workspace.nx-projects",
   "workspace.nx-graph",
   "workspace.config-files",
+  "workspace.legacy-config-files",
   "workspace.host-capacity",
   "workspace.npm-audit",
   "workspace.npm-outdated",
@@ -44,7 +45,6 @@ const stableDiagnosticIds = [
   "dotnet.nuget-feed",
   "react.packages",
   "react.workspace-link",
-  "react.environment",
   "react.i18n",
   "react.categories-and-licenses",
   "react.playwright",
@@ -150,7 +150,7 @@ function createValidReport(): DoctorReport {
         evidence: ["PASS EVIDENCE"],
       }),
       createDiagnostic({
-        id: "react.environment",
+        id: "react.i18n",
         module: "react",
         name: "React environment",
         status: "warn",
@@ -203,7 +203,7 @@ function createWarnDiagnostic(
   }> = {},
 ): DiagnosticResult {
   return createDiagnostic({
-    id: "react.environment",
+    id: "react.i18n",
     module: "react",
     name: "React environment",
     status: "warn",
@@ -242,12 +242,12 @@ const invalidDetailedDiagnosticCases = [
   {
     title: "warn diagnostics without evidence",
     diagnostic: createWarnDiagnostic({evidence: []}),
-    error: "Doctor diagnostic 'react.environment' with status 'warn' must include at least one evidence entry.",
+    error: "Doctor diagnostic 'react.i18n' with status 'warn' must include at least one evidence entry.",
   },
   {
     title: "warn diagnostics without suggested fixes",
     diagnostic: createWarnDiagnostic({fixes: []}),
-    error: "Doctor diagnostic 'react.environment' with status 'warn' must include at least one suggested fix.",
+    error: "Doctor diagnostic 'react.i18n' with status 'warn' must include at least one suggested fix.",
   },
   {
     title: "warn diagnostics without any diagnosis form",
@@ -255,8 +255,7 @@ const invalidDetailedDiagnosticCases = [
       rootCause: undefined,
       potentialCauses: [],
     }),
-    error:
-      "Doctor diagnostic 'react.environment' with status 'warn' must include exactly one diagnosis form: rootCause or potentialCauses.",
+    error: "Doctor diagnostic 'react.i18n' with status 'warn' must include exactly one diagnosis form: rootCause or potentialCauses.",
   },
   {
     title: "warn diagnostics with both diagnosis forms",
@@ -264,8 +263,7 @@ const invalidDetailedDiagnosticCases = [
       rootCause: "A direct root cause is already known.",
       potentialCauses: [{cause: "A second possible cause.", confidence: "medium"}],
     }),
-    error:
-      "Doctor diagnostic 'react.environment' with status 'warn' must include exactly one diagnosis form: rootCause or potentialCauses.",
+    error: "Doctor diagnostic 'react.i18n' with status 'warn' must include exactly one diagnosis form: rootCause or potentialCauses.",
   },
   {
     title: "fail diagnostics without evidence",
@@ -417,7 +415,7 @@ describe("doctor report rendering", () => {
           evidence: ["DOTNET PASS EVIDENCE OMITTED"],
         }),
         createDiagnostic({
-          id: "react.environment",
+          id: "react.i18n",
           module: "react",
           name: "React environment",
           status: "warn",

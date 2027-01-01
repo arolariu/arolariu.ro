@@ -13,7 +13,7 @@ import {DateTime, Effect, FileSystem, Path, type PlatformError} from "effect";
 import {Environment} from "../../platform/Environment.ts";
 import {writeTextAtomic} from "../../platform/Files.ts";
 import {debugLogsEnabled, Presenter} from "../../platform/Output.ts";
-import type {GenerateLeafResult, GenerateRequirements} from "./env.ts";
+import type {GenerateLeafResult, GenerateRequirements} from "./types.ts";
 
 /** Completion summary of the placeholder generator. */
 const SUMMARY = "GraphQL generation completed (placeholder).";

@@ -3,7 +3,7 @@
  * @module scripts/commands/generate/cli
  *
  * @remarks
- * Decodes the variadic `task` argument (`env`, `i18n`, `gql`, `artifacts`, in any order) and the
+ * Decodes the variadic `task` argument (`i18n`, `gql`, `artifacts`, in any order) and the
  * global `--verbose` into a {@link GenerateInput}, runs {@link runGenerate}, and renders the legacy
  * completion: the stop line plus `ReportedFailure{exitCode: 1}` when a task failed, otherwise the
  * success lines. No task keeps the legacy no-selection behavior (warning and tip, exit `0`). In
@@ -22,7 +22,7 @@ import {generateTaskDisplayName, runGenerate, type GenerateInput, type GenerateR
 import {prepareWebsiteLicenses} from "./prepare-website-licenses.ts";
 
 /** Every generator name accepted by the `task` argument. */
-const generateTaskNames = ["env", "i18n", "gql", "artifacts"] as const satisfies readonly GenerateTaskName[];
+const generateTaskNames = ["i18n", "gql", "artifacts"] as const satisfies readonly GenerateTaskName[];
 
 /**
  * Renders the completion of one generation run.
@@ -69,7 +69,7 @@ export function makeGenerateCommand(): CliSubcommand {
         Flag.withDescription("Generate only website attribution from the repository working directory; do not select other tasks."),
       ),
       tasks: Argument.Literals("task", generateTaskNames).pipe(
-        Argument.withDescription("Generators to run: env, i18n, gql, or artifacts."),
+        Argument.withDescription("Generators to run: i18n, gql, or artifacts."),
         Argument.variadic(),
       ),
     },
@@ -89,7 +89,6 @@ export function makeGenerateCommand(): CliSubcommand {
         const selected = new Set<GenerateTaskName>(tasks);
         const input: GenerateInput = {
           verbose,
-          env: selected.has("env"),
           i18n: selected.has("i18n"),
           gql: selected.has("gql"),
           artifacts: selected.has("artifacts"),

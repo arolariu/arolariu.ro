@@ -1,27 +1,26 @@
 // @vitest-environment node
 /**
- * @fileoverview Contract tests for React, website environment, and Playwright setup.
+ * @fileoverview Contract tests for React workspace and Playwright setup.
  * @module scripts/commands/setup/phases/react.test
  *
  * @remarks
- * Every test runs the real Effect phase on the in-memory `makeTestLayer` harness: a filesystem
- * that records atomic writes and mode changes, request-keyed scripted commands replaying
- * legacy-shaped outcomes, a recording inspection session that replays per-key outcome sequences
- * and records every inspection event in order, scripted prompts, a recording `SetupActions`, and
- * an environment snapshot supplying the host platform and the terminal signal. Phases run under a
- * counting clock (see `runPhase`), so each reports the deterministic duration of its legacy test
- * clock. No test in this file reads the live checkout, spawns a process, mocks a repository
- * module, or observes ambient Node state.
+ * Every test runs the real Effect phase on the in-memory `makeTestLayer` harness: request-keyed
+ * scripted commands replaying legacy-shaped outcomes, a recording inspection session that replays
+ * per-key outcome sequences and records every inspection event in order, refusing prompts, a
+ * recording `SetupActions`, and an environment snapshot supplying the host platform and the
+ * terminal signal. Phases run under a counting clock (see `runPhase`), so each reports the
+ * deterministic duration of its legacy test clock. No test in this file reads the live checkout,
+ * spawns a process, mocks a repository module, or observes ambient Node state.
  */
 
 import {join, resolve} from "node:path";
 
-import {Effect, Exit, FileSystem, Layer, PlatformError, Redacted, Terminal} from "effect";
+import {Effect, Exit, Layer} from "effect";
 import {afterEach, describe, expect, it, vi} from "vitest";
 
 import {createRepositoryPaths} from "../../../common/repository-paths.ts";
 import type {PackageRequirement, RepositoryRequirements} from "../../../common/requirements.ts";
-import type {EnvironmentFacts, ReactFacts} from "../../../inspection/frontend.ts";
+import type {ReactFacts} from "../../../inspection/frontend.ts";
 import type {InstalledPackageFact, PackageInventoryFacts} from "../../../inspection/packages.ts";
 import type {RepositoryInspectionKey, RepositoryInspectionSession} from "../../../inspection/repository.ts";
 import type {InspectionOutcome} from "../../../inspection/types.ts";
@@ -96,14 +95,6 @@ const browserInventoryCommand: ProcessRequest = {
   command: "npx",
   args: ["--no-install", "playwright", "install", "--list"],
 };
-const completeEnvironment = [
-  "SITE_ENV=DEVELOPMENT",
-  "SITE_NAME=dev.arolariu.ro",
-  "SITE_URL=https://localhost:3000",
-  "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_existing",
-  "CLERK_SECRET_KEY=sk_test_existing",
-  "",
-].join("\n");
 
 function succeeded(patch: Readonly<{stdout?: string; stderr?: string}> = {}): ScriptedCommandOutcome {
   return {kind: "succeeded", exitCode: 0, stdout: patch.stdout ?? "", stderr: patch.stderr ?? "", durationMs: 1};
@@ -183,16 +174,6 @@ function inventory(
 
 const emptyInventory: PackageInventoryFacts = {installed: {}, malformed: []};
 
-function environmentFacts(patch: Partial<EnvironmentFacts> = {}): EnvironmentFacts {
-  return {
-    syntaxErrors: [],
-    presentKeys: ["CLERK_SECRET_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "SITE_ENV", "SITE_NAME", "SITE_URL"],
-    missingCoreKeys: [],
-    missingAuthenticationKeys: [],
-    ...patch,
-  };
-}
-
 type PlaywrightFacts = ReactFacts["playwright"];
 
 function playwrightFacts(patch: Readonly<{version?: string | null; browsers?: readonly string[]}> = {}): PlaywrightFacts {
@@ -207,7 +188,6 @@ function reactFacts(patch: Partial<ReactFacts> = {}): ReactFacts {
   return {
     packages: inventory(),
     workspaceLinkIssues: [],
-    environment: environmentFacts(),
     i18nIssues: [],
     artifactIssues: [],
     playwright: playwrightFacts(),
@@ -278,118 +258,6 @@ function createInspectionHarness(
   return {session, inspect, invalidate, events};
 }
 
-/** One atomic write the phase performed through the platform `writeTextAtomic`. */
-interface RecordedWrite {
-  readonly path: string;
-  readonly contents: string;
-  readonly mode: number | undefined;
-}
-
-/**
- * The seeded website environment, the host snapshot, and every filesystem mutation the phase made.
- *
- * @remarks
- * One fixture carries both the recording filesystem state and the platform/terminal facts the
- * harness `Environment` reports.
- */
-interface ReactFixture {
-  /** Seeded files. */
-  readonly files: Readonly<Record<string, string>>;
-  /** Host platform the environment snapshot reports. */
-  readonly platform: NodeJS.Platform;
-  /** Whether the environment snapshot reports an interactive terminal. */
-  readonly interactive: boolean;
-  /** When set, the atomic write's temporary file fails with this description. */
-  readonly failAtomicWrite?: string;
-  /** Every atomic write (temporary file then rename), in call order. */
-  readonly writes: RecordedWrite[];
-  /** Every non-atomic write path, which the environment mutation must never produce. */
-  readonly nonAtomicWrites: string[];
-  /** Every `chmod` call, in call order. */
-  readonly modes: Array<Readonly<{path: string; mode: number}>>;
-  /** Reads the current stored content of a path, or `undefined` when it does not exist. */
-  readonly read: (path: string) => Promise<string | undefined>;
-  /** Binds {@link ReactFixture.read} to the harness filesystem store. */
-  readonly bind: (harness: TestHarness) => void;
-}
-
-/**
- * Creates the recording filesystem fixture the React phase writes the website environment through.
- *
- * @param input - Optional seeded `.env` content (`null` seeds no file at all), host snapshot, and
- * atomic-write failure.
- * @returns The fixture.
- */
-function createReactFixture(
-  input: Readonly<{environment?: string | null; platform?: NodeJS.Platform; interactive?: boolean; failAtomicWrite?: string}> = {},
-): ReactFixture {
-  let store: TestHarness | undefined;
-  return {
-    files: input.environment === null ? {} : {[paths.websiteEnvironment]: input.environment ?? completeEnvironment},
-    platform: input.platform ?? "win32",
-    interactive: input.interactive ?? false,
-    ...(input.failAtomicWrite === undefined ? {} : {failAtomicWrite: input.failAtomicWrite}),
-    writes: [],
-    nonAtomicWrites: [],
-    modes: [],
-    read: async (path: string): Promise<string | undefined> => {
-      const value = store?.files().get(path.replaceAll("\\", "/"));
-      return value === undefined ? undefined : String(value);
-    },
-    bind: (harness) => {
-      store = harness;
-    },
-  };
-}
-
-/** Matches the temporary sibling `writeTextAtomic` writes before renaming it over its destination. */
-const ATOMIC_TEMPORARY_FILE = /^(.*)[\\/]\.(.+)\.[0-9a-f]{16}\.tmp$/u;
-
-/**
- * Re-provides the harness filesystem, recording atomic and non-atomic writes and mode changes.
- *
- * @param fixture - Receives every recorded mutation.
- * @returns The layer.
- */
-function recordingEnvironmentFiles(fixture: ReactFixture): Layer.Layer<FileSystem.FileSystem, never, FileSystem.FileSystem> {
-  return Layer.effect(
-    FileSystem.FileSystem,
-    Effect.map(Effect.service(FileSystem.FileSystem), (files) =>
-      FileSystem.FileSystem.of({
-        ...files,
-        writeFileString: (path, data, options) => {
-          const temporary = ATOMIC_TEMPORARY_FILE.exec(path);
-          if (temporary === null) {
-            fixture.nonAtomicWrites.push(path);
-          } else {
-            if (fixture.failAtomicWrite !== undefined) {
-              return Effect.fail(
-                PlatformError.systemError({
-                  _tag: "PermissionDenied",
-                  module: "FileSystem",
-                  method: "writeFileString",
-                  pathOrDescriptor: path,
-                  description: fixture.failAtomicWrite,
-                }),
-              );
-            }
-            fixture.writes.push({path: join(temporary[1] ?? "", temporary[2] ?? ""), contents: data, mode: options?.mode});
-          }
-          return files.writeFileString(path, data, options);
-        },
-        writeFile: (path, data, options) => {
-          fixture.nonAtomicWrites.push(path);
-          return files.writeFile(path, data, options);
-        },
-        chmod: (path, mode) =>
-          Effect.sync(() => {
-            fixture.modes.push({path, mode});
-          }),
-      }),
-    ),
-  );
-}
-
 /** One recorded child invocation. */
 type RecordedCall = RecordedProcessCall;
 
@@ -399,8 +267,6 @@ interface ReactHarness {
   readonly phase: SetupPhaseDefinition;
   /** The setup context handed to the phase. */
   readonly context: SetupContext;
-  /** The recording filesystem fixture the phase writes the website environment through. */
-  readonly fixture: ReactFixture;
   /** The in-memory platform harness. */
   readonly platform: TestHarness;
   /** Every recorded process call, in order. */
@@ -409,10 +275,6 @@ interface ReactHarness {
   readonly actionIds: string[];
   /** Complete action records in evaluation order. */
   readonly actionRecords: readonly SetupAction[];
-  /** Text prompt probe. */
-  readonly text: ReturnType<typeof vi.fn<(message: string) => void>>;
-  /** Secret prompt probe. */
-  readonly secret: ReturnType<typeof vi.fn<(message: string) => void>>;
   /** Inspection session probe. */
   readonly inspect: ReturnType<typeof vi.fn>;
   /** Inspection invalidation probe. */
@@ -425,30 +287,27 @@ interface ReactHarness {
 
 async function createHarness(
   input: Readonly<{
-    fixture?: ReactFixture;
+    files?: Readonly<Record<string, string>>;
     responses?: Readonly<Record<string, ScriptedCommandOutcome | readonly ScriptedCommandOutcome[]>>;
     dispositions?: Readonly<Record<string, SetupActionDisposition>>;
     setupOptions?: SetupInput;
     requirementsOverride?: RepositoryRequirements;
     packages?: readonly InspectionOutcome<PackageInventoryFacts>[];
     react?: readonly InspectionOutcome<ReactFacts>[];
-    textAnswers?: readonly string[];
-    secretAnswers?: readonly string[];
     /** Replaces the recording consent policy. */
     actions?: (recording: Layer.Layer<SetupActions>) => Layer.Layer<SetupActions, never, Presenter>;
     platform?: NodeJS.Platform;
     interactive?: boolean;
   }> = {},
 ): Promise<ReactHarness> {
-  const fixture = input.fixture ?? createReactFixture();
-  const interactive = input.interactive ?? fixture.interactive;
+  const interactive = input.interactive ?? false;
   const platform = makeTestLayer({
-    files: fixture.files,
+    files: input.files ?? {},
     processes: [scriptedCommands(keyedResponder(input.responses ?? {}))],
     environment: {
       cwd: paths.root,
       executablePath: "C:\\Program Files\\nodejs\\node.exe",
-      platform: input.platform ?? fixture.platform,
+      platform: input.platform ?? "win32",
       architecture: "x64",
       stdinIsTTY: interactive,
       stdoutIsTTY: interactive,
@@ -456,27 +315,9 @@ async function createHarness(
     },
     context: "setup::react",
   });
-  fixture.bind(platform);
 
-  const textAnswers = [...(input.textAnswers ?? [])];
-  const secretAnswers = [...(input.secretAnswers ?? [])];
-  const text = vi.fn<(message: string) => void>();
-  const secret = vi.fn<(message: string) => void>();
-  const refuse = (): Effect.Effect<never> => Effect.die(new Error("The React phase never asks for a confirmation or a choice."));
-  const prompts = Prompts.of({
-    confirm: refuse,
-    select: refuse,
-    text: (message) =>
-      Effect.sync(() => {
-        text(message);
-        return textAnswers.shift() ?? "";
-      }),
-    secret: (message) =>
-      Effect.sync(() => {
-        secret(message);
-        return Redacted.make(secretAnswers.shift() ?? "");
-      }),
-  });
+  const refuse = (): Effect.Effect<never> => Effect.die(new Error("The React phase never asks a question."));
+  const prompts = Prompts.of({confirm: refuse, select: refuse, text: refuse, secret: refuse});
 
   const recording = recordingActions(false, input.dispositions);
   const actions = input.actions === undefined ? recording.layer : input.actions(recording.layer);
@@ -495,7 +336,6 @@ async function createHarness(
   return {
     phase: createReactSetupPhase(),
     context,
-    fixture,
     platform,
     runner: {
       get calls(): readonly RecordedCall[] {
@@ -506,14 +346,10 @@ async function createHarness(
     get actionRecords(): readonly SetupAction[] {
       return recording.run.mock.calls.map(([action]) => action);
     },
-    text,
-    secret,
     inspect: inspection.inspect,
     invalidate: inspection.invalidate,
     events: inspection.events,
-    layer: Layer.mergeAll(actions, Layer.succeed(Prompts, prompts), recordingEnvironmentFiles(fixture)).pipe(
-      Layer.provideMerge(platform.layer),
-    ),
+    layer: Layer.mergeAll(actions, Layer.succeed(Prompts, prompts)).pipe(Layer.provideMerge(platform.layer)),
   };
 }
 
@@ -540,41 +376,6 @@ afterEach(() => {
   vi.doUnmock("@azure/identity");
 });
 
-describe("website environment atomic write boundary", () => {
-  it("writes the secret-bearing environment file only through the atomic filesystem capability", async () => {
-    const fixture = createReactFixture({environment: null});
-    const harness = await createHarness({
-      fixture,
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    await expect(runPhase(harness)).resolves.toMatchObject({status: "degraded"});
-
-    expect(fixture.writes).toHaveLength(1);
-    expect(fixture.writes[0]).toMatchObject({path: paths.websiteEnvironment, mode: 0o600});
-    expect(fixture.nonAtomicWrites).toEqual([]);
-    await expect(fixture.read(paths.websiteEnvironment)).resolves.toBe(fixture.writes[0]?.contents);
-  });
-
-  it("leaves an existing environment file byte-for-byte untouched when the atomic write fails", async () => {
-    const original = "CLERK_SECRET_KEY=sk_test_original\n";
-    const fixture = createReactFixture({environment: original, failAtomicWrite: "EPERM: simulated atomic write failure"});
-    const harness = await createHarness({
-      fixture,
-      react: [reactAvailable({environment: environmentFacts({presentKeys: ["CLERK_SECRET_KEY"]})})],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("failed");
-    expect(result.evidence.join("\n")).toContain("simulated atomic write failure");
-    expect(JSON.stringify({records: harness.platform.output(), result})).not.toContain("sk_test_original");
-    await expect(fixture.read(paths.websiteEnvironment)).resolves.toBe(original);
-    expect(fixture.nonAtomicWrites).toEqual([]);
-    expect(harness.invalidate).toHaveBeenCalledExactlyOnceWith("react");
-  });
-});
-
 describe("React setup public contract", () => {
   it("publishes a required phase with both workspace dependencies", () => {
     expect(reactSetupPhase).toMatchObject({
@@ -592,7 +393,6 @@ describe("React setup public contract", () => {
 
     await expect(import("./react.ts")).resolves.toMatchObject({
       createReactSetupPhase: expect.any(Function),
-      prepareWebsiteEnvironment: expect.any(Function),
       reactSetupPhase: expect.any(Object),
     });
   });
@@ -640,25 +440,19 @@ describe("shared fact consumption", () => {
   });
 
   it("defers a fresh-checkout dry-run only when the shared inventory proves every package is absent", async () => {
-    const fixture = createReactFixture({environment: null});
     const harness = await createHarness({
-      fixture,
       packages: [packagesAvailable(emptyInventory)],
       react: [unavailable<ReactFacts>()],
       setupOptions: options({dryRun: true}),
-      dispositions: {
-        "react.environment.write": "planned",
-        "react.playwright.chromium.install": "planned",
-      },
+      dispositions: {"react.playwright.chromium.install": "planned"},
     });
 
     const result = await runPhase(harness);
 
     expect(result.status).toBe("skipped");
-    expect(harness.actionIds).toEqual(["react.environment.write", "react.playwright.chromium.install"]);
+    expect(harness.actionIds).toEqual(["react.playwright.chromium.install"]);
     expect(result.evidence.join("\n")).toMatch(/workspace\.root-dependencies/);
     expect(harness.runner.calls).toEqual([]);
-    expect(fixture.writes).toHaveLength(0);
     expect(harness.invalidate).not.toHaveBeenCalled();
   });
 
@@ -826,313 +620,17 @@ describe("website contract postconditions", () => {
     expect(result.evidence.join("\n")).toContain("malformed license entries");
   });
 
-  it("fails on website environment syntax errors before prompting or writing", async () => {
-    const fixture = createReactFixture({environment: "SITE_ENV\n", interactive: true});
-    const harness = await createHarness({
-      fixture,
-      react: [reactAvailable({environment: environmentFacts({syntaxErrors: ["Line 1: expected KEY=VALUE syntax."]})})],
-    });
+  it("never reads, prompts for, or writes a website .env file", async () => {
+    const dotenv = join(paths.websiteRoot, ".env");
+    const legacy = "SITE_ENV\nCLERK_SECRET_KEY=sk_test_legacy\n";
+    const harness = await createHarness({files: {[dotenv]: legacy}, interactive: true});
 
     const result = await runPhase(harness);
 
-    expect(result.status).toBe("failed");
-    expect(result.evidence.join("\n")).toContain("Line 1: expected KEY=VALUE syntax.");
-    expect(harness.text).not.toHaveBeenCalled();
-    expect(fixture.writes).toHaveLength(0);
+    expect(result.status).toBe("succeeded");
     expect(harness.actionIds).toEqual([]);
-  });
-});
-
-describe("website environment preparation", () => {
-  it("creates an absent file with ordered safe defaults and valid prompted Clerk credentials", async () => {
-    const fixture = createReactFixture({environment: null, interactive: true});
-    const publishable = "pk_test_entered-publishable";
-    const secret = "sk_test_entered-secret";
-    const harness = await createHarness({
-      fixture,
-      textAnswers: [publishable],
-      secretAnswers: [secret],
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("succeeded");
-    expect(harness.actionRecords.find(({id}) => id === "react.environment.write")?.scope).toBe("repository");
-    expect(fixture.writes).toHaveLength(1);
-    expect(fixture.writes[0]).toMatchObject({path: paths.websiteEnvironment, mode: 0o600});
-    expect(fixture.writes[0]?.contents).toBe(
-      [
-        "# arolariu.ro setup-managed values",
-        "SITE_ENV=DEVELOPMENT",
-        "SITE_NAME=dev.arolariu.ro",
-        "SITE_URL=https://localhost:3000",
-        `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${publishable}`,
-        `CLERK_SECRET_KEY=${secret}`,
-        "# End arolariu.ro setup-managed values",
-        "",
-      ].join("\n"),
-    );
-  });
-
-  it("invalidates exactly the react fact and re-inspects it immediately after an executed write", async () => {
-    const fixture = createReactFixture({environment: null, interactive: true});
-    const harness = await createHarness({
-      fixture,
-      textAnswers: ["pk_test_written"],
-      secretAnswers: ["sk_test_written"],
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("succeeded");
-    expect(harness.events).toEqual(["inspect:packages", "inspect:react", "invalidate:react", "inspect:react"]);
-    expect(harness.invalidate).toHaveBeenCalledExactlyOnceWith("react");
-  });
-
-  it("fails when refreshed facts omit a written setup-owned key", async () => {
-    const fixture = createReactFixture({environment: null, interactive: false});
-    const harness = await createHarness({
-      fixture,
-      react: [
-        reactAvailable({environment: environmentFacts({presentKeys: []})}),
-        reactAvailable({environment: environmentFacts({presentKeys: ["SITE_ENV", "SITE_NAME"]})}),
-      ],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("failed");
-    expect(result.evidence).toContain("Written setup-owned environment key(s) remain absent: SITE_URL.");
-    expect(harness.invalidate).toHaveBeenCalledExactlyOnceWith("react");
-  });
-
-  it("fails when refreshed facts report an environment syntax regression", async () => {
-    const fixture = createReactFixture({environment: null, interactive: false});
-    const harness = await createHarness({
-      fixture,
-      react: [
-        reactAvailable({environment: environmentFacts({presentKeys: []})}),
-        reactAvailable({environment: environmentFacts({syntaxErrors: ["Line 9: 'SITE ENV' is not a valid environment key name."]})}),
-      ],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("failed");
-    expect(result.evidence.join("\n")).toContain("Line 9");
-  });
-
-  it("fails when the react fact cannot be re-inspected after an executed write", async () => {
-    const fixture = createReactFixture({environment: null, interactive: false});
-    const harness = await createHarness({
-      fixture,
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), unavailable<ReactFacts>()],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("failed");
-    expect(result.evidence.join("\n")).toContain("react.environment.write");
-  });
-
-  it("preserves user comments and values byte-for-byte and appends only missing keys", async () => {
-    const original = "# user-owned\r\nSITE_NAME=custom\r\nSITE_URL=https://custom.test\r\n";
-    const fixture = createReactFixture({environment: original, interactive: false});
-    const harness = await createHarness({
-      fixture,
-      react: [
-        reactAvailable({environment: environmentFacts({presentKeys: ["SITE_NAME", "SITE_URL"]})}),
-        reactAvailable({environment: environmentFacts({presentKeys: ["SITE_ENV", "SITE_NAME", "SITE_URL"]})}),
-      ],
-    });
-
-    const result = await runPhase(harness);
-    const written = fixture.writes[0]?.contents ?? "";
-
-    expect(result.status).toBe("degraded");
-    expect(written.startsWith(original)).toBe(true);
-    expect(written.slice(original.length)).toBe(
-      ["# arolariu.ro setup-managed values", "SITE_ENV=DEVELOPMENT", "# End arolariu.ro setup-managed values", ""].join("\r\n"),
-    );
-    expect(written).not.toContain("SITE_NAME=dev.arolariu.ro");
-    expect(written).not.toContain("SITE_URL=https://localhost:3000");
-  });
-
-  it("never overwrites or prompts for existing empty or invalid Clerk values", async () => {
-    const original = [
-      "SITE_ENV=DEVELOPMENT",
-      "SITE_NAME=dev.arolariu.ro",
-      "SITE_URL=https://localhost:3000",
-      "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=",
-      "CLERK_SECRET_KEY=not-a-secret-key",
-      "",
-    ].join("\n");
-    const fixture = createReactFixture({environment: original, interactive: true});
-    const harness = await createHarness({fixture});
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("degraded");
-    expect(result.evidence.join("\n")).toContain("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
-    expect(result.evidence.join("\n")).toContain("CLERK_SECRET_KEY");
-    expect(harness.text).not.toHaveBeenCalled();
-    expect(harness.secret).not.toHaveBeenCalled();
-    expect(fixture.writes).toHaveLength(0);
-    expect(harness.invalidate).not.toHaveBeenCalled();
-  });
-
-  it("prompts only for the absent half and rejects a mismatched Clerk mode without writing it", async () => {
-    const original = [
-      "SITE_ENV=DEVELOPMENT",
-      "SITE_NAME=dev.arolariu.ro",
-      "SITE_URL=https://localhost:3000",
-      "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_existing",
-      "",
-    ].join("\n");
-    const fixture = createReactFixture({environment: original, interactive: true});
-    const entered = "sk_test_mismatched";
-    const harness = await createHarness({fixture, secretAnswers: [entered]});
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("degraded");
-    expect(harness.text).not.toHaveBeenCalled();
-    expect(harness.secret).toHaveBeenCalledExactlyOnceWith("CLERK_SECRET_KEY");
-    expect(fixture.writes).toHaveLength(0);
-    expect(result.evidence.join("\n")).not.toContain(entered);
-  });
-
-  it("does not prompt noninteractively and reports missing credentials as degraded", async () => {
-    const fixture = createReactFixture({environment: null, interactive: false});
-    const harness = await createHarness({
-      fixture,
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("degraded");
-    expect(result.summary).toBe(
-      "React tooling is ready, but Clerk credentials are incomplete or invalid outside keyless local development.",
-    );
-    expect(harness.text).not.toHaveBeenCalled();
-    expect(harness.secret).not.toHaveBeenCalled();
-    expect(fixture.writes[0]?.contents).not.toMatch(/NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=|CLERK_SECRET_KEY=/);
-  });
-
-  it("skips empty prompt answers without writing empty credential lines", async () => {
-    const fixture = createReactFixture({environment: null, interactive: true});
-    const harness = await createHarness({
-      fixture,
-      textAnswers: ["  "],
-      secretAnswers: [""],
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("degraded");
-    expect(fixture.writes[0]?.contents).not.toMatch(/NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=|CLERK_SECRET_KEY=/);
-  });
-
-  it("never exposes an entered credential through output, evidence, or action metadata", async () => {
-    const fixture = createReactFixture({environment: null, interactive: true});
-    const publishable = "pk_test_redacted-publishable";
-    const secret = "sk_test_redacted-secret";
-    const harness = await createHarness({
-      fixture,
-      textAnswers: [publishable],
-      secretAnswers: [secret],
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    const result = await runPhase(harness);
-    const retained = JSON.stringify({
-      records: harness.platform.output(),
-      result,
-      actions: harness.actionRecords.map(({id, scope, summary}) => ({id, scope, summary})),
-    });
-
-    expect(retained).not.toContain(publishable);
-    expect(retained).not.toContain(secret);
-  });
-
-  it("enforces mode 0600 after a successful write on non-Windows platforms", async () => {
-    const fixture = createReactFixture({environment: null, platform: "linux"});
-    const harness = await createHarness({
-      fixture,
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    await expect(runPhase(harness)).resolves.toMatchObject({status: "degraded"});
-
-    expect(fixture.writes[0]).toMatchObject({mode: 0o600});
-    expect(fixture.modes).toEqual([{path: paths.websiteEnvironment, mode: 0o600}]);
-  });
-
-  it("is idempotent after the first additive write", async () => {
-    const fixture = createReactFixture({environment: null, interactive: true});
-    const harness = await createHarness({
-      fixture,
-      textAnswers: ["pk_test_idempotent"],
-      secretAnswers: ["sk_test_idempotent"],
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})}), reactAvailable()],
-    });
-
-    await expect(runPhase(harness)).resolves.toMatchObject({status: "succeeded"});
-    const firstContent = await fixture.read(paths.websiteEnvironment);
-    await expect(runPhase(harness)).resolves.toMatchObject({status: "succeeded"});
-
-    expect(fixture.writes).toHaveLength(1);
-    await expect(fixture.read(paths.websiteEnvironment)).resolves.toBe(firstContent);
-    expect(harness.text).toHaveBeenCalledTimes(1);
-    expect(harness.secret).toHaveBeenCalledTimes(1);
-  });
-
-  it("plans the write without mutating or invalidating during dry-run", async () => {
-    const fixture = createReactFixture({environment: null});
-    const harness = await createHarness({
-      fixture,
-      setupOptions: options({dryRun: true}),
-      dispositions: {"react.environment.write": "planned"},
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("skipped");
-    expect(result.evidence.join("\n")).toContain("Planned action: react.environment.write");
-    expect(fixture.writes).toHaveLength(0);
-    expect(harness.invalidate).not.toHaveBeenCalled();
-  });
-
-  it("never prompts during a dry run, even on an interactive terminal", async () => {
-    const fixture = createReactFixture({environment: null, interactive: true});
-    const harness = await createHarness({
-      fixture,
-      setupOptions: options({dryRun: true}),
-      dispositions: {"react.environment.write": "planned"},
-      react: [reactAvailable({environment: environmentFacts({presentKeys: []})})],
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("skipped");
-    expect(harness.text).not.toHaveBeenCalled();
-    expect(harness.secret).not.toHaveBeenCalled();
-    expect(fixture.writes).toEqual([]);
-  });
-
-  it("fails when the required environment write is declined", async () => {
-    const fixture = createReactFixture({environment: null});
-    const harness = await createHarness({fixture, dispositions: {"react.environment.write": "declined"}});
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("failed");
-    expect(result.evidence.join("\n")).toContain("react.environment.write");
-    expect(harness.invalidate).not.toHaveBeenCalled();
+    expect(JSON.stringify({records: harness.platform.output(), result})).not.toContain("sk_test_legacy");
+    expect(harness.platform.files().get(dotenv.replaceAll("\\", "/"))).toBe(legacy);
   });
 });
 
@@ -1222,21 +720,6 @@ describe("Playwright Chromium preparation", () => {
     expect(result.evidence.join("\n")).toContain("react.playwright.chromium.install");
   });
 
-  it("redacts every observed Clerk credential from failure evidence", async () => {
-    const harness = await createHarness({
-      react: [reactAvailable({playwright: playwrightFacts({browsers: []})})],
-      responses: {[commandKey(browserInstallCommand)]: exited(1, {stderr: "echoed sk_test_existing and pk_test_existing"})},
-    });
-
-    const result = await runPhase(harness);
-
-    expect(result.status).toBe("failed");
-    expect(result.evidence.at(-1)).toBe(
-      "Playwright Chromium installation failed.\nCommand exited with code 1.\nstderr: echoed [REDACTED] and [REDACTED]",
-    );
-    expect(JSON.stringify(result)).not.toMatch(/[ps]k_test_existing/u);
-  });
-
   it("invalidates the react fact even when the attempted install command fails", async () => {
     const harness = await createHarness({
       react: [reactAvailable({playwright: playwrightFacts({browsers: []})})],
@@ -1279,7 +762,7 @@ describe("Playwright Chromium preparation", () => {
   });
 
   it("runs no Linux mutation when the dependency probe is healthy", async () => {
-    const harness = await createHarness({fixture: createReactFixture({platform: "linux"})});
+    const harness = await createHarness({platform: "linux"});
 
     const result = await runPhase(harness);
 
@@ -1292,7 +775,7 @@ describe("Playwright Chromium preparation", () => {
 
   it("installs missing Linux dependencies as a system action, verifies them, then installs and verifies Chromium", async () => {
     const harness = await createHarness({
-      fixture: createReactFixture({platform: "linux"}),
+      platform: "linux",
       react: [reactAvailable({playwright: playwrightFacts({browsers: ["firefox-999"]})}), reactAvailable()],
       responses: {
         [commandKey(dependencyProbeCommand)]: [exited(1, {stderr: "missing packages"}), succeeded()],
@@ -1322,7 +805,7 @@ describe("Playwright Chromium preparation", () => {
     const setupOptions = options({dryRun: true});
     const dryRun = productionActions(setupOptions);
     const harness = await createHarness({
-      fixture: createReactFixture({platform: "linux"}),
+      platform: "linux",
       setupOptions,
       actions: () => dryRun.layer,
       responses: {[commandKey(dependencyProbeCommand)]: exited(1, {stderr: "missing packages"})},
@@ -1340,7 +823,7 @@ describe("Playwright Chromium preparation", () => {
 
   it("treats a declined proven-required Linux dependency action as blocking", async () => {
     const harness = await createHarness({
-      fixture: createReactFixture({platform: "linux"}),
+      platform: "linux",
       responses: {[commandKey(dependencyProbeCommand)]: exited(1, {stderr: "missing packages"})},
       dispositions: {"react.playwright.system-dependencies.install": "declined"},
     });
@@ -1355,7 +838,7 @@ describe("Playwright Chromium preparation", () => {
 
   it("reports an inconclusive Linux dependency probe as a required failure", async () => {
     const harness = await createHarness({
-      fixture: createReactFixture({platform: "linux"}),
+      platform: "linux",
       responses: {[commandKey(dependencyProbeCommand)]: timedOut()},
     });
 
@@ -1366,7 +849,7 @@ describe("Playwright Chromium preparation", () => {
 
   it("propagates an interrupted Linux dependency probe without attempting the install action", async () => {
     const harness = await createHarness({
-      fixture: createReactFixture({platform: "linux"}),
+      platform: "linux",
       responses: {[commandKey(dependencyProbeCommand)]: cancelledOutcome()},
     });
 
@@ -1383,15 +866,15 @@ describe("Playwright Chromium preparation", () => {
 describe("dry-run, interruption, and command safety", () => {
   it("propagates an interruption at the consent gate instead of converting it to a failure", async () => {
     const harness = await createHarness({
-      fixture: createReactFixture({environment: null}),
-      actions: (recording) => interruptingActions("react.environment.write", recording),
+      react: [reactAvailable({playwright: playwrightFacts({browsers: []})})],
+      actions: (recording) => interruptingActions("react.playwright.chromium.install", recording),
     });
 
     const exit = await runPhaseExit(harness.phase, harness.context, harness.layer);
 
     expect(Exit.hasInterrupts(exit)).toBe(true);
     expect(harness.invalidate).not.toHaveBeenCalled();
-    expect(harness.fixture.writes).toEqual([]);
+    expect(harness.runner.calls).toEqual([]);
   });
 
   it("invalidates the react fact when an attempted mutation is interrupted", async () => {
@@ -1406,29 +889,9 @@ describe("dry-run, interruption, and command safety", () => {
     expect(harness.invalidate).toHaveBeenCalledExactlyOnceWith("react");
   });
 
-  it("interrupts setup when a credential prompt is quit at the terminal", async () => {
-    const fixture = createReactFixture({environment: null, interactive: true});
-    const harness = await createHarness({fixture, react: [reactAvailable({environment: environmentFacts({presentKeys: []})})]});
-    const quitting = Layer.succeed(
-      Prompts,
-      Prompts.of({
-        confirm: () => Effect.die(new Error("unexpected confirmation")),
-        select: () => Effect.die(new Error("unexpected choice")),
-        text: () => Effect.fail(new Terminal.QuitError()),
-        secret: () => Effect.fail(new Terminal.QuitError()),
-      }),
-    );
-
-    const exit = await runPhaseExit(harness.phase, harness.context, Layer.merge(harness.layer, quitting));
-
-    expect(Exit.hasInterrupts(exit)).toBe(true);
-    expect(fixture.writes).toEqual([]);
-    expect(harness.actionIds).toEqual([]);
-  });
-
   it("uses explicit cwd and argument arrays without builds, tests, services, or package restoration", async () => {
     const harness = await createHarness({
-      fixture: createReactFixture({platform: "linux"}),
+      platform: "linux",
       react: [reactAvailable({playwright: playwrightFacts({browsers: []})}), reactAvailable()],
     });
     const consoleSpies = ["debug", "info", "warn", "error", "log"].map((level) =>
@@ -1486,13 +949,11 @@ describe("react characterization (pre-Effect migration)", () => {
       result: {
         id: "react",
         status: "succeeded",
-        summary: "React packages, generated artifacts, website environment, and Playwright Chromium are ready.",
+        summary: "React packages, generated artifacts, and Playwright Chromium are ready.",
         evidence: [
           "Verified 8 locked React workspace package(s) and the @arolariu/components registry dependency from shared facts.",
           "Verified the website message dictionary and framework configuration contracts.",
           "Verified every website category catalog, license, and locale input.",
-          "Preserved setup-owned environment keys: SITE_ENV, SITE_NAME, SITE_URL, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY.",
-          "Wrote setup-owned environment keys: none.",
           "Playwright Chromium is installed for locked version 1.62.1.",
         ],
         nextActions: [],
@@ -1517,13 +978,11 @@ describe("react characterization (pre-Effect migration)", () => {
       result: {
         id: "react",
         status: "succeeded",
-        summary: "React packages, generated artifacts, website environment, and Playwright Chromium are ready.",
+        summary: "React packages, generated artifacts, and Playwright Chromium are ready.",
         evidence: [
           "Verified 8 locked React workspace package(s) and the @arolariu/components registry dependency from shared facts.",
           "Verified the website message dictionary and framework configuration contracts.",
           "Verified every website category catalog, license, and locale input.",
-          "Preserved setup-owned environment keys: SITE_ENV, SITE_NAME, SITE_URL, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY.",
-          "Wrote setup-owned environment keys: none.",
           "The installed Playwright browser inventory has no Chromium browser entry.",
           "Executed and verified action: react.playwright.chromium.install",
         ],
@@ -1555,8 +1014,6 @@ describe("react characterization (pre-Effect migration)", () => {
           "Verified 8 locked React workspace package(s) and the @arolariu/components registry dependency from shared facts.",
           "Verified the website message dictionary and framework configuration contracts.",
           "Verified every website category catalog, license, and locale input.",
-          "Preserved setup-owned environment keys: SITE_ENV, SITE_NAME, SITE_URL, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY.",
-          "Wrote setup-owned environment keys: none.",
           "The installed Playwright browser inventory has no Chromium browser entry.",
           "Playwright Chromium installation failed.\nCommand exited with code 1.\nstderr: download failed",
         ],
