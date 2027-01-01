@@ -164,19 +164,20 @@ internal static class WebApplicationBuilderExtensions
     // (which builds its own temporary ServiceProvider) can resolve the signing key
     // through the options pattern without needing a shared ServiceProvider.
     // This provider is added after the defaults (appsettings.json, environment variables), so it wins for every
-    // AzureOptions key; a key exp did not supply is added as null and still masks a same-named environment variable.
+    // AzureOptions key; a key exp did not supply is added as the empty string the options declare (an explicit null would
+    // bind as null, not as the default) and still masks a same-named environment variable.
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
-      ["AzureOptions:JwtSecret"] = configValues.GetValueOrDefault("Auth:JWT:Secret"),
-      ["AzureOptions:JwtIssuer"] = configValues.GetValueOrDefault("Auth:JWT:Issuer"),
-      ["AzureOptions:JwtAudience"] = configValues.GetValueOrDefault("Auth:JWT:Audience"),
-      ["AzureOptions:TenantId"] = configValues.GetValueOrDefault("Identity:Tenant:Id"),
-      ["AzureOptions:SqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:SQL"),
-      ["AzureOptions:NoSqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:NoSQL"),
-      ["AzureOptions:StorageAccountEndpoint"] = configValues.GetValueOrDefault("Endpoints:Storage:Blob"),
-      ["AzureOptions:ApplicationInsightsEndpoint"] = configValues.GetValueOrDefault("Endpoints:Observability:Telemetry"),
-      ["AzureOptions:CognitiveServicesEndpoint"] = configValues.GetValueOrDefault("Endpoints:AI:OCR"),
-      ["AzureOptions:CognitiveServicesKey"] = configValues.GetValueOrDefault("Endpoints:AI:OCR:Key"),
+      ["AzureOptions:JwtSecret"] = configValues.GetValueOrDefault("Auth:JWT:Secret", string.Empty),
+      ["AzureOptions:JwtIssuer"] = configValues.GetValueOrDefault("Auth:JWT:Issuer", string.Empty),
+      ["AzureOptions:JwtAudience"] = configValues.GetValueOrDefault("Auth:JWT:Audience", string.Empty),
+      ["AzureOptions:TenantId"] = configValues.GetValueOrDefault("Identity:Tenant:Id", string.Empty),
+      ["AzureOptions:SqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:SQL", string.Empty),
+      ["AzureOptions:NoSqlConnectionString"] = configValues.GetValueOrDefault("Endpoints:Database:NoSQL", string.Empty),
+      ["AzureOptions:StorageAccountEndpoint"] = configValues.GetValueOrDefault("Endpoints:Storage:Blob", string.Empty),
+      ["AzureOptions:ApplicationInsightsEndpoint"] = configValues.GetValueOrDefault("Endpoints:Observability:Telemetry", string.Empty),
+      ["AzureOptions:CognitiveServicesEndpoint"] = configValues.GetValueOrDefault("Endpoints:AI:OCR", string.Empty),
+      ["AzureOptions:CognitiveServicesKey"] = configValues.GetValueOrDefault("Endpoints:AI:OCR:Key", string.Empty),
     });
     services.Configure<AzureOptions>(builder.Configuration.GetSection("AzureOptions"));
 

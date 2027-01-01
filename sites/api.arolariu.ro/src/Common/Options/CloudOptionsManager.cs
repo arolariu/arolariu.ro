@@ -42,8 +42,8 @@ public class CloudOptionsManager(IOptionsMonitor<AzureOptions> azureOptionsMonit
 
   /// <inheritdoc/>
   /// <remarks>
-  /// The returned object holds the most recent values exp supplied; a value exp has not supplied keeps the default defined
-  /// in <see cref="ApplicationOptions"/>. Calls are cheap: they read the in-memory monitor and never reach exp.
+  /// The returned object holds the most recent values exp supplied; a value exp did not supply at startup is the default defined
+  /// in <see cref="ApplicationOptions"/>, and one missing from a later refresh keeps its previous value. Calls are cheap: they read the in-memory monitor and never reach exp.
   /// </remarks>
   /// <returns>
   /// An <see cref="ApplicationOptions"/> instance containing the current configuration values.

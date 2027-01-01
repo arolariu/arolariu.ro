@@ -70,7 +70,7 @@ public interface IOptionsManager
   /// <para>
   /// <strong>Configuration Retrieval:</strong>
   /// - Returning exp-supplied values only, never merging environment variables, appsettings entries, user secrets or other local files
-  /// - Keeping the default defined in <see cref="ApplicationOptions"/> for a value exp has not supplied
+  /// - Never inventing a value exp has not supplied: an absent value stays the default defined in <see cref="ApplicationOptions"/>
   /// </para>
   /// <para>
   /// <strong>Security Considerations:</strong>

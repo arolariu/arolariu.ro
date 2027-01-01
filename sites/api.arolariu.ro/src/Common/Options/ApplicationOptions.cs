@@ -18,7 +18,8 @@ namespace arolariu.Backend.Common.Options;
 /// The exp configuration service is the only source of these values: the host reads them from exp at startup and
 /// <c>ConfigRefreshHostedService</c> keeps them current. The exp snapshot is registered after the default configuration
 /// providers, so an appsettings entry or an <c>AzureOptions__*</c> environment variable cannot replace a value exp supplies;
-/// a property exp does not provide keeps the default defined in this class. Only the bootstrap that locates exp
+/// a property exp does not provide at startup keeps the default defined in this class, and a key missing from a later refresh keeps
+/// its previous value. Only the bootstrap that locates exp
 /// (<c>EXP_PROXY_URL</c>, <c>AZURE_CLIENT_ID</c>, <c>INFRA</c>) is read from the process environment.
 /// </para>
 /// <para>
