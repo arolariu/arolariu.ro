@@ -11,8 +11,11 @@ using Microsoft.Extensions.Options;
 /// <para>
 /// The exp configuration service is the only source of these values. <c>ConfigRefreshHostedService</c> reads them from
 /// exp at startup and refreshes them on a timer, publishing each update through <see cref="IOptionsMonitor{TOptions}"/>;
-/// no Key Vault, Azure App Configuration, environment variable, appsettings file or other local file is read directly
-/// by the API. The monitor's current value is therefore always the last snapshot exp supplied.
+/// no Key Vault or Azure App Configuration is read by the API, and the exp snapshot is registered after the default
+/// configuration providers, so an appsettings entry or an <c>AzureOptions__*</c> environment variable cannot replace a value
+/// exp supplies. The monitor's current value is therefore always the last snapshot exp supplied. What does come from the
+/// process environment is the bootstrap that locates exp and names the deployment mode (<c>EXP_PROXY_URL</c>,
+/// <c>AZURE_CLIENT_ID</c>, <c>INFRA</c>), not an option value.
 /// </para>
 /// </remarks>
 /// <example>

@@ -81,7 +81,7 @@ internal static class WebApplicationBuilderExtensions
   /// </list>
   /// </para>
   /// </remarks>
-  private static void AddProxyConfiguration(this WebApplicationBuilder builder)
+  internal static void AddProxyConfiguration(this WebApplicationBuilder builder)
   {
     var services = builder.Services;
 
@@ -176,6 +176,8 @@ internal static class WebApplicationBuilderExtensions
     // Inject exp-fetched config into the configuration system so the auth module
     // (which builds its own temporary ServiceProvider) can resolve the signing key
     // through the options pattern without needing a shared ServiceProvider.
+    // This provider is added after the defaults (appsettings.json, environment variables), so it wins for every
+    // AzureOptions key; a key exp did not supply is added as null and still masks a same-named environment variable.
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
       ["AzureOptions:JwtSecret"] = configValues.GetValueOrDefault("Auth:JWT:Secret"),
