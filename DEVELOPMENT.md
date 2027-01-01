@@ -550,10 +550,13 @@ The repository's own tooling never reads a `.env` file, and `npm run setup` does
 Docker Compose load any `.env` they find, and it would shadow exp. `npm run doctor` therefore fails when it finds a leftover `.env` or
 `.env.*` in the repository root, a site, or a local compose stack (`infra/Local` and its subdirectories), or an exp `config.json` /
 `config.docker.json` / `config.aspire.json` file. Move any value you still need into `sites/exp.arolariu.ro/config.local.json`, then delete
-those files by hand. `npm run setup` also reports a `config.local.json` whose required keys are missing, empty, or still the template's
-`<replace-with-…>` placeholder. Setup marks that Python phase `degraded` and still finishes ("ready with degraded capabilities"), because
-the toolchain itself is ready and setup never writes the file; `npm run doctor` fails its `python.configuration` check for the same file
-until it is complete.
+those files by hand. exp seeds only the keys its store lacks, so a key the store already holds keeps its stored value: change it on the
+`/admin` page of the running exp service as well. `npm run setup` also reports a `config.local.json` whose required keys are missing, empty,
+or still the template's `<replace-with-…>` placeholder. Setup marks that Python phase `degraded` and still finishes ("ready with degraded
+capabilities"), because the toolchain itself is ready and setup never writes the file; `npm run doctor` fails its `python.configuration`
+check for the same file until it is complete. Aspire and selfhost overwrite the endpoint keys (`Endpoints:Database:*`,
+`Endpoints:Service:Api`, `Endpoints:Storage:Blob`, `Site:Url`), so setup and doctor accept their template placeholders; standalone
+`npm run dev:exp` sets no overrides and needs real values for them.
 
 ### Required Configuration Keys
 

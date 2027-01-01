@@ -1100,6 +1100,20 @@ describe("createPythonProvider", () => {
     expect(JSON.stringify(outcome)).not.toContain("my-real-host-marker");
   });
 
+  it("treats any <replace-…> value as a placeholder, as exp does", async () => {
+    const fixture = await createPythonFixture({
+      exampleConfig: JSON.stringify({"Auth:JWT:Secret": "<replace-with-jwt-secret>"}),
+      localConfig: JSON.stringify({"Auth:JWT:Secret": "<replace-jwt-secret>"}),
+    });
+
+    const outcome = await fixture.provider();
+
+    expect(outcome).toMatchObject({
+      kind: "available",
+      value: {configurationIssues: ["config.local.json key 'Auth:JWT:Secret' is empty or still a placeholder."]},
+    });
+  });
+
   it("accepts boolean and numeric seed values exactly as exp does", async () => {
     const fixture = await createPythonFixture({
       exampleConfig: JSON.stringify({"FeatureManagement:website.commander.enabled": "true", "Cache:Ttl": "300"}),

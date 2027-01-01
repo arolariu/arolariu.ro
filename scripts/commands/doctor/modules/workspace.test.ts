@@ -852,6 +852,9 @@ describe("workspaceDoctorModule", () => {
     expect(guidance).toContain("config.local.json");
     expect(guidance).toContain("CLERK_SECRET_KEY to Auth:Clerk:SecretKey");
     expect(guidance).toContain("API_JWT to Auth:JWT:Secret");
+    // The seed only adds keys the store lacks, so advice that stops at the file would leave a stored value winning silently.
+    expect(guidance).toContain("already holds");
+    expect(guidance).toContain("/admin");
     for (const path of legacy) {
       await expect(readFile(resolve(fixture.root, path), "utf8")).resolves.toBe("SECRET=kept\n");
     }

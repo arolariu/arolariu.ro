@@ -190,8 +190,8 @@ const MAX_REQUIREMENT_FILES = 64;
 const MAX_REQUIREMENT_ENTRIES = 4_096;
 const MAX_INSTALLED_DISTRIBUTIONS = 20_000;
 const MAX_CONFIGURATION_KEYS = 2_048;
-/** Marks a template value the developer still has to replace. */
-const CONFIGURATION_PLACEHOLDER_PREFIX = "<replace-with-";
+/** Marks a template value the developer still has to replace; the same prefix exp rejects for a required key. */
+const CONFIGURATION_PLACEHOLDER_PREFIX = "<replace-";
 /**
  * Seed keys the AppHost and the selfhost compose file overwrite on every start, so the seed file's value is never used
  * and its template placeholder needs no replacement.
