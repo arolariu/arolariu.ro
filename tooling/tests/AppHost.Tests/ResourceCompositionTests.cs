@@ -220,6 +220,7 @@ public sealed class ResourceCompositionTests
   [DataRow("storage", "blob", 10000, "http", true)]
   [DataRow("storage", "queue", 10001, "http", true)]
   [DataRow("redis", "tcp", 6379, "redis", true)]
+  [DataRow("appconfig", "emulator", 8483, "http", true)]
   [DataRow("exp", "http", 5002, "http", false)]
   [DataRow("local-identities", "http", 5011, "http", false)]
   [DataRow("api", "http", 5000, "https", true)]
@@ -321,7 +322,7 @@ public sealed class ResourceCompositionTests
     EndpointAnnotation endpoint = appConfiguration.Annotations.OfType<EndpointAnnotation>().Single();
     Assert.AreEqual(8483, endpoint.Port);
     Assert.AreEqual("http", endpoint.UriScheme);
-    // A proxied endpoint is the loopback-only guard: without it the container publishes on every interface.
+    // Proxied like every other local dependency: the DCP proxy, not a container port publish, owns the host-side listener.
     Assert.IsTrue(endpoint.IsProxied);
 
     Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, appConfiguration);
