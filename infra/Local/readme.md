@@ -22,7 +22,10 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   command and other local tooling call its REST API unsigned. That is a deliberate development-only trade-off: any process on this machine
   can read and write the store, so keep only local development values in it. It is the only local home of configuration: exp reads and
   writes it, and the API, website, and local Identity read it through exp. Its data survives restarts in the `arolariu-appconfig-data-1.2.0`
-  volume.
+  volume. The one exception is the AppHost's own `Parameters:sql-password` and `Parameters:redis-password`: Aspire needs them to create the
+  SQL Server and Redis containers before the emulator or exp exist, so they are bootstrap inputs that cannot come from exp. They are read
+  from the committed, local-only `tooling/src/AppHost/appsettings.Development.json` or from AppHost user secrets, and exp receives the SQL
+  password inside the `Endpoints:Database:SQL` override.
 - **Configuration seeding**: on start, exp adds every key from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json`
   that the emulator does not already hold (label `DEVELOPMENT`), and upserts only the Aspire-owned endpoint keys (databases, blob storage,
   API address, website URL). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from
@@ -326,11 +329,13 @@ bind source as a directory, and the frontend build would fail only after the oth
 The seed file is mounted into exp read-only, never baked into its image. On start, exp adds every key the emulator does not already hold
 (label `DEVELOPMENT`), so values you change through the admin UI survive restarts. It holds host-perspective values (`localhost:<port>`):
 the Storage Compose file gives exp `EXP_SEED_OVERRIDE__Endpoints__*` variables that upsert the SQL, Cosmos, Blob, and API endpoints with
-service names on every start, exactly as the AppHost does for Aspire. The SQL password in the override is your `MSSQL_SA_PASSWORD`. The
-`appconfig` emulator stores its data in the named volume `arolariu-selfhost-appconfig-1.2.0`; `dev:selfhost:stop` preserves it. Exp starts
-after the emulator and retries (`restart: on-failure:10`) because the distroless emulator image has no shell for a Compose healthcheck. Exp
-listens on unprivileged port 8080 internally (host port 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses
-`/api/ready`, which checks configuration readability, not upstream storage or identity-service availability.
+service names on every start, exactly as the AppHost does for Aspire. The SQL password in the override is your `MSSQL_SA_PASSWORD`; because
+exp upserts the override on every start, the emulator volume holds the current local SQL password at rest (like the SQL container's own
+environment) and follows a password change on the next start. The `appconfig` emulator stores its data in the named volume
+`arolariu-selfhost-appconfig-1.2.0`; `dev:selfhost:stop` preserves it. Exp starts after the emulator and retries (`restart: on-failure:10`)
+because the distroless emulator image has no shell for a Compose healthcheck. Exp listens on unprivileged port 8080 internally (host port
+5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses `/api/ready`, which checks configuration readability, not
+upstream storage or identity-service availability.
 
 Selfhost SQL and Cosmos now store data in the named volumes `arolariu-selfhost-mssql-data` and `arolariu-selfhost-cosmos-data`. These are
 separate from Aspire's existing volumes; adding these mounts does not migrate old container-layer data or repair an existing database.

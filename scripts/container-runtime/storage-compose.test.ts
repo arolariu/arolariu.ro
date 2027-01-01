@@ -16,8 +16,15 @@ const repositoryFile = (path: string): Promise<string> => readFile(new URL(`../.
 
 const OVERRIDE_PREFIX = "EXP_SEED_OVERRIDE__";
 
+/** Drops YAML (`#`) and C# (`//`) comment lines, so a key that is only mentioned in a comment cannot satisfy a parity check. */
+const withoutComments = (source: string): string =>
+  source
+    .split(/\r?\n/u)
+    .filter((line) => !/^\s*(?:#|\/\/)/u.test(line))
+    .join("\n");
+
 const overrideKeys = (source: string): readonly string[] =>
-  [...source.matchAll(/EXP_SEED_OVERRIDE__\w+/gu)].map((match) => match[0]).sort();
+  [...withoutComments(source).matchAll(/EXP_SEED_OVERRIDE__\w+/gu)].map((match) => match[0]).sort();
 
 describe("selfhost exp seed overrides", () => {
   it("override_the_same_infrastructure_keys_as_the_apphost", async () => {
@@ -29,6 +36,18 @@ describe("selfhost exp seed overrides", () => {
     const expected = overrideKeys(appHost).filter((key) => key.startsWith(OVERRIDE_PREFIX));
     expect(expected.length).toBeGreaterThan(0);
     expect(overrideKeys(compose)).toEqual(expected);
+  });
+
+  it("count_only_keys_that_are_set_not_keys_a_comment_mentions", () => {
+    // Arrange
+    const source = [
+      "# EXP_SEED_OVERRIDE__Only__InAComment",
+      "  // EXP_SEED_OVERRIDE__AlsoOnlyInAComment",
+      "- EXP_SEED_OVERRIDE__Real__Key=1",
+    ].join("\n");
+
+    // Act / Assert
+    expect(overrideKeys(source)).toEqual(["EXP_SEED_OVERRIDE__Real__Key"]);
   });
 
   it("point_every_endpoint_at_a_service_name_instead_of_localhost", async () => {
