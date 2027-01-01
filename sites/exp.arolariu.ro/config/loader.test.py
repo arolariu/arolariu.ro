@@ -23,6 +23,7 @@ def reset_config():
         config_loader._load_tickets = 0
         config_loader._published_ticket = 0
         config_loader._refresh_requested_after_ticket = 0
+        config_loader._forced_refreshes_in_flight = 0
         config_loader._label_epoch = 0
         config_loader._config_by_label.clear()
 
@@ -261,6 +262,35 @@ class TestForcedRefresh:
         assert config_loader.refresh_config() == {"x": "2"}
         assert acquired_while_loading == [True]
 
+    def test_a_reader_whose_refresh_fails_serves_the_last_good_snapshot_and_the_next_read_retries(self, monkeypatch):
+        import config.loader as config_loader
+
+        _arm_due_refresh(config_loader, {"x": "1"})
+        outcomes = iter([RuntimeError("emulator unreachable"), {"x": "2"}])
+
+        def flaky_load(_infra: str) -> dict[str, str]:
+            outcome = next(outcomes)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", flaky_load)
+
+        assert config_loader.get_config() == {"x": "1"}
+        assert config_loader._refresh_pending is True
+        assert config_loader.get_config() == {"x": "2"}
+
+    def test_a_failed_first_load_still_raises_because_there_is_no_snapshot_to_serve(self, monkeypatch):
+        import config.loader as config_loader
+
+        def unreachable(_infra: str) -> dict[str, str]:
+            raise RuntimeError("emulator unreachable")
+
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", unreachable)
+
+        with pytest.raises(RuntimeError, match="emulator unreachable"):
+            config_loader.get_config()
+
     def test_failed_refresh_is_retried_by_the_next_read_even_without_an_interval(self, monkeypatch):
         import config.loader as config_loader
 
@@ -425,6 +455,62 @@ class TestConcurrentLoads:
         assert early_result == [{"x": "read-before-the-edit"}]
         assert config_loader.get_config_for_label("PRODUCTION") == {"x": "read-after-the-edit"}
         assert provider.calls == 2
+
+    def test_readers_do_not_start_a_second_load_while_a_forced_refresh_is_in_flight(self, monkeypatch):
+        import config.loader as config_loader
+
+        _arm_due_refresh(config_loader, {"x": "1"})
+        provider = _GatedProvider([{"x": "2"}, {"x": "duplicate"}])
+        monkeypatch.setattr(config_loader, "_load_config_for_infrastructure", provider)
+        edit, edit_result = _in_thread(config_loader.refresh_config)
+        assert provider.entered[0].wait(timeout=5)
+
+        reader, served = _in_thread(config_loader.get_config)
+        reader.join(timeout=2)
+
+        assert not reader.is_alive(), "a reader queued behind a second provider round trip"
+        assert served == [{"x": "1"}]
+        assert provider.calls == 1
+        provider.gates[0].set()
+        edit.join(timeout=5)
+        assert edit_result == [{"x": "2"}]
+
+    def test_a_label_refresh_that_fails_serves_the_cached_label_snapshot(self, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "10")
+        config_loader._config_by_label["PRODUCTION"] = ({"x": "cached"}, 0.0)
+
+        def unreachable(_label: str) -> dict[str, str]:
+            raise RuntimeError("azure unreachable")
+
+        monkeypatch.setattr(config_loader, "_load_config_for_label", unreachable)
+
+        assert config_loader.get_config_for_label("PRODUCTION") == {"x": "cached"}
+
+    def test_a_cold_label_load_does_not_block_the_other_label(self, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "300")
+        provider = _GatedProvider([{"x": "production"}])
+        monkeypatch.setattr(
+            config_loader,
+            "_load_config_for_label",
+            lambda label: provider() if label == "PRODUCTION" else {"x": "development"},
+        )
+        cold, cold_result = _in_thread(lambda: config_loader.get_config_for_label("PRODUCTION"))
+        assert provider.entered[0].wait(timeout=5)
+
+        other, other_result = _in_thread(lambda: config_loader.get_config_for_label("DEVELOPMENT"))
+        other.join(timeout=2)
+
+        assert not other.is_alive(), "the DEVELOPMENT reader queued behind the cold PRODUCTION load"
+        assert other_result == [{"x": "development"}]
+        provider.gates[0].set()
+        cold.join(timeout=5)
+        assert cold_result == [{"x": "production"}]
 
     def test_label_readers_keep_the_cached_snapshot_while_another_reader_refreshes(self, monkeypatch):
         import config.loader as config_loader

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -142,6 +143,19 @@ def resolve_emulator_key(key: str, label: str) -> str:
     return _canonical_key(key, [*get_config_registry(), *stored])
 
 
+# Spelling a key and writing it are two round trips; without one lock around both, two edits of the same new key in
+# different cases could each find it absent and store it twice.
+_persist_lock = threading.Lock()
+
+
+def persist_emulator_value(key: str, value: str, label: str) -> tuple[str, bool]:
+    """Spell ``key`` the way the store does, then persist ``value``; return the stored key and whether it existed."""
+
+    with _persist_lock:
+        stored_key = resolve_emulator_key(key, label)
+        return stored_key, write_emulator_value(stored_key, value, label)
+
+
 def _stringify_seed_value(key: str, value: object, seed_path: Path) -> str:
     text = scalar_to_text(value)
     if text is not None:
@@ -170,6 +184,22 @@ def _read_seed_file(seed_path: Path) -> dict[str, str]:
 def _canonical_key(key: str, known_keys: Iterable[str]) -> str:
     lookup = {known.lower(): known for known in known_keys}
     return lookup.get(key.lower(), key)
+
+
+# Connection-string parts that hold a credential; an override whose credential is empty must never reach the store.
+_CREDENTIAL_PARTS = frozenset({"password", "pwd", "accountkey", "sharedaccesskey", "secret"})
+
+
+def _empty_credential_parts(value: str) -> list[str]:
+    """Return the names of the credential parts of a connection string that are present but empty."""
+
+    parts: list[str] = []
+    for segment in value.split(";"):
+        name, separator, text = segment.partition("=")
+        if separator and name.strip().lower() in _CREDENTIAL_PARTS and not text.strip():
+            parts.append(name.strip())
+
+    return parts
 
 
 def _unfilled_required_keys(entries: Mapping[str, str], skipped: Iterable[str]) -> list[str]:
@@ -206,6 +236,16 @@ def seed_emulator(seed_path: Path | None, overrides: SeedOverrides, label: str) 
         raise ValueError(
             f"{_OVERRIDE_PREFIX}* names keys that neither the exp registry nor the seed file declares: "
             f"{', '.join(undeclared)}"
+        )
+
+    empty_credentials = {
+        key: parts for key, value in resolved_overrides.items() if (parts := _empty_credential_parts(value))
+    }
+    if empty_credentials:
+        # Publishing it would persist an unusable value that survives restarts; the variable it is built from is unset.
+        listed = ", ".join(f"{key} ({', '.join(parts)})" for key, parts in sorted(empty_credentials.items()))
+        raise ValueError(
+            f"{_OVERRIDE_PREFIX}* carries an empty credential for: {listed}; set the variable it is built from"
         )
 
     unfilled = _unfilled_required_keys(entries, resolved_overrides)

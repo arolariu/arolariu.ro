@@ -171,14 +171,13 @@ class TestAdminPutConfig:
             return False
 
         with (
-            patch("api.admin.resolve_emulator_key", side_effect=lambda key, _label: (record_thread(), key)[1]),
-            patch("api.admin.write_emulator_value", side_effect=record_thread),
+            patch("api.admin.persist_emulator_value", side_effect=lambda key, *_rest: (key, record_thread())),
             patch("api.admin.refresh_config", side_effect=lambda: record_thread()),
         ):
             response = client.put("/admin/api/config/Site:Name", json={"value": "x"})
 
         assert response.status_code == 201
-        assert on_event_loop == [False, False, False]
+        assert on_event_loop == [False, False]
 
     def test_put_stays_in_memory_without_a_connection_string(self, client: TestClient, clean_loader):
         response = client.put("/admin/api/config/Site:Name", json={"value": "ephemeral"})

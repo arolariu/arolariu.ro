@@ -755,9 +755,11 @@ With `EXP_APPCONFIG_CONNECTION_STRING` set, exp reads the local Azure App Config
 - AppHost-owned infrastructure keys are passed as `EXP_SEED_OVERRIDE__<Key with ":" written "__">` (for example
   `EXP_SEED_OVERRIDE__Endpoints__Database__SQL`) and are upserted on every start, with or without a seed file, so they track the running
   containers. An override must name a key the registry or the seed file declares; a typo stops startup instead of storing a key no reader
-  asks for.
+  asks for. An override whose connection string carries an empty `Password`, `AccountKey`, or similar credential (its source variable is
+  unset) stops startup too, because storing it would persist an unusable value across restarts.
 - If the emulator is unreachable, or holds no keys under its label (for example without `EXP_SEED_FILE` on a fresh volume), exp fails
-  instead of serving an empty snapshot.
+  instead of serving an empty snapshot. Once a snapshot is loaded, a failed refresh keeps serving that last good snapshot (and logs the
+  failure) until the emulator answers again.
 
 Legacy JSON path (deprecated; removed in a later change): without a connection string exp still reads `config.json`, the
 `EXP_LOCAL_CONFIG_PATH` override, or `config.template.json`, and Docker Compose uses `config.docker.json` so containerized callers resolve

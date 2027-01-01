@@ -54,7 +54,8 @@ _refresh_pending = False
 _config_lock = threading.RLock()
 # Held by the one reader that is loading on behalf of everyone; the others serve the snapshot they already have.
 _load_lock = threading.Lock()
-_label_load_lock = threading.Lock()
+# Forced refreshes (admin edits) load without waiting for a reader, so readers must know one is already on the wire.
+_forced_refreshes_in_flight = 0
 
 # Loads are numbered in the order they start. A load publishes only when no later-started load already has, so a slow
 # provider read can never replace a newer snapshot, and a forced refresh stays pending until a load that began after
@@ -297,11 +298,16 @@ def get_config() -> ConfigSnapshot:
     with _config_lock:
         has_snapshot = _loaded
         due = not _loaded or _is_refresh_due()
+        forced_refresh_running = _forced_refreshes_in_flight > 0
 
     if due and has_snapshot:
-        if _load_lock.acquire(blocking=False):
+        # A forced refresh already has a provider call on the wire; a reader starting another would only wait twice.
+        if not forced_refresh_running and _load_lock.acquire(blocking=False):
             try:
                 _refresh_if_due()
+            except Exception:
+                # The snapshot in hand is still the last good one; the next read retries because the refresh stays due.
+                logger.exception("Configuration refresh failed; serving the last good snapshot")
             finally:
                 _load_lock.release()
     elif due:
@@ -317,6 +323,8 @@ def get_config() -> ConfigSnapshot:
 
 
 _ALLOWED_LABELS: frozenset[str] = frozenset({"DEVELOPMENT", "PRODUCTION"})
+# One lock per label, so a cold load of one label never holds up readers of the other.
+_label_load_locks: dict[str, threading.Lock] = {label: threading.Lock() for label in _ALLOWED_LABELS}
 
 
 def get_config_for_label(label: str) -> ConfigSnapshot:
@@ -352,11 +360,12 @@ def get_config_for_label(label: str) -> ConfigSnapshot:
         stale = _config_by_label.get(label)
 
     # One reader refreshes a stale label; the rest keep the snapshot they have instead of queueing behind Azure.
+    label_lock = _label_load_locks[label]
     if stale is not None:
-        if not _label_load_lock.acquire(blocking=False):
+        if not label_lock.acquire(blocking=False):
             return dict(stale[0])
     else:
-        _label_load_lock.acquire()
+        label_lock.acquire()
 
     try:
         if (snapshot := fresh_snapshot()) is not None:
@@ -366,13 +375,19 @@ def get_config_for_label(label: str) -> ConfigSnapshot:
             epoch = _label_epoch
         started_at = time.monotonic()
         logger.info("Loading label-specific config (label=%s)", label)
-        snapshot = _load_config_for_label(label)
+        try:
+            snapshot = _load_config_for_label(label)
+        except Exception:
+            if stale is None:
+                raise
+            logger.exception("Configuration refresh failed for label %s; serving the last good snapshot", label)
+            return dict(stale[0])
         with _config_lock:
             if epoch == _label_epoch:
                 _config_by_label[label] = (snapshot, started_at)
         return dict(snapshot)
     finally:
-        _label_load_lock.release()
+        label_lock.release()
 
 
 def get_config_value(key: str) -> str | None:
@@ -397,14 +412,19 @@ def refresh_config() -> ConfigSnapshot:
     read retries it.
     """
 
-    global _refresh_pending, _refresh_requested_after_ticket, _label_epoch
+    global _refresh_pending, _refresh_requested_after_ticket, _label_epoch, _forced_refreshes_in_flight
 
     with _config_lock:
         _config_by_label.clear()
         _label_epoch += 1
         _refresh_pending = True
         _refresh_requested_after_ticket = _load_tickets
-    return load_config()
+        _forced_refreshes_in_flight += 1
+    try:
+        return load_config()
+    finally:
+        with _config_lock:
+            _forced_refreshes_in_flight -= 1
 
 
 def get_config_stats() -> ConfigLoaderStats:

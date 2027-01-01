@@ -11,7 +11,7 @@ from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from config.emulator import LOCAL_LABEL, resolve_emulator_key, scalar_to_text, write_emulator_value
+from config.emulator import LOCAL_LABEL, persist_emulator_value, scalar_to_text
 from config.loader import get_config, refresh_config, update_config_value
 from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
 
@@ -243,8 +243,7 @@ async def _put_emulator_value(key: str, value: str, requested_label: object) -> 
         )
 
     try:
-        key = await run_in_threadpool(resolve_emulator_key, key, label)
-        existed = await run_in_threadpool(write_emulator_value, key, value, label)
+        key, existed = await run_in_threadpool(persist_emulator_value, key, value, label)
     except Exception:
         logger.exception("Failed to set config key '%s' (label=%s)", key, label)
         return JSONResponse({"error": "Failed to persist the value to the App Configuration emulator"}, status_code=500)

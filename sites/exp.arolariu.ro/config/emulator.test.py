@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -127,6 +129,33 @@ class TestSeed:
         with pytest.raises(ValueError, match=r"config\.local\.json"):
             emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
 
+    @pytest.mark.parametrize(
+        ("value", "part"),
+        [
+            ("Server=mssql,1433;User Id=sa;Password=;Encrypt=False;", "Password"),
+            ("Server=mssql,1433;User Id=sa;PASSWORD= ;", "PASSWORD"),
+            ("AccountEndpoint=http://cosmosdb:8081/;AccountKey=;", "AccountKey"),
+        ],
+    )
+    def test_seed_refuses_an_override_that_carries_an_empty_credential(self, appconfig, tmp_path, value, part):
+        keys = ["Endpoints:Database:SQL", "Endpoints:Database:NoSQL"]
+        seed_path = _write_seed(tmp_path, dict.fromkeys(keys, "from-seed"))
+        appconfig.settings[("Endpoints:Database:SQL", "DEVELOPMENT")] = "Server=mssql,1433;Password=kept;"
+
+        with pytest.raises(ValueError, match=rf"Endpoints:Database:(SQL|NoSQL) \({part}\)"):
+            emulator.seed_emulator(seed_path, dict.fromkeys(keys, value), "DEVELOPMENT")
+
+        assert appconfig.settings == {("Endpoints:Database:SQL", "DEVELOPMENT"): "Server=mssql,1433;Password=kept;"}
+
+    def test_seed_accepts_a_credential_whose_value_holds_equals_signs(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"Site:Name": "dev"})
+        value = "AccountEndpoint=http://cosmosdb:8081/;AccountKey=abc==;"
+
+        result = emulator.seed_emulator(seed_path, {"Endpoints:Database:NoSQL": value}, "DEVELOPMENT")
+
+        assert result.upserted == 1
+        assert appconfig.settings[("Endpoints:Database:NoSQL", "DEVELOPMENT")] == value
+
     def test_seed_rejects_unfilled_placeholders_by_key_name(self, appconfig, tmp_path):
         seed_path = _write_seed(
             tmp_path,
@@ -222,6 +251,35 @@ class TestLoadAndWrite:
     @pytest.mark.parametrize("value", [None, [], {}, [1], {"a": 1}])
     def test_scalar_to_text_refuses_structured_values(self, value):
         assert emulator.scalar_to_text(value) is None
+
+    def test_concurrent_edits_of_one_new_key_in_two_spellings_store_it_once(self, appconfig):
+        first_scan_done = threading.Event()
+        release_first_write = threading.Event()
+        scans = {"count": 0}
+        original_list = appconfig.list_configuration_settings
+
+        def list_then_pause_the_first_scan(*, label_filter: str):
+            scans["count"] += 1
+            stored = list(original_list(label_filter=label_filter))
+            if scans["count"] == 1:
+                first_scan_done.set()
+                assert release_first_write.wait(timeout=5)
+            return iter(stored)
+
+        appconfig.list_configuration_settings = list_then_pause_the_first_scan
+        first = threading.Thread(target=emulator.persist_emulator_value, args=("Custom:Key", "a", "DEVELOPMENT"))
+        second = threading.Thread(target=emulator.persist_emulator_value, args=("custom:key", "b", "DEVELOPMENT"))
+
+        first.start()
+        assert first_scan_done.wait(timeout=5)
+        second.start()
+        time.sleep(0.2)
+        release_first_write.set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+
+        assert list(appconfig.settings) == [("Custom:Key", "DEVELOPMENT")]
+        assert appconfig.settings[("Custom:Key", "DEVELOPMENT")] == "b"
 
     def test_write_emulator_value_reports_whether_the_key_existed(self, appconfig):
         created = emulator.write_emulator_value("Site:Name", "first", "DEVELOPMENT")
