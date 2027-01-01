@@ -44,7 +44,9 @@ using Microsoft.Extensions.Options;
 /// </para>
 /// <para>
 /// The exp endpoint and its authentication are chosen from <c>EXP_PROXY_URL</c> and <c>AZURE_CLIENT_ID</c>; the
-/// ASPNETCORE_ENVIRONMENT variable only names the host environment and selects no configuration file.
+/// ASPNETCORE_ENVIRONMENT variable names the host environment. The API ships no environment-specific configuration file
+/// (the default host still treats a supplied <c>appsettings.{Environment}.json</c> as optional), and the exp snapshot is
+/// added last, so it wins for every value it supplies.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage] // Infrastructure code is not tested as it primarily consists of configuration logic.

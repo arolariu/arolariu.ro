@@ -250,12 +250,12 @@ The exp service is the only source of backend configuration values: the API fetc
 five minutes. The image's `appsettings.json` holds only logging levels, `AllowedHosts`, and the static `/terms` text. The backend build
 arguments only set overridable `ENV` defaults.
 
-| Variable                 | Description                                                                                                         | Required |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------- |
-| `INFRA`                  | `azure`, `proxy`, or `local`; the image default `unknown` stops startup                                             | Yes      |
-| `EXP_PROXY_URL`          | exp URL override                                                                                                    | No       |
-| `AZURE_CLIENT_ID`        | Unless `EXP_PROXY_URL` is set: present selects `https://exp.arolariu.ro` with Entra ID, absent selects `http://exp` | No       |
-| `ASPNETCORE_ENVIRONMENT` | Names the host environment (logging, developer pages); selects no configuration file; defaults to `Development`     | No       |
+| Variable                 | Description                                                                                                                     | Required |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `INFRA`                  | `azure`, `proxy`, or `local`; the image default `unknown` stops startup                                                         | Yes      |
+| `EXP_PROXY_URL`          | exp URL override                                                                                                                | No       |
+| `AZURE_CLIENT_ID`        | Unless `EXP_PROXY_URL` is set: present selects `https://exp.arolariu.ro` with Entra ID, absent selects `http://exp`             | No       |
+| `ASPNETCORE_ENVIRONMENT` | Names the host environment (logging, developer pages); no environment file is shipped and exp values win; default `Development` | No       |
 
 ### CV Site
 
