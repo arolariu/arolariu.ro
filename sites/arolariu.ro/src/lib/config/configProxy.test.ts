@@ -137,6 +137,38 @@ describe("configProxy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("does not let an older read of one module instance overwrite a newer read of another", async () => {
+    // Arrange: each instance keeps its own in-flight map, so both reads of the key go to the wire.
+    vi.useFakeTimers({toFake: ["Date"]});
+    try {
+      const responders: Array<(response: Response) => void> = [];
+      const fetchMock = vi.fn(() => new Promise<Response>((resolve) => responders.push(resolve)));
+      vi.stubGlobal("fetch", fetchMock);
+      const layerA = await import("./configProxy");
+      vi.resetModules();
+      const layerB = await import("./configProxy");
+
+      vi.setSystemTime(1_000);
+      const readByA = layerA.fetchConfigValue("Auth:JWT:Issuer");
+      vi.setSystemTime(2_000);
+      const readByB = layerB.fetchConfigValue("Auth:JWT:Issuer");
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+      // Act: the read that started later answers first, then the older one lands.
+      responders[1]?.(createJsonResponse(createConfigValuePayload("Auth:JWT:Issuer", "https://newer.example.test")));
+      await readByB;
+      responders[0]?.(createJsonResponse(createConfigValuePayload("Auth:JWT:Issuer", "https://older.example.test")));
+      await readByA;
+      const afterBoth = await layerA.fetchConfigValue("Auth:JWT:Issuer");
+
+      // Assert
+      expect(afterBoth).toBe("https://newer.example.test");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns cached values without an additional network call", async () => {
     const fetchMock = vi
       .fn()

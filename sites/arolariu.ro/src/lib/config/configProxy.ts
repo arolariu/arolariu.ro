@@ -77,6 +77,7 @@ export function isConfigValueResponse(value: unknown): value is ConfigValueRespo
 type ConfigValueCacheEntry = Readonly<{
   payload: ConfigValueResponse;
   fetchedAt: number;
+  requestedAt: number;
 }>;
 
 /**
@@ -124,9 +125,15 @@ function getStaleConfigValue(key: string): ConfigValueResponse | null {
  * Stores a resolved config value response in the process-local cache.
  * @param key - Canonical config key name used as the cache key.
  * @param payload - Typed single-key config payload returned by exp.
+ * @param requestedAt - When the read that produced `payload` started. A read that started earlier than the cached entry's read
+ * never replaces it, so two bundle layers that each hit exp cannot leave the older answer behind the newer one.
  */
-export function setCachedConfigValue(key: string, payload: ConfigValueResponse): void {
-  configValueCache().set(key, {payload, fetchedAt: Date.now()});
+export function setCachedConfigValue(key: string, payload: ConfigValueResponse, requestedAt: number = Date.now()): void {
+  const cache = configValueCache();
+  const existing = cache.get(key);
+  if (existing !== undefined && existing.requestedAt > requestedAt) return;
+
+  cache.set(key, {payload, fetchedAt: Date.now(), requestedAt});
 }
 
 /**
@@ -373,6 +380,7 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
 }
 
 function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
+  const requestedAt = Date.now();
   return withSpan("http.client.exp.config.fetch", async () => {
     addSpanEvent("exp.config.fetch.start", {key});
 
@@ -402,7 +410,7 @@ function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
       throw new Error(`Invalid config response payload for key '${key}'.`);
     }
 
-    setCachedConfigValue(key, payload);
+    setCachedConfigValue(key, payload, requestedAt);
     addSpanEvent("exp.config.fetch.complete", {key, cached: true});
     logWithTrace("debug", "Config fetched from exp and cached", {key}, "server");
     return payload;
