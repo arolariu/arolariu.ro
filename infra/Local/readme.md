@@ -324,11 +324,13 @@ These files are gitignored — they will never be committed. `npm run dev:selfho
 bind source as a directory, and the frontend build would fail only after the other stacks had started.
 
 The seed file is mounted into exp read-only, never baked into its image. On start, exp adds every key the emulator does not already hold
-(label `DEVELOPMENT`), so values you change through the admin UI survive restarts. The `appconfig` emulator stores its data in the named
-volume `arolariu-selfhost-appconfig-1.2.0`; `dev:selfhost:stop` preserves it. Exp starts after the emulator and retries
-(`restart: on-failure:10`) because the distroless emulator image has no shell for a Compose healthcheck. Exp listens on unprivileged port
-8080 internally (host port 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses `/api/ready`, which checks
-configuration readability, not upstream storage or identity-service availability.
+(label `DEVELOPMENT`), so values you change through the admin UI survive restarts. It holds host-perspective values (`localhost:<port>`):
+the Storage Compose file gives exp `EXP_SEED_OVERRIDE__Endpoints__*` variables that upsert the SQL, Cosmos, Blob, and API endpoints with
+service names on every start, exactly as the AppHost does for Aspire. The SQL password in the override is your `MSSQL_SA_PASSWORD`. The
+`appconfig` emulator stores its data in the named volume `arolariu-selfhost-appconfig-1.2.0`; `dev:selfhost:stop` preserves it. Exp starts
+after the emulator and retries (`restart: on-failure:10`) because the distroless emulator image has no shell for a Compose healthcheck. Exp
+listens on unprivileged port 8080 internally (host port 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses
+`/api/ready`, which checks configuration readability, not upstream storage or identity-service availability.
 
 Selfhost SQL and Cosmos now store data in the named volumes `arolariu-selfhost-mssql-data` and `arolariu-selfhost-cosmos-data`. These are
 separate from Aspire's existing volumes; adding these mounts does not migrate old container-layer data or repair an existing database.
@@ -477,6 +479,18 @@ npm run dev:aspire -- --engine podman
 ```
 
 All Podman selfhost commands go through `podman`; they must not call Docker Desktop.
+
+Two Podman-on-Windows limits surface in selfhost; neither is caused by the repository:
+
+- **Privileged ports.** The rootless Podman machine refuses Traefik's host port 80 (`rootlessport cannot expose privileged port 80`). Lower
+  the VM's limit for the session with `podman machine ssh "sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80"`; it resets when the
+  machine restarts. Switching the machine to rootful would hide your existing rootless images and volumes, so do not use it as the fix.
+- **`build:` services.** `podman-compose` 1.5.0 treats a Windows context path such as `C:\...` as a git URL and drops `-f`, so the exp, API
+  and website images fail with `no Containerfile or Dockerfile specified`. Build each image with the repository's builder and tag it with
+  the name Compose expects, and `up` reuses it instead of building: `npm run containers:build -- --engine podman --target exp`, then
+  `podman tag localhost/arolariu-exp:latest localhost/arolariu-storage_exp:latest`. The API and website images are named
+  `arolariu-backend_api` and `frontend_website`; build them with the arguments in their Compose `build.args`, and take the website's public
+  values from `node scripts/cli.ts exp env --label DEVELOPMENT` (with `EXP_PROXY_URL=http://localhost:5002`) against the running exp.
 
 ### Ad hoc Compose spin-ups
 

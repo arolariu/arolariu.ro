@@ -178,6 +178,13 @@ services:
       # Committed, non-secret loopback credential of the local emulator (see the appconfig service).
       - EXP_APPCONFIG_CONNECTION_STRING=Endpoint=http://appconfig:8483;Id=arolariu-local;Secret=bG9jYWwtYXBwY29uZmlnLWVtdWxhdG9yLXNlY3JldC0wMDAx
       - EXP_SEED_FILE=/app/config.local.json
+      # The seed file holds host-perspective values; the containers reach each other by service name. exp upserts these on
+      # every start, as the AppHost does for Aspire, so the endpoints track the running stack. The Cosmos key is the
+      # emulator's published well-known key, and the SQL password is the SQL container's own MSSQL_SA_PASSWORD.
+      - EXP_SEED_OVERRIDE__Endpoints__Service__Api=http://api:8080
+      - EXP_SEED_OVERRIDE__Endpoints__Storage__Blob=http://azurite:10000/devstoreaccount1
+      - EXP_SEED_OVERRIDE__Endpoints__Database__SQL=Server=mssql,1433;Database=arolariu-sql;User Id=sa;Password=${MSSQL_SA_PASSWORD:-};Encrypt=False;TrustServerCertificate=true;
+      - EXP_SEED_OVERRIDE__Endpoints__Database__NoSQL=AccountEndpoint=http://cosmosdb:8081/;AccountKey=C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==;
     volumes:
       - "../../../sites/exp.arolariu.ro/config.local.json:/app/config.local.json:ro"
     depends_on:
