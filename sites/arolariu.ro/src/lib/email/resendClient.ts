@@ -34,7 +34,7 @@ let inflight: Promise<Resend> | null = null;
  * Get the memoised Resend client, constructing it on first call.
  *
  * @returns The shared {@link Resend} instance for this Node.js runtime.
- * @throws If `RESEND_API_KEY` is not configured at the time of first call.
+ * @throws If the exp `Communication:Email:ApiKey` value is blank at the time of first call.
  *
  * @example
  * ```ts

@@ -1,6 +1,7 @@
 import {GlobalNotFoundContent, type NotFoundContentCopy} from "@/app/_components/GlobalNotFoundContent";
 import {getCookie} from "@/lib/actions/cookies";
 import {fetchAaaSUserFromAuthService} from "@/lib/actions/user/fetchUser";
+import {getWebsiteFeatureFlags} from "@/lib/config/featureFlags.server";
 import type {Metadata} from "next";
 import type {AbstractIntlMessages} from "next-intl";
 import {getTranslations} from "next-intl-selector/server";
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
  * The 404 page.
  *
  * @remarks
- * Resolves request headers, locale, i18n messages, the current AaaS user,
+ * Resolves request headers, locale, i18n messages, the current AaaS user, the feature flags,
  * and the `eula-accepted` cookie, then renders {@link GlobalNotFoundContent} with
  * the derived QR payload and localized copy inside the unchanged
  * `<html>`/`<body>` document shell and {@link ContextProviders} tree.
@@ -36,6 +37,7 @@ export default async function NotFound(): Promise<React.JSX.Element> {
   const {user} = await fetchAaaSUserFromAuthService();
   const t = await getTranslations();
   const eulaCookie = await getCookie("eula-accepted");
+  const featureFlags = await getWebsiteFeatureFlags();
 
   const qrCodeData = JSON.stringify({
     userId: user?.id ?? "0000",
@@ -60,7 +62,8 @@ export default async function NotFound(): Promise<React.JSX.Element> {
       <body className={styles["body"]}>
         <ContextProviders
           locale={locale}
-          messages={messages as unknown as AbstractIntlMessages}>
+          messages={messages as unknown as AbstractIntlMessages}
+          featureFlags={featureFlags}>
           <GlobalNotFoundContent
             qrCodeData={qrCodeData}
             copy={copy}

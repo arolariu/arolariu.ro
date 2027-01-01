@@ -50,18 +50,6 @@ type SiteUrl<TEnvironment extends string> = TEnvironment extends "production"
     : never;
 
 /**
- * Infers the API service name based on the environment.
- *
- * @remarks
- * Currently only supports production:
- * - `"production"` → `"arolariu-api"`
- * - Any other value → `never` (compile-time error)
- *
- * @template TEnvironment - The environment string literal type
- */
-type ApiName<TEnvironment extends string> = TEnvironment extends "production" ? "arolariu-api" : never;
-
-/**
  * Build-time website metadata that is intentionally injected into the Next.js bundle.
  *
  * @remarks
@@ -88,20 +76,6 @@ type SiteEnvironmentVariables<TEnvironment extends "production" | "development">
 }>;
 
 /**
- * Optional API metadata retained for compatibility with older setup tooling.
- *
- * @remarks
- * Runtime API endpoint and auth secret resolution now prefer the exp bootstrap
- * contract. `API_URL` is therefore modeled as an optional compatibility value
- * rather than a required runtime input.
- */
-type ApiEnvironmentVariables<TEnvironment extends "production"> = Readonly<{
-  readonly API_ENV?: Uppercase<TEnvironment>;
-  readonly API_NAME?: ApiName<TEnvironment>;
-  readonly API_URL?: string;
-}>;
-
-/**
  * Accepted authentication-related deployment inputs.
  *
  * @remarks
@@ -109,13 +83,13 @@ type ApiEnvironmentVariables<TEnvironment extends "production"> = Readonly<{
  * Next.js inlines `NEXT_PUBLIC_*` values at build time. `CLERK_SECRET_KEY`
  * remains server-only.
  *
- * Runtime private values are initialized from exp by `instrumentation.register()`.
- * Local/offline deployments retain dotenv values when local exp is unreachable.
+ * Runtime private values are initialized from exp by `instrumentation.register()`;
+ * the website does not start without them. Only `CLERK_SECRET_KEY` is mirrored into `process.env`, because the Clerk
+ * SDK reads it there; every other private value is read through the `configProxy` helpers.
  *
  * **Secret Management**:
- * - **Production**: Stored in Azure Key Vault, injected at runtime via exp
- * - **Local development**: Stored in `.env` or `.env.local` (gitignored)
- * - **CI/CD**: Public key from GitHub environment configuration; private values are never build inputs
+ * - **Every environment**: Stored in exp (backed by Azure App Configuration); no `.env` file is read
+ * - **CI/CD**: Public values come from exp's build-time document; private values are never build inputs
  *
  * @example
  * ```typescript
@@ -128,10 +102,6 @@ type ApiEnvironmentVariables<TEnvironment extends "production"> = Readonly<{
 type AuthEnvironmentVariables = Readonly<{
   readonly NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: string;
   readonly CLERK_SECRET_KEY: string;
-  readonly API_JWT?: string;
-  readonly API_JWT_ISSUER?: string;
-  readonly API_JWT_AUDIENCE?: string;
-  readonly RESEND_API_KEY?: string;
 }>;
 
 /**
@@ -146,16 +116,6 @@ type AzureRuntimeEnvironmentVariables = Readonly<
     readonly AZURE_CLIENT_ID: string;
     readonly AZURE_TENANT_ID: string;
     readonly AZURE_SUBSCRIPTION_ID: string;
-  }>
->;
-
-/**
- * Optional legacy fallback inputs preserved during the exp-driven migration.
- */
-type LegacyRuntimeEnvironmentVariables = Readonly<
-  Partial<{
-    readonly CONFIG_STORE: string;
-    readonly STORAGE_BLOB_ENDPOINT: string;
   }>
 >;
 
@@ -184,16 +144,14 @@ type MetadataEnvironmentVariables = Readonly<{
  * - build metadata (`TIMESTAMP`, `COMMIT_SHA`)
  * - optional Azure managed-identity identifiers
  *
- * API endpoint, auth secret, Resend key, and configuration-store access are
- * expected to come from exp at runtime. Their legacy env fallbacks remain
- * optional to preserve compatibility during the rollout.
+ * API endpoint, auth secret, Resend key, and storage endpoint come from exp at
+ * runtime through the `configProxy` helpers and are not environment variables; nothing falls back to a file.
  *
  * @template SiteEnv - The site environment ("production" | "development")
- * @template ApiEnv - The API environment (currently only "production")
  *
  * @example
  * ```typescript
- * const prodEnv: TypedEnvironment<"production", "production"> = {
+ * const prodEnv: TypedEnvironment<"production"> = {
  *   SITE_ENV: "PRODUCTION",
  *   SITE_NAME: "arolariu.ro",
  *   SITE_URL: "https://arolariu.ro",
@@ -202,36 +160,28 @@ type MetadataEnvironmentVariables = Readonly<{
  * ```
  *
  * @see {@link SiteEnvironmentVariables}
- * @see {@link ApiEnvironmentVariables}
  * @see {@link AuthEnvironmentVariables}
  * @see {@link MetadataEnvironmentVariables}
  */
-export type TypedEnvironment<SiteEnv extends "production" | "development", ApiEnv extends "production"> = Readonly<
-  SiteEnvironmentVariables<SiteEnv>
-    & ApiEnvironmentVariables<ApiEnv>
-    & AuthEnvironmentVariables
-    & AzureRuntimeEnvironmentVariables
-    & LegacyRuntimeEnvironmentVariables
-    & MetadataEnvironmentVariables
+export type TypedEnvironment<SiteEnv extends "production" | "development"> = Readonly<
+  SiteEnvironmentVariables<SiteEnv> & AuthEnvironmentVariables & AzureRuntimeEnvironmentVariables & MetadataEnvironmentVariables
 >;
 
 /**
  * Production website environment contract.
  *
  * @remarks
- * Fixes both site and API environments to production.
  * Inferred values: `SITE_NAME: "arolariu.ro"`, `SITE_URL: "https://arolariu.ro"`.
  */
-export type TypedProductionEnvironmentVariablesType = TypedEnvironment<"production", "production">;
+export type TypedProductionEnvironmentVariablesType = TypedEnvironment<"production">;
 
 /**
  * Development website environment contract.
  *
  * @remarks
- * Sets site environment to development while keeping API at production.
  * Inferred values: `SITE_NAME: "dev.arolariu.ro"`, `SITE_URL: "https://dev.arolariu.ro"`.
  */
-export type TypedDevelopmentEnvironmentVariablesType = TypedEnvironment<"development", "production">;
+export type TypedDevelopmentEnvironmentVariablesType = TypedEnvironment<"development">;
 
 /**
  * Union of environment keys that must always be treated as secrets.
@@ -242,5 +192,5 @@ export type TypedDevelopmentEnvironmentVariablesType = TypedEnvironment<"develop
  */
 export type SecretEnvironmentVariablesType = Extract<
   keyof (TypedProductionEnvironmentVariablesType | TypedDevelopmentEnvironmentVariablesType),
-  "CLERK_SECRET_KEY" | "API_JWT" | "RESEND_API_KEY"
+  "CLERK_SECRET_KEY"
 >;

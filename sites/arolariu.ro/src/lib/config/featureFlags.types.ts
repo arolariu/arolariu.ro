@@ -1,18 +1,13 @@
 /**
- * @fileoverview Feature flag types and defaults shared between server and client.
+ * @fileoverview Feature flag types shared between server and client.
  *
  * This module intentionally does NOT import "server-only" so it can be consumed
  * by both Server Components and Client Components. The actual flag resolution
- * lives in `featureFlags.server.ts` (server-only).
+ * lives in `featureFlags.server.ts` (server-only). There is no default flag
+ * state: exp is the only source, and a flag that was never fetched is off.
  *
  * @module sites/arolariu.ro/src/lib/config/featureFlags.types
  */
-
-/** Default feature flag values used when exp is unavailable. */
-export const DEFAULT_FEATURE_FLAGS: WebsiteFeatureFlags = {
-  commanderEnabled: true,
-  webVitalsEnabled: false,
-};
 
 /** Resolved feature flag state for the website. */
 export type WebsiteFeatureFlags = {

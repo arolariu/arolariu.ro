@@ -2,7 +2,7 @@
 
 import Commander from "@/components/Commander";
 import {FontContextProvider as FontProvider} from "@/contexts/FontContext";
-import {DEFAULT_FEATURE_FLAGS, type WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
+import {type WebsiteFeatureFlags} from "@/lib/config/featureFlags.types";
 import {enUS, frFR, roRO} from "@clerk/localizations";
 import {ClerkProvider as AuthProvider} from "@clerk/nextjs";
 import {AbstractIntlMessages, Locale, NextIntlClientProvider as TranslationProvider} from "next-intl";
@@ -21,9 +21,10 @@ const EMPTY_MESSAGES: AbstractIntlMessages = {};
  * feature flags.
  *
  * @remarks
- * **Feature Flags**: `featureFlags` must be derived on the server (in `layout.tsx`) from the
- * exp bootstrap endpoint.  Only plain booleans should reach this client component — the raw
- * exp payload must never be forwarded to the browser.
+ * **Feature Flags**: `featureFlags` is required and must be resolved on the server from exp
+ * (`getWebsiteFeatureFlags()`), or be an explicit all-off state where no server can supply it.
+ * Only plain booleans should reach this client component — the raw exp payload must never be
+ * forwarded to the browser.
  *
  * **Locale Constraint**: Supports "en" (English), "ro" (Romanian), and "fr" (French) locales.
  *
@@ -32,8 +33,8 @@ const EMPTY_MESSAGES: AbstractIntlMessages = {};
 type Props = {
   locale: Locale;
   messages?: AbstractIntlMessages;
-  /** Derived feature flags from exp bootstrap — safe to pass as they contain only booleans. */
-  featureFlags?: WebsiteFeatureFlags;
+  /** Feature flags resolved from exp — safe to pass as they contain only booleans. */
+  featureFlags: WebsiteFeatureFlags;
   children: React.ReactNode;
 };
 
@@ -90,11 +91,12 @@ type Props = {
  * // Used in root layout (app/layout.tsx):
  * export default async function RootLayout({ children }: LayoutProps) {
  *   const locale = await getLocale(); // "en" or "ro"
+ *   const featureFlags = await getWebsiteFeatureFlags();
  *
  *   return (
  *     <html lang={locale}>
  *       <body>
- *         <ContextProviders locale={locale}>
+ *         <ContextProviders locale={locale} featureFlags={featureFlags}>
  *           <Header />
  *           {children}
  *           <Footer />
@@ -135,9 +137,7 @@ export default function ContextProviders({locale, messages, featureFlags, childr
   const [loadedMessages, setLoadedMessages] = useState<Readonly<{locale: Locale; messages: AbstractIntlMessages}> | null>(null);
   const resolvedMessages = messages ?? (loadedMessages?.locale === locale ? loadedMessages.messages : EMPTY_MESSAGES);
 
-  // Resolve feature flags with safe defaults when not provided (e.g. Storybook / tests).
-  const commanderEnabled = featureFlags?.commanderEnabled ?? DEFAULT_FEATURE_FLAGS.commanderEnabled;
-  const webVitalsEnabled = featureFlags?.webVitalsEnabled ?? DEFAULT_FEATURE_FLAGS.webVitalsEnabled;
+  const {commanderEnabled, webVitalsEnabled} = featureFlags;
 
   useEffect(() => {
     if (messages) {

@@ -101,4 +101,15 @@ describe("website entry points", () => {
     expect(compose).not.toContain("website_env");
     expect(compose).not.toContain("secrets:");
   });
+
+  it("selfhost_frontend_compose_runtime_gets_private_values_only_from_exp", async () => {
+    // Act
+    const compose = await repositoryFile("infra/Local/Frontend/docker-compose.yml");
+    const runtime = compose.slice(compose.indexOf("    environment:"), compose.indexOf("    ports:"));
+
+    // Assert
+    expect(runtime).toContain("EXP_PROXY_URL: http://exp:8080");
+    expect(runtime).not.toContain("CLERK");
+    expect(compose).not.toMatch(/(?:pk|sk)_test_/u);
+  });
 });

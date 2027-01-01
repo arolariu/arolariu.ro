@@ -10,6 +10,7 @@
  */
 
 import {createCounter, injectTraceContextHeaders} from "@/instrumentation.server";
+import {EXP_BASE_URL, fetchApiUrl} from "@/lib/config/configProxy";
 import {version as nextVersion} from "next/package.json";
 import {NextResponse} from "next/server";
 
@@ -21,18 +22,8 @@ const healthFailureCounter = createCounter(
   "{failure}",
 );
 
-/** Whether we're running with Azure identity (determines default dependency URLs). */
-const HAS_AZURE_CLIENT_ID = Boolean(process.env["AZURE_CLIENT_ID"]);
-
-/** Native Aspire endpoints take precedence over the Azure/Docker defaults. */
-const EXP_URL: string = trimTrailingSlashes(
-  // eslint-disable-next-line sonarjs/no-clear-text-protocols -- local Docker bridge
-  process.env["EXP_PROXY_URL"]?.trim() || (HAS_AZURE_CLIENT_ID ? "https://exp.arolariu.ro" : "http://exp"),
-);
-const API_URL: string = trimTrailingSlashes(
-  // eslint-disable-next-line sonarjs/no-clear-text-protocols -- local Docker bridge
-  process.env["API_URL"]?.trim() || (HAS_AZURE_CLIENT_ID ? "https://api.arolariu.ro" : "http://api:8080"),
-);
+/** The exp base URL is the one bootstrap input; the config proxy owns how it is resolved. */
+const EXP_URL: string = trimTrailingSlashes(EXP_BASE_URL);
 
 type HealthStatus = "Healthy" | "Degraded" | "Unhealthy";
 
@@ -107,6 +98,28 @@ async function checkDependency(name: string, url: string): Promise<DependencySta
   }
 }
 
+/**
+ * Checks the backend API at the base URL exp supplies. An API URL exp cannot supply is itself a failed dependency, so
+ * nothing is probed and no default is guessed.
+ */
+async function checkApiDependency(): Promise<DependencyStatus> {
+  const start = performance.now();
+  const apiUrl = await fetchApiUrl().then(
+    (value) => value.trim(),
+    () => "",
+  );
+  if (!apiUrl) {
+    return {
+      name: "api (backend)",
+      status: "Unhealthy",
+      url: "",
+      latencyMs: Math.round(performance.now() - start),
+      error: "API base URL is not available from exp",
+    };
+  }
+  return checkDependency("api (backend)", `${trimTrailingSlashes(apiUrl)}/health`);
+}
+
 function deriveOverallStatus(dependencies: readonly DependencyStatus[]): HealthStatus {
   if (dependencies.some((d) => d.status === "Unhealthy")) return "Unhealthy";
   if (dependencies.some((d) => d.status === "Degraded")) return "Degraded";
@@ -121,10 +134,7 @@ function deriveOverallStatus(dependencies: readonly DependencyStatus[]): HealthS
 export async function GET(): Promise<NextResponse<HealthResponse>> {
   const checkStart = performance.now();
 
-  const dependencies = await Promise.all([
-    checkDependency("exp (config proxy)", `${EXP_URL}/api/health`),
-    checkDependency("api (backend)", `${API_URL}/health`),
-  ]);
+  const dependencies = await Promise.all([checkDependency("exp (config proxy)", `${EXP_URL}/api/health`), checkApiDependency()]);
 
   const overallStatus = deriveOverallStatus(dependencies);
   const checkDurationMs = Math.round(performance.now() - checkStart);

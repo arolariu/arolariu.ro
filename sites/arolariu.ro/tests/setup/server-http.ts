@@ -12,14 +12,39 @@ export const apiUrl = "https://api.example.test";
 export const jwtSecret = "invoice-test-key-not-used-outside-vitest";
 export const fetchAtHttp = vi.fn<typeof globalThis.fetch>();
 
-beforeEach(() => {
-  vi.stubEnv("API_URL", apiUrl);
-  vi.stubEnv("API_JWT", jwtSecret);
+/**
+ * Loads the config proxy lazily: its exp endpoint is fixed when it first loads, so a test file's own
+ * environment stubs must be in place before this setup file touches it.
+ */
+function loadConfigProxy(): Promise<typeof import("@/lib/config/configProxy")> {
+  return import("@/lib/config/configProxy");
+}
+
+/** Seeds one value in the config proxy cache, the boundary exp answers through, so no test reaches a live exp. */
+async function seedExpValue(name: string, value: string): Promise<void> {
+  const {setCachedConfigValue} = await loadConfigProxy();
+  setCachedConfigValue(name, {
+    name,
+    value,
+    availableForTargets: ["website"],
+    availableInDocuments: ["run-time"],
+    requiredInDocuments: [],
+    description: "Seeded by the server-http test setup.",
+    usage: "test",
+    refreshIntervalSeconds: 3600,
+    fetchedAt: new Date().toISOString(),
+  });
+}
+
+beforeEach(async () => {
+  await seedExpValue("Endpoints:Service:Api", apiUrl);
+  await seedExpValue("Auth:JWT:Secret", jwtSecret);
   vi.stubGlobal("fetch", fetchAtHttp);
   auth.mockResolvedValue({isAuthenticated: true, userId: "user-1"});
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
+afterEach(async () => {
+  const {invalidateConfigValueCache} = await loadConfigProxy();
+  invalidateConfigValueCache();
   vi.unstubAllGlobals();
 });

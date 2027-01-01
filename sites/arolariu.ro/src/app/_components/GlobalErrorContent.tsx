@@ -57,7 +57,7 @@ export interface GlobalErrorContentProps {
  *
  * @example
  * ```tsx
- * <ContextProviders locale='en'>
+ * <ContextProviders locale='en' featureFlags={{commanderEnabled: false, webVitalsEnabled: false}}>
  *   <GlobalErrorContent
  *     error={new Error("Something broke")}
  *     reset={() => location.reload()}

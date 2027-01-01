@@ -530,8 +530,11 @@ only after reading that evidence.
 Runtime config flows through the **exp** service in every mode. The API and website use `EXP_PROXY_URL` when it is set — Aspire injects the
 exp endpoint, selfhost Compose sets `http://exp:8080`, and the standalone API (`npm run dev:api`) uses `http://localhost:5002` — otherwise
 `https://exp.arolariu.ro` in Azure, or `http://exp` by default. The API fetches each key from `/api/v1/config?name=<key>`; the website loads
-`/api/v1/run-time?for=website` at startup and fetches any other key from `/api/v1/config?name=<key>`. Local website runs fall back to `.env`
-values when exp is unreachable within its 2-second deadline; cloud runs fail startup instead.
+`/api/v1/run-time?for=website` at startup and fetches any other key from `/api/v1/config?name=<key>`. The website fails startup in every
+mode when exp is unreachable or invalid (one 2-second attempt locally, up to three 30-second attempts in the cloud); no `.env` value stands
+in for exp. Feature flags are read through exp's per-key cache, and exp caches its own reads for the same interval, so a change appears
+within up to twice the refresh interval (600 seconds by default); a flag exp has never supplied is off. After startup an exp outage never
+turns a known secret into an empty one: reads of a key that is neither in the startup snapshot nor cached fail instead.
 
 For bare-metal local development the website's build values are not read from a file. `npm run dev:website`, `npm run build:website`,
 Storybook, and the Playwright web server run through the launcher `node scripts/cli.ts exp run -- <command>`, which reads

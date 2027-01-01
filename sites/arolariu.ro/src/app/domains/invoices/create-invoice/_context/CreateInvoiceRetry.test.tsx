@@ -34,6 +34,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   useScansStore.getState().clearScans();
   MotionGlobalConfig.skipAnimations = skipAnimations;
@@ -128,11 +129,13 @@ it("retries only unfinished attachments, preserving a category clear on the exis
   await act(() => user.click(screen.getByRole("button", {name: "Create Invoice"})));
 
   const retry = await screen.findByRole("button", {name: "Retry attaching scans"});
-  expect(result.current.partialOutcome).toMatchObject({
-    status: "partial",
-    invoiceIdentifier: invoiceId,
-    failedStep: "scans",
-    message: "An unexpected error occurred while attaching the scan. Please try again.",
+  await waitFor(() => {
+    expect(result.current.partialOutcome).toMatchObject({
+      status: "partial",
+      invoiceIdentifier: invoiceId,
+      failedStep: "scans",
+      message: "An unexpected error occurred while attaching the scan. Please try again.",
+    });
   });
   expect(attachments).toEqual(["attached", "failed"]);
   expect(write).not.toHaveBeenCalled();

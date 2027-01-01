@@ -1,16 +1,17 @@
 /**
  * @fileoverview Server-side-only config proxy client with per-key TTL caching
- * and typed config value helpers with env-var fallback.
+ * and typed config value helpers.
  *
  * Cloud deployments use `https://exp.arolariu.ro`; local deployments use
  * `http://exp`. EXP_PROXY_URL overrides the endpoint. Explicit INFRA=local
  * preserves local routing even when an Azure identity is configured.
  *
  * Startup fetches `/api/v1/run-time?for=website`; keys outside the initialized
- * snapshot use `/api/v1/config?name=<config-key>`.
+ * snapshot use `/api/v1/config?name=<config-key>`. exp is the only source: no
+ * dotenv or process-environment value ever substitutes for an exp value.
  *
- * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchResendApiKey`) resolve
- * the initialized environment, retaining dotenv values if local exp is unavailable.
+ * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchResendApiKey`) return the
+ * initialized exp value, or the exp proxy value when initialization has not supplied one.
  *
  * @module sites/arolariu.ro/src/lib/config/configProxy
  */
@@ -76,9 +77,24 @@ export function isConfigValueResponse(value: unknown): value is ConfigValueRespo
 type ConfigValueCacheEntry = Readonly<{
   payload: ConfigValueResponse;
   fetchedAt: number;
+  requestedAt: number;
 }>;
 
-const configValueCache = new Map<string, ConfigValueCacheEntry>();
+/**
+ * The cache lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer (instrumentation,
+ * route handlers, server actions, the root layout). A module-local map would let two layers hold different values, or different
+ * ages, for the same key, so a layer could serve an older value after another layer had already read a newer one.
+ */
+const CONFIG_VALUE_CACHE_KEY = Symbol.for("arolariu.ro.config.valueCache");
+
+function configValueCache(): Map<string, ConfigValueCacheEntry> {
+  const host = globalThis as {[CONFIG_VALUE_CACHE_KEY]?: Map<string, ConfigValueCacheEntry>};
+  const existing = host[CONFIG_VALUE_CACHE_KEY];
+  if (existing !== undefined) return existing;
+  const created = new Map<string, ConfigValueCacheEntry>();
+  Object.defineProperty(globalThis, CONFIG_VALUE_CACHE_KEY, {value: created, configurable: true, writable: true});
+  return created;
+}
 
 /**
  * Returns a cached config value when its server-declared TTL has not elapsed.
@@ -86,7 +102,7 @@ const configValueCache = new Map<string, ConfigValueCacheEntry>();
  * @returns Cached config payload or null when stale or missing.
  */
 export function getCachedConfigValue(key: string): ConfigValueResponse | null {
-  const cached = configValueCache.get(key);
+  const cached = configValueCache().get(key);
   if (!cached) return null;
 
   const ttlMs = cached.payload.refreshIntervalSeconds * 1000;
@@ -102,16 +118,22 @@ export function getCachedConfigValue(key: string): ConfigValueResponse | null {
  * @returns Cached payload (possibly stale) or null if never fetched.
  */
 function getStaleConfigValue(key: string): ConfigValueResponse | null {
-  return configValueCache.get(key)?.payload ?? null;
+  return configValueCache().get(key)?.payload ?? null;
 }
 
 /**
  * Stores a resolved config value response in the process-local cache.
  * @param key - Canonical config key name used as the cache key.
  * @param payload - Typed single-key config payload returned by exp.
+ * @param requestedAt - When the read that produced `payload` started. A read that started earlier than the cached entry's read
+ * never replaces it, so two bundle layers that each hit exp cannot leave the older answer behind the newer one.
  */
-export function setCachedConfigValue(key: string, payload: ConfigValueResponse): void {
-  configValueCache.set(key, {payload, fetchedAt: Date.now()});
+export function setCachedConfigValue(key: string, payload: ConfigValueResponse, requestedAt: number = Date.now()): void {
+  const cache = configValueCache();
+  const existing = cache.get(key);
+  if (existing !== undefined && existing.requestedAt > requestedAt) return;
+
+  cache.set(key, {payload, fetchedAt: Date.now(), requestedAt});
 }
 
 /**
@@ -120,11 +142,11 @@ export function setCachedConfigValue(key: string, payload: ConfigValueResponse):
  */
 export function invalidateConfigValueCache(key?: string): void {
   if (key) {
-    configValueCache.delete(key);
+    configValueCache().delete(key);
     return;
   }
 
-  configValueCache.clear();
+  configValueCache().clear();
 }
 
 /** Whether a managed identity client ID is available; local use does not imply cloud hosting. */
@@ -151,29 +173,43 @@ const LOCAL_EXP_URL = "http://exp";
  * Explicit INFRA=local retains local routing even when Azure credentials exist.
  * Bare-metal dev sets EXP_PROXY_URL=http://localhost:5002 to reach bare-metal exp.
  */
-const EXP_BASE_URL: string = process.env["EXP_PROXY_URL"]?.trim() || (IS_CLOUD_DEPLOYMENT ? AZURE_EXP_URL : LOCAL_EXP_URL);
+export const EXP_BASE_URL: string = process.env["EXP_PROXY_URL"]?.trim() || (IS_CLOUD_DEPLOYMENT ? AZURE_EXP_URL : LOCAL_EXP_URL);
 
 /** Whether to acquire Azure AD tokens — only when targeting the Azure-hosted exp instance. */
 const USE_AZURE_AUTH = URL.canParse(EXP_BASE_URL) && new URL(EXP_BASE_URL).origin === AZURE_EXP_URL;
 
 const WEBSITE_TARGET = "website" as const;
 
-const RUNTIME_ENVIRONMENT_KEYS = {
-  "Auth:Clerk:SecretKey": "CLERK_SECRET_KEY",
-  "Auth:JWT:Secret": "API_JWT",
-  "Auth:JWT:Issuer": "API_JWT_ISSUER",
-  "Auth:JWT:Audience": "API_JWT_AUDIENCE",
-  "Communication:Email:ApiKey": "RESEND_API_KEY",
-  "Endpoints:Service:Api": "API_URL",
-  "Endpoints:Storage:Blob": "STORAGE_BLOB_ENDPOINT",
-} as const;
+/** The private keys the startup document must carry. Each is kept in the snapshot, which the typed readers serve. */
+const RUNTIME_REQUIRED_KEYS = [
+  "Auth:Clerk:SecretKey",
+  "Auth:JWT:Secret",
+  "Auth:JWT:Issuer",
+  "Auth:JWT:Audience",
+  "Communication:Email:ApiKey",
+  "Endpoints:Service:Api",
+  "Endpoints:Storage:Blob",
+] as const;
 
-let runtimeConfiguration: Readonly<Record<string, string>> | null = null;
+/** Clerk's SDK reads its secret from the process environment, so this is the only snapshot value mirrored there. */
+const RUNTIME_ENVIRONMENT_BRIDGE = {"Auth:Clerk:SecretKey": "CLERK_SECRET_KEY"} as const;
+
+/**
+ * The startup snapshot lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer
+ * (instrumentation, route handlers, server actions); a module-local variable would leave every layer but the one that ran
+ * the startup fetch without the snapshot.
+ */
+const RUNTIME_SNAPSHOT_KEY = Symbol.for("arolariu.ro.config.runtimeSnapshot");
+
+function readRuntimeConfiguration(): Readonly<Record<string, string>> | null {
+  type RuntimeSnapshotHost = {[RUNTIME_SNAPSHOT_KEY]?: Readonly<Record<string, string>>};
+  return (globalThis as RuntimeSnapshotHost)[RUNTIME_SNAPSHOT_KEY] ?? null;
+}
 
 /**
  * Timeout for individual exp config reads.
  * Cloud: 10 seconds. Bootstrap has a separate cold-start budget.
- * Local dev: 2 seconds — exp may not be running; fail fast to env-var fallback.
+ * Local: 2 seconds — exp runs beside the website, so a slower answer means it is unhealthy; the read fails.
  */
 const CONFIG_FETCH_TIMEOUT_MS = IS_CLOUD_DEPLOYMENT ? 10_000 : 2000;
 const CONFIG_AUTHENTICATION_TIMEOUT_MS = 30_000;
@@ -275,13 +311,26 @@ async function getRequestHeaders(signal?: AbortSignal): Promise<Record<string, s
 }
 
 /**
- * Circuit breaker: once exp is unreachable, skip further network calls for this duration.
- * Local dev: 5 minutes — exp is typically not running at all, avoid periodic 2s stalls.
- * Production: 30 seconds — exp should recover quickly from transient failures.
+ * Circuit breaker: once an exp read fails, skip further network calls for 30 seconds so a struggling exp is not
+ * hammered. exp is required in every deployment (Aspire starts it first), so the same short cooldown applies locally.
  */
 let expCircuitOpen = false;
 let expCircuitOpenedAt = 0;
-const CIRCUIT_RESET_MS = IS_CLOUD_DEPLOYMENT ? 30_000 : 300_000;
+const CIRCUIT_RESET_MS = 30_000;
+
+/** Client errors that describe the whole exchange (credentials, timeout, throttling) rather than one key. */
+const EXCHANGE_WIDE_CLIENT_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 425, 429]);
+
+/**
+ * A read that says nothing new about exp's health, so it must not (re)arm the circuit: one refused without a request
+ * because the circuit is already open, or one exp answered about only the requested key (for example an unknown name).
+ */
+class ExpReadRefusedError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = "ExpReadRefusedError";
+  }
+}
 
 function isExpCircuitOpen(): boolean {
   if (!expCircuitOpen) return false;
@@ -291,6 +340,9 @@ function isExpCircuitOpen(): boolean {
   }
   return true;
 }
+
+/** Reads already on the wire, so concurrent callers of one key share a single request. */
+const inflightConfigPayloads = new Map<string, Promise<ConfigValueResponse>>();
 
 /**
  * Fetches one typed config payload from exp, honoring the process-local cache.
@@ -306,6 +358,10 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
     return cachedPayload;
   }
 
+  // A read already on the wire answers every caller of its key, even if another key opened the circuit meanwhile.
+  const pending = inflightConfigPayloads.get(key);
+  if (pending) return pending;
+
   if (isExpCircuitOpen()) {
     // Return stale cache entry if one exists (ignore TTL when circuit is open)
     const staleEntry = getStaleConfigValue(key);
@@ -313,9 +369,18 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
       logWithTrace("debug", "Circuit open — returning stale cached value", {key}, "server");
       return staleEntry;
     }
-    throw new Error(`exp circuit breaker open — skipping fetch for '${key}'`);
+    throw new ExpReadRefusedError(`exp circuit breaker open — skipping fetch for '${key}'`);
   }
 
+  const request = requestConfigPayload(key).finally(() => {
+    inflightConfigPayloads.delete(key);
+  });
+  inflightConfigPayloads.set(key, request);
+  return request;
+}
+
+function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
+  const requestedAt = Date.now();
   return withSpan("http.client.exp.config.fetch", async () => {
     addSpanEvent("exp.config.fetch.start", {key});
 
@@ -332,6 +397,9 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
     if (!response.ok) {
       addSpanEvent("exp.config.fetch.error", {key, status: response.status});
       logWithTrace("error", "exp returned non-OK status for config key", {key, status: response.status}, "server");
+      if (response.status >= 400 && response.status < 500 && !EXCHANGE_WIDE_CLIENT_STATUSES.has(response.status)) {
+        throw new ExpReadRefusedError(`Failed to fetch config '${key}' (status=${response.status}).`);
+      }
       throw new Error(`Failed to fetch config '${key}' (status=${response.status}).`);
     }
 
@@ -342,7 +410,7 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
       throw new Error(`Invalid config response payload for key '${key}'.`);
     }
 
-    setCachedConfigValue(key, payload);
+    setCachedConfigValue(key, payload, requestedAt);
     addSpanEvent("exp.config.fetch.complete", {key, cached: true});
     logWithTrace("debug", "Config fetched from exp and cached", {key}, "server");
     return payload;
@@ -354,23 +422,21 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
  * Server-only — guarded by the `server-only` package import.
  */
 export async function fetchConfigValue(key: string): Promise<string> {
+  const runtimeConfiguration = readRuntimeConfiguration();
   const initializedValue = runtimeConfiguration && Object.hasOwn(runtimeConfiguration, key) ? runtimeConfiguration[key] : undefined;
   if (initializedValue !== undefined) return initializedValue;
-
-  if (isExpCircuitOpen()) {
-    const variable = Object.entries(RUNTIME_ENVIRONMENT_KEYS).find(([configKey]) => configKey === key)?.[1];
-    const localValue = variable ? process.env[variable] : undefined;
-    if (localValue !== undefined) return localValue;
-  }
 
   try {
     const payload = await getConfigPayload(key);
     return payload.value;
   } catch (error) {
-    // Trip the circuit breaker so subsequent calls fail fast
-    expCircuitOpen = true;
-    expCircuitOpenedAt = Date.now();
-    logWithTrace("warn", `Failed to fetch config key "${key}" from exp — circuit breaker tripped`, {key, error: String(error)}, "server");
+    // A refused call is not a fresh failure: re-arming the cooldown here would keep the circuit open for as long as
+    // callers keep asking. A per-key rejection is not an exp outage either.
+    if (!(error instanceof ExpReadRefusedError)) {
+      expCircuitOpen = true;
+      expCircuitOpenedAt = Date.now();
+      logWithTrace("warn", `Failed to fetch config key "${key}" from exp — circuit breaker tripped`, {key, error: String(error)}, "server");
+    }
     throw error;
   }
 }
@@ -434,15 +500,20 @@ async function fetchRuntimeConfigurationDocument(
  *
  * @remarks
  * Called by the existing Node.js instrumentation hook. Fetches the complete exp
- * runtime document and retains it for server-side reads. Cloud HTTP deadlines,
+ * runtime document and retains it for server-side reads. The snapshot is taken once per process and nothing
+ * refreshes it, so a runtime value rotated in exp is picked up only after the website restarts. Only the Clerk
+ * secret is mirrored into `process.env`, because the Clerk SDK reads it there; every other value is read through
+ * the typed helpers. Cloud HTTP deadlines,
  * which cover both the response headers and body, allow up to three attempts
- * with fresh 30-second budgets before startup fails.
- * Local deployments fall back to dotenv when exp is unreachable or exceeds its
- * deadline; cloud failures stop initialization. Public configuration remains CI/build-owned. Build workers
- * never fetch private values, and runtime values are never logged.
+ * with fresh 30-second budgets before startup fails. Local deployments use one
+ * two-second attempt.
+ * An unreachable exp, an exceeded deadline, or an invalid document stops initialization in every
+ * deployment; no dotenv value is retained in its place. Public configuration is supplied at build time from
+ * exp's build-time document.
+ * Build workers never fetch private values, and runtime values are never logged.
  *
  * @returns Resolves when the runtime environment configuration is initialized.
- * @throws When SITE_ENV is missing/unsupported or cloud configuration is invalid.
+ * @throws When SITE_ENV is missing/unsupported, exp is unavailable, or its configuration is invalid.
  */
 export async function initializeRuntimeEnvironmentConfiguration(): Promise<void> {
   const environment = process.env["SITE_ENV"]?.trim().toUpperCase();
@@ -466,21 +537,14 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
       stage = "http";
       return fetchRuntimeConfigurationDocument(endpoint.href, headers);
     })
-    .catch((error: unknown) => {
-      if (IS_CLOUD_DEPLOYMENT) {
-        const identityEndpointConfigured = Boolean(process.env["IDENTITY_ENDPOINT"] || process.env["MSI_ENDPOINT"]);
-        throw new Error(
-          `Unable to fetch private runtime configuration from exp (stage=${stage}; `
-            + `failure=${describeConfigurationFailure(error)}; elapsedMs=${Date.now() - startedAt}; `
-            + `identityEndpointConfigured=${identityEndpointConfigured}).`,
-        );
-      }
-      expCircuitOpen = true;
-      expCircuitOpenedAt = Date.now();
-      logWithTrace("warn", "Local exp is unavailable; retaining dotenv runtime configuration", {environment}, "server");
-      return null;
+    .catch((error: unknown): never => {
+      const identityEndpointConfigured = Boolean(process.env["IDENTITY_ENDPOINT"] || process.env["MSI_ENDPOINT"]);
+      throw new Error(
+        `Unable to fetch private runtime configuration from exp (stage=${stage}; `
+          + `failure=${describeConfigurationFailure(error)}; elapsedMs=${Date.now() - startedAt}; `
+          + `identityEndpointConfigured=${identityEndpointConfigured}).`,
+      );
     });
-  if (result === null) return;
   if (result.kind === "status") {
     throw new Error(`Failed to fetch private runtime configuration from exp (status=${result.status}).`);
   }
@@ -503,22 +567,27 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
   if (config["Site:Environment"]?.trim().toUpperCase() !== environment) {
     throw new Error(`Runtime configuration environment does not match ${environment}. Check the exp configuration label.`);
   }
-  const resolved = Object.entries(RUNTIME_ENVIRONMENT_KEYS).map(([key, variable]) => {
+  for (const key of RUNTIME_REQUIRED_KEYS) {
     const value = config[key];
     if (value === undefined || (key !== "Communication:Email:ApiKey" && !value.trim())) {
       throw new Error(`Missing private runtime configuration: ${key}. Configure the ${environment} label in exp.`);
     }
-    return {variable, value};
-  });
-  for (const {variable, value} of resolved) {
-    process.env[variable] = value;
   }
-  runtimeConfiguration = config;
-  logWithTrace("info", "Private runtime environment configuration initialized", {count: resolved.length, environment}, "server");
+  for (const [key, variable] of Object.entries(RUNTIME_ENVIRONMENT_BRIDGE)) {
+    const value = config[key];
+    if (value !== undefined) process.env[variable] = value;
+  }
+  Object.defineProperty(globalThis, RUNTIME_SNAPSHOT_KEY, {value: config, configurable: true, writable: true});
+  logWithTrace(
+    "info",
+    "Private runtime environment configuration initialized",
+    {count: RUNTIME_REQUIRED_KEYS.length, environment},
+    "server",
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Typed config value helpers (with env-var fallback)
+// Typed config value helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** exp config key for the backend REST API base URL. */
@@ -534,70 +603,44 @@ const EXP_KEY_RESEND_API_KEY = "Communication:Email:ApiKey" as const;
  * Returns the backend REST API base URL.
  *
  * @remarks
- * Uses the initialized runtime `API_URL` (or local dotenv value), then the exp
- * proxy when initialization has not supplied a value.
+ * Returns the value from the initialized runtime document, or from the exp proxy when
+ * initialization has not supplied one. No environment variable substitutes for it.
  *
- * @returns Base URL string (e.g. `"https://api.arolariu.ro"`).
+ * @returns Base URL string (e.g. `"https://api.arolariu.ro"`); rejects when exp cannot supply it, so an outage is never mistaken for an empty value.
  */
 export async function fetchApiUrl(): Promise<string> {
-  const configuredUrl = process.env["API_URL"];
-  if (configuredUrl?.trim()) return configuredUrl;
-
-  try {
-    const value = await fetchConfigValue(EXP_KEY_API_URL);
-    if (value) return value;
-  } catch {
-    logWithTrace("warn", "Falling back to API_URL env var — exp unavailable", {key: EXP_KEY_API_URL}, "server");
-  }
-  return process.env["API_URL"] ?? "";
+  return fetchConfigValue(EXP_KEY_API_URL);
 }
 
 /**
  * Returns the HS256 JWT signing secret used to mint BFF tokens.
  *
  * @remarks
- * Uses `API_JWT` initialized by register() or local dotenv, then the exp proxy
- * when initialization has not supplied a value.
+ * Returns the value from the initialized runtime document, or from the exp proxy when
+ * initialization has not supplied one. No environment variable substitutes for it.
  *
  * **Security**: The returned value is a cryptographic secret.  Never log,
  * serialise, or forward it to the browser.
  *
- * @returns Base64-encoded HS256 signing secret.
+ * @returns Base64-encoded HS256 signing secret; rejects when exp cannot supply it.
  */
 export async function fetchApiJwtSecret(): Promise<string> {
-  const configuredSecret = process.env["API_JWT"];
-  if (configuredSecret?.trim()) return configuredSecret;
-
-  try {
-    const value = await fetchConfigValue(EXP_KEY_API_JWT_SECRET);
-    if (value) return value;
-  } catch {
-    logWithTrace("warn", "Falling back to API_JWT env var — exp unavailable", {key: EXP_KEY_API_JWT_SECRET}, "server");
-  }
-  return process.env["API_JWT"] ?? "";
+  return fetchConfigValue(EXP_KEY_API_JWT_SECRET);
 }
 
 /**
  * Returns the Resend transactional-email API key.
  *
  * @remarks
- * Uses `RESEND_API_KEY` initialized by register() or local dotenv, including an
- * explicit empty value to disable delivery. Uses exp when the variable is absent.
+ * Returns the value from the initialized runtime document, or from the exp proxy when
+ * initialization has not supplied one. An explicitly empty exp value disables delivery.
+ * No environment variable substitutes for it.
  *
  * **Security**: The returned value is a secret API key.  Never log,
  * serialise, or forward it to the browser.
  *
- * @returns Resend API key string, or empty string if not configured.
+ * @returns Resend API key string, or an empty string when exp explicitly holds none (email disabled); rejects when exp cannot supply it.
  */
 export async function fetchResendApiKey(): Promise<string> {
-  const configuredKey = process.env["RESEND_API_KEY"];
-  if (configuredKey !== undefined) return configuredKey;
-
-  try {
-    const value = await fetchConfigValue(EXP_KEY_RESEND_API_KEY);
-    if (value) return value;
-  } catch {
-    logWithTrace("warn", "Falling back to RESEND_API_KEY env var — exp unavailable", {key: EXP_KEY_RESEND_API_KEY}, "server");
-  }
-  return process.env["RESEND_API_KEY"] ?? "";
+  return fetchConfigValue(EXP_KEY_RESEND_API_KEY);
 }

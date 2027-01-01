@@ -1,4 +1,3 @@
-import {invalidateConfigCache} from "@/lib/config/configProxy";
 import {beforeEach, vi} from "vitest";
 import {fetchAtHttp} from "./server-http";
 
@@ -21,8 +20,9 @@ export const getContainerClientAtSdk = storage.getContainerClient;
 export const connectAtSdk = storage.connect;
 export const storageUrl = "http://storage.example.test";
 
+// server-http seeds only the API address and the JWT secret, and clears the config cache after each test. The storage endpoint is
+// therefore never cached: a test that needs it calls stubStorageConfig(), and it is fetched through the real request path.
 beforeEach(() => {
-  invalidateConfigCache();
   vi.stubEnv("AZURE_CLIENT_ID", "");
 });
 
