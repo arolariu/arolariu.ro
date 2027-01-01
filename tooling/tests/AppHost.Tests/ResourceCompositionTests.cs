@@ -175,6 +175,19 @@ public sealed class ResourceCompositionTests
   }
 
   /// <summary>
+  /// Verifies Aspire injects no certificate bundle into the website. The exp launcher fetches the build-time document
+  /// over HTTPS before Next starts; Node rejects the development certificate when it arrives both through the
+  /// system store and through NODE_EXTRA_CA_CERTS.
+  /// </summary>
+  [TestMethod]
+  public async Task Compose_Website_InjectsNoCertificateBundle()
+  {
+    var graph = CreateGraph();
+    IResource website = graph.Builder.Resources.Single(resource => resource.Name == "website");
+    Assert.AreEqual(CertificateTrustScope.None, website.Annotations.OfType<CertificateAuthorityCollectionAnnotation>().Single().Scope);
+  }
+
+  /// <summary>
   /// Verifies the website names its configuration label explicitly, so the exp launcher never guesses it: local
   /// development reads the DEVELOPMENT label of the emulator.
   /// </summary>
