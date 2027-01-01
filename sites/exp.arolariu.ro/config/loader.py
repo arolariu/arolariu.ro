@@ -318,9 +318,11 @@ def get_config_section(prefix: str) -> ConfigSnapshot:
 
 
 def refresh_config() -> ConfigSnapshot:
-    """Force-refresh configuration and return the latest snapshot."""
+    """Force-refresh configuration, including every label-scoped snapshot, and return the latest default snapshot."""
 
-    return load_config()
+    with _config_lock:
+        _config_by_label.clear()
+        return load_config()
 
 
 def get_config_stats() -> ConfigLoaderStats:

@@ -25,6 +25,27 @@ class TestAdminPutConfig:
         assert appconfig.settings[("Site:Name", "DEVELOPMENT")] == "renamed.arolariu.ro"
         refresh.assert_called_once_with()
 
+    def test_put_is_visible_to_label_scoped_readers_immediately(self, client: TestClient, appconfig, monkeypatch):
+        import config.loader as config_loader
+
+        for name, value in (
+            ("_config", {}),
+            ("_loaded", False),
+            ("_last_loaded_at", None),
+            ("_last_loaded_at_utc", None),
+            ("_load_count", 0),
+            ("_config_by_label", {}),
+        ):
+            monkeypatch.setattr(config_loader, name, value)
+        monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
+        appconfig.settings[("Site:Name", "DEVELOPMENT")] = "dev.arolariu.ro"
+        assert config_loader.get_config_for_label("DEVELOPMENT")["Site:Name"] == "dev.arolariu.ro"
+
+        response = client.put("/admin/api/config/Site:Name", json={"value": "renamed.arolariu.ro"})
+
+        assert response.status_code == 200
+        assert config_loader.get_config_for_label("DEVELOPMENT")["Site:Name"] == "renamed.arolariu.ro"
+
     def test_put_creates_a_new_key_with_201(self, client: TestClient, appconfig, monkeypatch):
         monkeypatch.setenv("EXP_ENVIRONMENT", "Development")
 
