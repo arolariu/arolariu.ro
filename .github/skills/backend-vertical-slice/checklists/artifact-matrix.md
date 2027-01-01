@@ -24,8 +24,8 @@ symmetry.
 - **DTO/domain contract:** keep provider SDK types below the Broker boundary and transport types out of domain services unless the current
   public Management contract explicitly owns them.
 - **Services:** add only the highest owner and lower behavior actually needed; unchanged pass-through layers may need a method but not a new
-  service type. Add a `*.Validations.cs` partial only where the layer has something to validate; Orchestration, Processing, and Management
-  have none today.
+  service type. Preserve approved validation extension points and add further `*.Validations.cs` partials only when required logic needs
+  that boundary, per [RFC 2003](../../../../docs/rfc/2003-the-standard-implementation.md#validation-and-exception-classification).
 - **Exceptions:** reuse an established family when semantics match. Add a type only when callers must distinguish a new classified outcome.
 - **DI:** update `sites/api.arolariu.ro/src/Invoices/Modules/WebApplicationBuilderExtensions.cs` only for a new/replaced implementation or
   lifetime requirement.

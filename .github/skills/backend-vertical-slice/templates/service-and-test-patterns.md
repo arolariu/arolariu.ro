@@ -142,8 +142,9 @@ validation belongs on the domain type instead.
 ### Invalidated when
 
 Do not use when the rule is protocol binding, authorization, cross-capability sequencing, provider response translation, or already enforced
-by the aggregate without a service guard. Do not add an empty partial for symmetry either: Orchestration, Processing, and Management have no
-validation partial.
+by the aggregate without a service guard. Preserve the existing validation boundaries and approved empty extension points described in
+[RFC 2003](../../../../docs/rfc/2003-the-standard-implementation.md#validation-and-exception-classification); add a new validation partial
+only for required validation logic, not for symmetry.
 
 ```csharp
 public partial class {{Capability}}Service
