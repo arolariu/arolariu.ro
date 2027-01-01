@@ -29,8 +29,9 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Configuration seeding**: on start, exp adds every key from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json`
   that the emulator does not already hold (label `DEVELOPMENT`), and upserts only the Aspire-owned endpoint keys (databases, blob storage,
   API address, website URL). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from
-  the committed example, only when the file does not exist yet (an existing file holds your values, and `Copy-Item` overwrites it):
-  `if (-not (Test-Path sites/exp.arolariu.ro/config.local.json)) { Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json }`,
+  the committed example, only when the file does not exist yet (an existing file holds your values; this .NET call fails instead of
+  replacing it):
+  `[System.IO.File]::Copy("$PWD/sites/exp.arolariu.ro/config.local.example.json", "$PWD/sites/exp.arolariu.ro/config.local.json", $false)`,
   or, if you already have a `config.docker.json`, move it instead
   (`Move-Item sites/exp.arolariu.ro/config.docker.json sites/exp.arolariu.ro/config.local.json`, which refuses to replace an existing file;
   `npm run doctor` fails while a leftover `config.docker.json` remains). The AppHost refuses to start without it and names the example file.

@@ -910,7 +910,8 @@ Aspire seeds the emulator from the gitignored `config.local.json`. Create it onc
 `config.docker.json`, which has the same shape) and fill in your values; afterwards edit values through `/admin`:
 
 ```powershell
-Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json
+# Fails instead of replacing an existing config.local.json, which holds your values.
+[System.IO.File]::Copy("$PWD/sites/exp.arolariu.ro/config.local.example.json", "$PWD/sites/exp.arolariu.ro/config.local.json", $false)
 ```
 
 For container parity, `npm run dev:selfhost -- --engine rancher` (or `--engine podman`) mounts the same `config.local.json` into exp as

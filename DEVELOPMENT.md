@@ -85,8 +85,9 @@ confirmed **Reset local data** action is the destructive path. Review the
 [owned-store scope and recovery behavior](infra/Local/readme.md#persistent-data-and-explicit-reset) before using it.
 
 Local configuration lives only in the App Configuration emulator, served by exp. Before the first run, create the gitignored seed file once,
-only if it does not exist yet (`Copy-Item` overwrites an existing file):
-`if (-not (Test-Path sites/exp.arolariu.ro/config.local.json)) { Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json }`,
+only if it does not exist yet (this .NET call fails instead of replacing an existing file, and unlike a separate `Test-Path` check it cannot
+race a process that creates the file in between):
+`[System.IO.File]::Copy("$PWD/sites/exp.arolariu.ro/config.local.example.json", "$PWD/sites/exp.arolariu.ro/config.local.json", $false)`,
 fill in your values, and run `npm run setup`, which reports a missing or incomplete file; afterwards edit values through the exp admin UI at
 `http://localhost:5002/admin`.
 
@@ -549,16 +550,16 @@ in the store must match the requested label.
 
 The repository's own tooling never reads a `.env` file, and `npm run setup` does not create one. Frameworks still do, though: Next.js and
 Docker Compose load any `.env` they find, and it would shadow exp. `npm run doctor` therefore fails when it finds a leftover `.env` or
-`.env.*` in the repository root, a site, or a local compose stack (`infra/Local` and its subdirectories), or an exp `config.json` /
-`config.docker.json` / `config.aspire.json` file. Move any value you still need into `sites/exp.arolariu.ro/config.local.json`, then delete
-those files by hand. exp seeds only the keys its store lacks, so a key the store already holds keeps its stored value: change it on the
-`/admin` page of the running exp service as well. `npm run setup` also reports a `config.local.json` whose required keys are missing, empty,
-or still the template's `<replace-with-…>` placeholder. Setup marks that Python phase `degraded` and still finishes ("ready with degraded
-capabilities"), because the toolchain itself is ready and setup never writes the file; `npm run doctor` fails its `python.configuration`
-check for the same file until it is complete. `npm run setup -- --dry-run` reports the same `degraded` verdict beside its planned actions,
-but it prepares nothing, so the toolchain it lists is not ready until a real run. Aspire and selfhost overwrite the endpoint keys
-(`Endpoints:Database:*`, `Endpoints:Service:Api`, `Endpoints:Storage:Blob`, `Site:Url`), so setup and doctor accept their template
-placeholders; standalone `npm run dev:exp` sets no overrides and needs real values for them.
+`.env.*` in the repository root, a site, or a local compose stack (`infra/Local` and its immediate subdirectories), or an exp `config.json`
+/ `config.docker.json` / `config.aspire.json` file. Move any value you still need into `sites/exp.arolariu.ro/config.local.json`, then
+delete those files by hand. exp seeds only the keys its store lacks, so a key the store already holds keeps its stored value: change it on
+the `/admin` page of the running exp service as well. `npm run setup` also reports a `config.local.json` whose required keys are missing,
+empty, or still the template's `<replace-with-…>` placeholder. Setup marks that Python phase `degraded` and still finishes ("ready with
+degraded capabilities"), because the toolchain itself is ready and setup never writes the file; `npm run doctor` fails its
+`python.configuration` check for the same file until it is complete. `npm run setup -- --dry-run` reports the same `degraded` verdict beside
+its planned actions, but it prepares nothing, so the toolchain it lists is not ready until a real run. Aspire and selfhost overwrite the
+endpoint keys (`Endpoints:Database:*`, `Endpoints:Service:Api`, `Endpoints:Storage:Blob`, `Site:Url`), so setup and doctor accept their
+template placeholders; standalone `npm run dev:exp` sets no overrides and needs real values for them.
 
 ### Required Configuration Keys
 
