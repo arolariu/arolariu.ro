@@ -305,7 +305,7 @@ public sealed class ResourceCompositionTests
       .Any(annotation => annotation.Source == "arolariu-cosmos-data"));
   }
 
-  /// <summary>Verifies the configuration emulator keeps its data in one named volume and exposes fixed loopback port 8483.</summary>
+  /// <summary>Verifies the configuration emulator keeps its data in one named volume, exposes proxied port 8483, and reports readiness.</summary>
   [TestMethod]
   public async Task Compose_AppConfiguration_UsesPinnedImageAndSinglePersistedVolume()
   {
@@ -324,10 +324,13 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual("http", endpoint.UriScheme);
     // Proxied like every other local dependency: the DCP proxy, not a container port publish, owns the host-side listener.
     Assert.IsTrue(endpoint.IsProxied);
+    // Consumers that wait for the emulator wait for its own health endpoint, not merely for a running container.
+    HealthCheckAnnotation health = appConfiguration.Annotations.OfType<HealthCheckAnnotation>().Single();
+    StringAssert.Contains(health.Key, "/health");
 
     Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, appConfiguration);
     Assert.AreEqual("true", environment["Tenant__HmacSha256Enabled"]);
-    Assert.AreEqual("arolariu-local", environment["Tenant__AccessKeys__0__Id"]);
+    Assert.AreEqual(Constants.AppConfigurationHmacId, environment["Tenant__AccessKeys__0__Id"]);
     string secret = (string)environment["Tenant__AccessKeys__0__Secret"];
     Assert.AreEqual(Constants.AppConfigurationHmacSecret, secret);
     // The emulator binds the secret as byte[], so it must be valid base64.
