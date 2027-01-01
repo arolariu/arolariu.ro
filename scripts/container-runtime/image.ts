@@ -154,7 +154,11 @@ export const runImage: (
     }
     if (input.target === "frontend") {
       // exp is the only source of the public build values; no dotenv file or secret mount is read.
-      const publicEnvironment = yield* fetchWebsiteBuildEnvironment(defaultExpLabel(environment.variables)).pipe(
+      const label = defaultExpLabel(environment.variables);
+      if (label === undefined) {
+        return yield* new ContainerRuntimeError({message: "SITE_ENV must be DEVELOPMENT or PRODUCTION, or unset."});
+      }
+      const publicEnvironment = yield* fetchWebsiteBuildEnvironment(label).pipe(
         Effect.mapError(
           (error) => new ContainerRuntimeError({message: `Could not read the frontend build values from exp: ${error.message}`}),
         ),

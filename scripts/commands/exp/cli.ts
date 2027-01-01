@@ -30,7 +30,7 @@ const buildEnvironmentFormats = ["json", "github-env", "build-args"] as const;
 const labelFlag = Flag.String("label").pipe(
   Flag.optional,
   Flag.withDescription(
-    "App Configuration label: DEVELOPMENT or PRODUCTION (default: PRODUCTION when SITE_ENV is PRODUCTION, else DEVELOPMENT).",
+    "App Configuration label: DEVELOPMENT or PRODUCTION (default: the label SITE_ENV names, DEVELOPMENT when it is unset).",
   ),
 );
 
@@ -43,7 +43,8 @@ const labelFlag = Flag.String("label").pipe(
 function resolveLabel(requested: Option.Option<string>): Effect.Effect<ExpLabel, ReportedFailure, Environment | Presenter> {
   return Effect.gen(function* () {
     if (Option.isNone(requested)) {
-      return defaultExpLabel((yield* Environment).variables);
+      const derived = defaultExpLabel((yield* Environment).variables);
+      return derived ?? (yield* reportUsageFailure("SITE_ENV must be DEVELOPMENT or PRODUCTION, or unset; pass --label to choose one."));
     }
     const label = parseExpLabel(requested.value);
     if (label === undefined) {

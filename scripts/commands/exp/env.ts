@@ -56,13 +56,15 @@ export function parseExpLabel(value: string): ExpLabel | undefined {
 }
 
 /**
- * Derives the label used when none is requested: `PRODUCTION` only when `SITE_ENV` says so.
+ * Derives the label used when none is requested from `SITE_ENV`.
  *
  * @param variables - The invocation environment variables.
- * @returns `PRODUCTION` or `DEVELOPMENT`.
+ * @returns `DEVELOPMENT` when `SITE_ENV` is unset or blank, the label it names otherwise, or `undefined` when it names
+ * neither label: a mistyped environment must not silently build the development site.
  */
-export function defaultExpLabel(variables: Readonly<Record<string, string | undefined>>): ExpLabel {
-  return parseExpLabel(variables["SITE_ENV"] ?? "") === "PRODUCTION" ? "PRODUCTION" : "DEVELOPMENT";
+export function defaultExpLabel(variables: Readonly<Record<string, string | undefined>>): ExpLabel | undefined {
+  const configured = variables["SITE_ENV"]?.trim() ?? "";
+  return configured === "" ? "DEVELOPMENT" : parseExpLabel(configured);
 }
 
 /**
@@ -99,6 +101,28 @@ function readPublicValue(config: Readonly<Record<string, unknown>>, key: string)
   }
   // A line break or other control character could inject another assignment into `$GITHUB_ENV`.
   return [...value].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f) ? undefined : value;
+}
+
+/** A configuration key name: exp catalog keys are colon-separated identifiers. */
+const CONFIGURATION_KEY_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/u;
+
+/**
+ * Reads the key names exp lists in its `missingRequiredKeys` failure body.
+ *
+ * @param body - The non-2xx response body.
+ * @returns The key names that look like configuration keys, at most twenty; nothing else from the body is kept.
+ */
+function missingRequiredKeys(body: string): readonly string[] {
+  try {
+    const payload: unknown = JSON.parse(body);
+    const listed =
+      typeof payload === "object" && payload !== null && "missingRequiredKeys" in payload ? payload.missingRequiredKeys : undefined;
+    return Array.isArray(listed)
+      ? listed.filter((key): key is string => typeof key === "string" && CONFIGURATION_KEY_PATTERN.test(key)).slice(0, 20)
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -175,12 +199,20 @@ export function fetchWebsiteBuildEnvironment(
     );
 
     if (response.status < 200 || response.status >= 300) {
+      const missing = missingRequiredKeys(body);
+      if (missing.length > 0) {
+        return yield* new ExpBuildConfigurationInvalid({
+          message: `exp cannot supply the website build values: missing ${missing.join(", ")}.`,
+          keys: missing,
+        });
+      }
       return yield* new ExpUnavailable({message: `exp returned ${response.status} for ${BUILD_TIME_PATH}`, status: response.status});
     }
 
+    // The parser's own message can quote a fragment of the body, which holds configuration values.
     const payload = yield* Effect.try({
       try: (): unknown => JSON.parse(body),
-      catch: (error) => new ExpUnavailable({message: error instanceof Error ? error.message : String(error), status: response.status}),
+      catch: () => new ExpUnavailable({message: "exp returned a body that is not valid JSON", status: response.status}),
     });
     const config = typeof payload === "object" && payload !== null && "config" in payload ? payload.config : undefined;
     if (typeof config !== "object" || config === null) {
@@ -191,7 +223,9 @@ export function fetchWebsiteBuildEnvironment(
     const siteEnvironmentValue = readPublicValue(document, "Site:Environment");
     const siteName = readPublicValue(document, "Site:Name");
     const siteUrl = readPublicValue(document, "Site:Url");
-    const publishableKey = readPublicValue(document, "Auth:Clerk:PublishableKey");
+    const configuredKey = readPublicValue(document, "Auth:Clerk:PublishableKey");
+    // A secret key under the public key would reach a compiler argument and every client bundle.
+    const publishableKey = configuredKey?.startsWith("pk_") === true ? configuredKey : undefined;
     if (siteEnvironmentValue === undefined || siteName === undefined || siteUrl === undefined || publishableKey === undefined) {
       const keys = [
         ["Site:Environment", siteEnvironmentValue],
@@ -200,7 +234,7 @@ export function fetchWebsiteBuildEnvironment(
         ["Auth:Clerk:PublishableKey", publishableKey],
       ].flatMap(([key, value]) => (value === undefined && key !== undefined ? [key] : []));
       return yield* new ExpBuildConfigurationInvalid({
-        message: `The exp build-time document has missing, empty, or multi-line values for: ${keys.join(", ")}.`,
+        message: `The exp build-time document has missing, empty, multi-line, or malformed values for: ${keys.join(", ")}.`,
         keys,
       });
     }

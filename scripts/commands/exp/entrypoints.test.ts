@@ -31,6 +31,35 @@ describe("website entry points", () => {
     expect(scripts["build"]).toContain("npm run build:next");
   });
 
+  it("every_script_that_starts_next_or_storybook_runs_through_the_exp_launcher", async () => {
+    // Arrange
+    const scripts = await websitePackage();
+    // `build:next` is the launcher-free build the container recipe and `build` call; `start:debug` runs the standalone
+    // server, which reads its runtime configuration from exp at startup and has no build inputs.
+    const launcherFree = new Set(["build:next", "start:debug"]);
+    const startsNextOrStorybook = /\b(next (dev|build|start)|storybook (dev|build))\b/u;
+
+    // Act
+    const unwrapped = Object.entries(scripts)
+      .filter(([name, command]) => startsNextOrStorybook.test(command) && !launcherFree.has(name))
+      .filter(([, command]) => !command.includes("scripts/cli.ts exp run"))
+      .map(([name]) => name);
+
+    // Assert
+    expect(Object.keys(scripts).filter((name) => startsNextOrStorybook.test(scripts[name] ?? ""))).not.toEqual([]);
+    expect(unwrapped).toEqual([]);
+  });
+
+  it("the_nx_website_build_is_not_cached_because_exp_values_are_not_an_input", async () => {
+    // Act
+    const project: unknown = JSON.parse(await repositoryFile("sites/arolariu.ro/project.json"));
+    const targets = typeof project === "object" && project !== null && "targets" in project ? project.targets : {};
+    const build = (targets as Record<string, {cache?: boolean}>)["build"];
+
+    // Assert
+    expect(build?.cache).toBe(false);
+  });
+
   it("build_next_is_the_launcher_free_build", async () => {
     // Arrange
     const scripts = await websitePackage();

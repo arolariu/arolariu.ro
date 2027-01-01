@@ -32,9 +32,9 @@ describe("selfhost exp seed overrides", () => {
     const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
     const appHost = await repositoryFile("tooling/src/AppHost/Applications/Exp/ExpResources.cs");
 
-    // Assert
-    const expected = overrideKeys(appHost).filter((key) => key.startsWith(OVERRIDE_PREFIX));
-    expect(expected.length).toBeGreaterThan(0);
+    // Assert: selfhost adds the override of its own website URL, which Aspire's seed value already matches.
+    const expected = [...overrideKeys(appHost).filter((key) => key.startsWith(OVERRIDE_PREFIX)), `${OVERRIDE_PREFIX}Site__Url`].sort();
+    expect(expected.length).toBeGreaterThan(1);
     expect(overrideKeys(compose)).toEqual(expected);
   });
 
@@ -50,10 +50,20 @@ describe("selfhost exp seed overrides", () => {
     expect(overrideKeys(source)).toEqual(["EXP_SEED_OVERRIDE__Real__Key"]);
   });
 
+  it("serve_the_selfhost_website_url_the_frontend_is_built_and_published_with", async () => {
+    // Act
+    const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
+    const frontend = await repositoryFile("infra/Local/Frontend/docker-compose.yml");
+
+    // Assert: the website container serves plain HTTP on host port 3000, not the seed file's https://localhost:3000.
+    expect(compose).toContain("EXP_SEED_OVERRIDE__Site__Url=http://localhost:3000");
+    expect(frontend).toContain('- "3000:3000"');
+  });
+
   it("point_every_endpoint_at_a_service_name_instead_of_localhost", async () => {
     // Act
     const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
-    const overrides = compose.split("\n").filter((line) => line.includes(OVERRIDE_PREFIX) && !line.includes("Site__Url"));
+    const overrides = compose.split("\n").filter((line) => line.includes(`${OVERRIDE_PREFIX}Endpoints__`));
 
     // Assert
     expect(overrides.join("\n")).toContain("Server=mssql,1433;");
@@ -61,16 +71,6 @@ describe("selfhost exp seed overrides", () => {
     expect(overrides.join("\n")).toContain("http://azurite:10000/devstoreaccount1");
     expect(overrides.join("\n")).toContain("http://api:8080");
     expect(overrides.join("\n")).not.toMatch(/localhost|127\.0\.0\.1/u);
-  });
-
-  it("publish_the_website_url_of_the_frontend_container_not_a_service_name", async () => {
-    // Act
-    const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
-    const frontend = await repositoryFile("infra/Local/Frontend/docker-compose.yml");
-
-    // Assert
-    expect(compose).toContain("EXP_SEED_OVERRIDE__Site__Url=http://localhost:3000");
-    expect(frontend).toContain('- "3000:3000"');
   });
 
   it("take_the_sql_password_from_the_sql_containers_own_variable", async () => {

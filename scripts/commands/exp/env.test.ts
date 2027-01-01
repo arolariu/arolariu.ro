@@ -154,6 +154,29 @@ describe("fetchWebsiteBuildEnvironment", () => {
   }
 
   {
+    // A secret key stored under the public key must never become a build argument or a CI environment value.
+    const harness = expHarness(JSON.stringify({config: {...publicConfig, "Auth:Clerk:PublishableKey": "sk_test_must_not_leak"}}), {
+      expUrl: LOCAL_EXP,
+    });
+    effectTest(
+      "rejects_a_clerk_key_that_is_not_publishable_without_echoing_it",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
+          expect(error).toMatchObject({keys: ["Auth:Clerk:PublishableKey"]});
+          expect(error.message).toContain("malformed");
+          expect(JSON.stringify(error)).not.toContain("must_not_leak");
+          expect(error.message).not.toContain("must_not_leak");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
     const harness = expHarness(JSON.stringify({config: {...publicConfig, "Site:Name": "dev\nINJECTED=1"}}), {expUrl: LOCAL_EXP});
     effectTest(
       "rejects_values_that_could_inject_environment_lines_without_echoing_them",
@@ -200,6 +223,51 @@ describe("fetchWebsiteBuildEnvironment", () => {
 
           // Assert
           expect(error).toEqual(new ExpUnavailable({message: "exp returned 503 for /api/v1/build-time?for=website", status: 503}));
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    // exp answers 500 with the key names it could not resolve; only those names may reach the caller.
+    const harness = expHarness(
+      JSON.stringify({
+        error: "Missing required keys.",
+        missingRequiredKeys: ["Auth:Clerk:PublishableKey", "Site:Url", "not a key; rm -rf /"],
+      }),
+      {expUrl: LOCAL_EXP, status: 500},
+    );
+    effectTest(
+      "translates_exps_missing_required_keys_error_into_an_allow_listed_failure",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpBuildConfigurationInvalid);
+          expect(error.message).toBe("exp cannot supply the website build values: missing Auth:Clerk:PublishableKey, Site:Url.");
+          expect(error).toMatchObject({keys: ["Auth:Clerk:PublishableKey", "Site:Url"]});
+          expect(JSON.stringify(error)).not.toContain("rm -rf");
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = expHarness('{"config": {"Auth:Clerk:PublishableKey": "sentinel-secret-value" ', {expUrl: LOCAL_EXP});
+    effectTest(
+      "reports_a_malformed_body_with_a_fixed_message_that_never_echoes_it",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const error = yield* Effect.flip(fetchWebsiteBuildEnvironment("DEVELOPMENT"));
+
+          // Assert
+          expect(error).toBeInstanceOf(ExpUnavailable);
+          expect(error.message).toBe("exp returned a body that is not valid JSON");
+          expect(error).toMatchObject({status: 200});
+          expect(JSON.stringify(error)).not.toContain("sentinel-secret-value");
         }),
       harness.layer,
     );
@@ -332,8 +400,14 @@ describe("exp label resolution", () => {
     [{SITE_ENV: "PRODUCTION"}, "PRODUCTION"],
     [{SITE_ENV: "production"}, "PRODUCTION"],
     [{SITE_ENV: "Development"}, "DEVELOPMENT"],
+    [{SITE_ENV: "  "}, "DEVELOPMENT"],
     [{}, "DEVELOPMENT"],
   ])("defaultExpLabel_derives_the_label_from_SITE_ENV_%j", (variables, expected) => {
     expect(defaultExpLabel(variables)).toBe(expected);
+  });
+
+  it.each([{SITE_ENV: "staging"}, {SITE_ENV: "prod"}])("defaultExpLabel_rejects_an_unknown_SITE_ENV_%j", (variables) => {
+    // A mistyped environment must not silently build the DEVELOPMENT site.
+    expect(defaultExpLabel(variables)).toBeUndefined();
   });
 });

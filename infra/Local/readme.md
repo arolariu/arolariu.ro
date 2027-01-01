@@ -467,7 +467,10 @@ API and website images take the arguments in their Compose `build.args`.
 
 An image that already exists is reused as is, so selfhost does not pick up source changes to exp or the API by itself: after changing
 either, rebuild it (`npm run containers:build -- --engine <engine> --target exp` or `--target backend`, then re-tag as above) or remove the
-old image, and start again.
+old image, and start again. The Frontend is the exception: exp's public build values are baked into its image, so `dev selfhost start` reads
+them from exp and runs `up -d --build` for it every time. With unchanged values and sources the engine's layer cache makes that a no-op; on
+a network that only allows your organization's package feeds, run `npm run containers:build -- --target frontend` first so its layers are
+cached.
 
 ### Podman Desktop engine
 

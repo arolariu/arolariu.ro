@@ -21,8 +21,8 @@ internal static class WebsiteResources
       })
       // Next replaces Aspire's CA bundle with mkcert's; Node must also trust the OS's API development certificate.
       .WithEnvironment("NODE_USE_SYSTEM_CA", "1")
-      // Aspire's bundle would duplicate the trusted development certificate, and Node then rejects it: the exp launcher
-      // fetches over HTTPS before Next starts, so the website relies on the system store alone.
+      // Aspire's bundle would repeat the trusted ASP.NET development certificate that NODE_USE_SYSTEM_CA already supplies,
+      // and Node then rejects the duplicate when the website calls the HTTPS API; the system store alone is enough.
       .WithCertificateTrustScope(CertificateTrustScope.None)
       // The exp launcher (`exp run`) reads this label of the emulator's build-time document before `next dev` starts.
       .WithEnvironment("SITE_ENV", "DEVELOPMENT")

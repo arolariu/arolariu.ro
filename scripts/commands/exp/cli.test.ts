@@ -105,6 +105,14 @@ describe("exp env", () => {
     expect(requestedUrls(result)).toEqual(["http://localhost:5002/api/v1/build-time?for=website&label=PRODUCTION"]);
   });
 
+  it("rejects_an_unknown_SITE_ENV_as_a_usage_failure_without_calling_exp", async () => {
+    const result = await run(["exp", "env"], {variables: {SITE_ENV: "staging"}});
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("SITE_ENV must be DEVELOPMENT or PRODUCTION");
+    expect(requestedUrls(result)).toEqual([]);
+  });
+
   it("lets_an_explicit_label_override_SITE_ENV", async () => {
     const result = await run(["exp", "env", "--label", "development"], {variables: {SITE_ENV: "PRODUCTION"}});
 

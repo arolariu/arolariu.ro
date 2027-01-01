@@ -147,7 +147,7 @@ describe("buildSelfhostPlan", () => {
       "compose -f Management/docker-compose.yml up -d",
       "compose -f Storage/docker-compose.yml --profile selfhost up -d",
       "compose -f Backend/docker-compose.yml up -d",
-      "compose -f Frontend/docker-compose.yml up -d",
+      "compose -f Frontend/docker-compose.yml up -d --build",
     ]);
   });
 
@@ -325,7 +325,7 @@ describe("runSelfhost start", () => {
         "podman exec -e SQLCMDPASSWORD mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -d master -i /usr/sql/sqlSchema.sql -b",
         "dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only",
         "podman compose --podman-build-args=--format=docker -f Backend/docker-compose.yml up -d",
-        "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d",
+        "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d --build",
       ]);
       expect(fixture.harness.processCalls().at(-1)?.options).toEqual({
         cwd: "infra/Local",
@@ -812,7 +812,7 @@ describe("runSelfhost HTTPS certificates", () => {
           "podman exec -e SQLCMDPASSWORD mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -d master -i /usr/sql/sqlSchema.sql -b",
           "dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only",
           "podman compose --podman-build-args=--format=docker -f Backend/docker-compose.yml up -d",
-          "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d",
+          "podman compose --podman-build-args=--format=docker -f Frontend/docker-compose.yml up -d --build",
         ]);
         expect(fixture.harness.output().some((record) => record.text.includes("mkcert is not available"))).toBe(true);
       }),
@@ -1062,7 +1062,7 @@ const START_TIMELINE = [
   },
   {
     process: "docker",
-    args: ["compose", "-f", "Frontend/docker-compose.yml", "up", "-d"],
+    args: ["compose", "-f", "Frontend/docker-compose.yml", "up", "-d", "--build"],
     options: {
       ...TEE,
       env: {
@@ -1097,7 +1097,7 @@ describe("dev selfhost characterization", () => {
         {stream: "stdout", text: SQLCMD_ECHO},
         {stream: "stdout", text: "$ dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only"},
         {stream: "stdout", text: "$ docker compose -f Backend/docker-compose.yml up -d"},
-        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d"},
+        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d --build"},
         {stream: "stdout", text: "[arolariu::selfhost] ✅ Selfhost start completed for engine 'rancher'."},
       ],
       timeline: START_TIMELINE,
@@ -1164,7 +1164,7 @@ describe("dev selfhost characterization", () => {
         {stream: "stdout", text: SQLCMD_ECHO},
         {stream: "stdout", text: "$ dotnet run --project ../../tooling/src/LocalDevelopment.Bootstrap -- --ensure-storage-only"},
         {stream: "stdout", text: "$ docker compose -f Backend/docker-compose.yml up -d"},
-        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d"},
+        {stream: "stdout", text: "$ docker compose -f Frontend/docker-compose.yml up -d --build"},
         {stream: "stdout", text: "[arolariu::selfhost] ✅ Selfhost start completed for engine 'rancher'."},
       ],
       timeline: START_TIMELINE.flatMap((event) => (event === SQLCMD ? [SQLCMD, {delay: 5000}, SQLCMD] : [event])),

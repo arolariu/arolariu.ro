@@ -535,12 +535,14 @@ values when exp is unreachable within its 2-second deadline; cloud runs fail sta
 
 For bare-metal local development the website's build values are not read from a file. `npm run dev:website`, `npm run build:website`,
 Storybook, and the Playwright web server run through the launcher `node scripts/cli.ts exp run -- <command>`, which reads
-`GET /api/v1/build-time?for=website` from `EXP_PROXY_URL` for the label in `SITE_ENV` (`DEVELOPMENT` unless `SITE_ENV` is `PRODUCTION`;
-Aspire sets `SITE_ENV=DEVELOPMENT`) and hands `SITE_ENV`, `SITE_NAME`, `SITE_URL`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` to the command,
-together with `COMMIT_SHA` and `TIMESTAMP`. `node scripts/cli.ts exp env --format json|github-env|build-args` prints the same values for CI
-and container builds. Next.js refuses to build or serve without `SITE_ENV`, `SITE_URL`, and `SITE_NAME`, naming the missing ones, so a plain
-`npx next dev` fails instead of inlining empty values. `Site:Environment` in the store must match the requested label.
-`sites/arolariu.ro/.env` no longer supplies those values: `npm run setup` still writes it and `npm run generate:env` can still rewrite it,
+`GET /api/v1/build-time?for=website` from `EXP_PROXY_URL` for the label in `SITE_ENV` (`DEVELOPMENT` when it is unset, otherwise
+`DEVELOPMENT` or `PRODUCTION`; any other value is rejected; Aspire sets `SITE_ENV=DEVELOPMENT`) and hands `SITE_ENV`, `SITE_NAME`,
+`SITE_URL`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` to the command, together with `COMMIT_SHA` and `TIMESTAMP`.
+`node scripts/cli.ts exp env --format json|github-env|build-args` prints the same values for CI and container builds. Next.js refuses to
+build or serve unless `SITE_ENV`, `SITE_URL`, `SITE_NAME`, and a publishable `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` are in its process
+environment, naming the missing ones, so a plain `npx next dev` fails instead of inlining empty values — unless the legacy
+`sites/arolariu.ro/.env` still supplies them, because Next loads that file itself. `Site:Environment` in the store must match the requested
+label. The launcher does not read `sites/arolariu.ro/.env`: `npm run setup` still writes it and `npm run generate:env` can still rewrite it,
 but both are being retired, and **`generate:env` overwrites both `.env` files unconditionally** — it is a manual, destructive regeneration
 command, not a step to run after `npm run setup`.
 

@@ -306,6 +306,28 @@ describe("runImage", () => {
   {
     const harness = makeTestLayer({
       context: "image",
+      environment: {platform: "linux", variables: {EXP_PROXY_URL: "http://localhost:5002", SITE_ENV: "staging"}},
+      files: WORKSPACE_FILES,
+      processes: [scriptedOutcomes(() => succeeded())],
+    });
+    effectTest(
+      "fails a frontend build for a SITE_ENV that names no exp label before contacting exp or the engine",
+      () =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(runImage({action: "build", target: "frontend", engine: "podman"}));
+
+          expect(error._tag).toBe("ContainerRuntimeError");
+          expect(error.message).toContain("SITE_ENV");
+          expect(harness.httpCalls()).toEqual([]);
+          expect(harness.processCalls().some(({request}) => request.args[0] === "build")).toBe(false);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = makeTestLayer({
+      context: "image",
       environment: {platform: "linux", variables: {EXP_PROXY_URL: "http://localhost:5002"}},
       files: WORKSPACE_FILES,
       http: [

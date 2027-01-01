@@ -183,7 +183,8 @@ export function buildSelfhostPlan(inputs: SelfhostPlanInputs): readonly RuntimeC
       composeFile(inputs.adapter, "Management/docker-compose.yml", ["up", "-d"]),
       composeFile(inputs.adapter, "Storage/docker-compose.yml", ["--profile", "selfhost", "up", "-d"]),
       composeFile(inputs.adapter, "Backend/docker-compose.yml", ["up", "-d"]),
-      composeFile(inputs.adapter, "Frontend/docker-compose.yml", ["up", "-d"]),
+      // The public build values are baked into the image, so it is rebuilt on every start (a cached build is a no-op).
+      composeFile(inputs.adapter, "Frontend/docker-compose.yml", ["up", "-d", "--build"]),
     ];
   }
 

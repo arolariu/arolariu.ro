@@ -10,6 +10,7 @@
         "command": "npm run build",
         "cwd": "sites/arolariu.ro"
       },
+      "cache": false,
       "outputs": ["{projectRoot}/.next"],
       "dependsOn": []
     },

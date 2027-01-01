@@ -175,12 +175,11 @@ public sealed class ResourceCompositionTests
   }
 
   /// <summary>
-  /// Verifies Aspire injects no certificate bundle into the website. The exp launcher fetches the build-time document
-  /// over HTTPS before Next starts; Node rejects the development certificate when it arrives both through the
-  /// system store and through NODE_EXTRA_CA_CERTS.
+  /// Verifies Aspire injects no certificate bundle into the website. Node rejects the ASP.NET development certificate
+  /// when it arrives both through the system store (NODE_USE_SYSTEM_CA) and through Aspire's CA bundle.
   /// </summary>
   [TestMethod]
-  public async Task Compose_Website_InjectsNoCertificateBundle()
+  public void Compose_Website_InjectsNoCertificateBundle()
   {
     var graph = CreateGraph();
     IResource website = graph.Builder.Resources.Single(resource => resource.Name == "website");
