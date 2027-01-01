@@ -80,6 +80,23 @@ class TestAdminPutConfig:
         assert response.status_code == 200
         assert config_loader.get_config_for_label("PRODUCTION")["Site:Name"] == "renamed.arolariu.ro"
 
+    def test_put_updates_a_registered_flag_under_its_feature_management_key(self, client: TestClient, appconfig):
+        appconfig.settings[("FeatureManagement:website.commander.enabled", "DEVELOPMENT")] = "true"
+
+        with patch("api.admin.refresh_config"):
+            response = client.put("/admin/api/config/website.commander.enabled", json={"value": False})
+
+        assert response.status_code == 200
+        assert response.json()["key"] == "FeatureManagement:website.commander.enabled"
+        assert appconfig.settings == {("FeatureManagement:website.commander.enabled", "DEVELOPMENT"): "false"}
+
+    def test_put_creates_a_registered_flag_under_its_feature_management_key(self, client: TestClient, appconfig):
+        with patch("api.admin.refresh_config"):
+            response = client.put("/admin/api/config/WEBSITE.web-vitals.enabled", json={"value": True})
+
+        assert response.status_code == 201
+        assert appconfig.settings == {("FeatureManagement:website.web-vitals.enabled", "DEVELOPMENT"): "true"}
+
     def test_put_creates_a_new_key_with_201(self, client: TestClient, appconfig):
         with patch("api.admin.refresh_config"):
             response = client.put("/admin/api/config/Site:Extra", json={"value": 5})

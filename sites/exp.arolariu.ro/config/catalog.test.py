@@ -2,6 +2,8 @@
 
 import importlib
 
+import pytest
+
 import config.catalog as catalog
 
 
@@ -52,6 +54,17 @@ class TestCatalogFeatureIds:
         index = catalog.get_target_index("api")
         assert index is not None
         assert index.feature_ids == ()
+
+    @pytest.mark.parametrize(
+        "name",
+        ["website.commander.enabled", "WEBSITE.Commander.Enabled", "FeatureManagement:website.commander.enabled"],
+    )
+    def test_feature_storage_key_is_the_prefixed_registered_spelling(self, name):
+        assert catalog.get_feature_storage_key(name) == "FeatureManagement:website.commander.enabled"
+
+    @pytest.mark.parametrize("name", ["Site:Name", "website.unknown.enabled", "FeatureManagement:unknown"])
+    def test_feature_storage_key_is_none_for_anything_but_a_registered_flag(self, name):
+        assert catalog.get_feature_storage_key(name) is None
 
     def test_feature_ids_included_in_runtime_version_hash(self):
         from config.catalog import _build_index

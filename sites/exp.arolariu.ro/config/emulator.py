@@ -17,7 +17,7 @@ from pathlib import Path
 from azure.appconfiguration import AzureAppConfigurationClient, ConfigurationSetting
 from azure.core.exceptions import ResourceExistsError
 
-from config.catalog import get_config_registry
+from config.catalog import get_config_registry, get_feature_storage_key
 from config.settings import get_appconfig_connection_string, get_runtime_infra_mode
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ def resolve_emulator_key(key: str, label: str) -> str:
     with _create_client() as client:
         stored = [setting.key for setting in client.list_configuration_settings(label_filter=label)]
 
-    return _canonical_key(key, [*get_config_registry(), *stored])
+    return _canonical_key(get_feature_storage_key(key) or key, [*get_config_registry(), *stored])
 
 
 # Spelling a key and writing it are two round trips; without one lock around both, two edits of the same new key in
@@ -187,20 +187,23 @@ def _canonical_key(key: str, known_keys: Iterable[str]) -> str:
 
 
 def _canonicalize_seed_entries(entries: Mapping[str, str], seed_path: Path) -> dict[str, str]:
-    """Spell registered seed keys the way the registry does and refuse two spellings of one key.
+    """Spell registered seed keys the way the registry and the run-time document read them.
 
     App Configuration keys are case-sensitive, so a mis-cased registered key would be stored as a key nothing reads
-    and would slip past the placeholder guard.
+    and would slip past the placeholder guard; a feature flag seeded by its bare name would not reach the run-time
+    document, which reads ``FeatureManagement:<id>``. Two entries that name one key are refused.
     """
 
     registry = {key.lower(): key for key in get_config_registry()}
     canonical: dict[str, str] = {}
     spellings: dict[str, str] = {}
     for key, value in entries.items():
-        stored = registry.get(key.lower(), key)
+        stored = get_feature_storage_key(key) or registry.get(key.lower(), key)
         folded = stored.lower()
         if folded in spellings:
-            raise ValueError(f"Seed file {seed_path}: keys '{spellings[folded]}' and '{key}' differ only in case")
+            raise ValueError(
+                f"Seed file {seed_path}: keys '{spellings[folded]}' and '{key}' name the same configuration key"
+            )
 
         spellings[folded] = key
         canonical[stored] = value

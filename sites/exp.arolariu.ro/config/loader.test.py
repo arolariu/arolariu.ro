@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -531,6 +532,38 @@ class TestConcurrentLoads:
         provider.gates[0].set()
         refresher.join(timeout=5)
         assert refreshed == [{"x": "fresh"}]
+
+    def test_a_queued_cold_label_reader_serves_the_snapshot_another_reader_published(self, monkeypatch):
+        import config.loader as config_loader
+
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CONFIG_REFRESH_INTERVAL_SECONDS", "10")
+        clock = [0.0]
+        monkeypatch.setattr(
+            config_loader,
+            "time",
+            SimpleNamespace(monotonic=lambda: clock[0], perf_counter=time.perf_counter),
+        )
+        first = _GatedProvider([{"x": "first"}])
+
+        def provider(_label: str) -> dict[str, str]:
+            if first.calls == 0:
+                return first()
+            raise RuntimeError("azure unreachable")
+
+        monkeypatch.setattr(config_loader, "_load_config_for_label", provider)
+        cold, cold_result = _in_thread(lambda: config_loader.get_config_for_label("PRODUCTION"))
+        assert first.entered[0].wait(timeout=5)
+        queued, queued_result = _in_thread(lambda: config_loader.get_config_for_label("PRODUCTION"))
+        time.sleep(0.3)  # the second reader found no snapshot and now waits for the label lock
+
+        clock[0] = 11.0  # when it gets the lock, the published snapshot is already due for a refresh
+        first.gates[0].set()
+        cold.join(timeout=5)
+        queued.join(timeout=5)
+
+        assert cold_result == [{"x": "first"}]
+        assert queued_result == [{"x": "first"}], "the queued reader failed instead of serving the published snapshot"
 
 
 class TestConfigStats:

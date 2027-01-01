@@ -102,7 +102,28 @@ class TestSeed:
     def test_seed_rejects_two_spellings_of_one_key(self, appconfig, tmp_path):
         seed_path = _write_seed(tmp_path, {"Custom:Key": "a", "custom:key": "b"})
 
-        with pytest.raises(ValueError, match="differ only in case"):
+        with pytest.raises(ValueError, match="name the same configuration key"):
+            emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert appconfig.settings == {}
+
+    def test_seed_stores_a_registered_feature_flag_under_its_feature_management_key(self, appconfig, tmp_path):
+        seed_path = _write_seed(tmp_path, {"website.commander.enabled": True, "Site:Name": "dev"})
+
+        emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
+
+        assert appconfig.settings == {
+            ("FeatureManagement:website.commander.enabled", "DEVELOPMENT"): "true",
+            ("Site:Name", "DEVELOPMENT"): "dev",
+        }
+
+    def test_seed_rejects_a_feature_flag_seeded_in_both_spellings(self, appconfig, tmp_path):
+        seed_path = _write_seed(
+            tmp_path,
+            {"website.commander.enabled": True, "FeatureManagement:website.commander.enabled": False},
+        )
+
+        with pytest.raises(ValueError, match="name the same configuration key"):
             emulator.seed_emulator(seed_path, {}, "DEVELOPMENT")
 
         assert appconfig.settings == {}

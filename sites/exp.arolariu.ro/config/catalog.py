@@ -379,6 +379,23 @@ def get_config_registry() -> dict[str, ConfigValueDefinition]:
     return dict(_CONFIG_REGISTRY)
 
 
+def get_feature_storage_key(name: str) -> str | None:
+    """Return the ``FeatureManagement:``-prefixed key a registered feature flag is stored under, or ``None``.
+
+    Flags are registered under their bare name, but the run-time document reads them from the prefixed key, so every
+    write must use the prefixed spelling. ``name`` may be bare or prefixed, in any letter case.
+    """
+
+    prefix = _FEATURE_KEY_PREFIX
+    bare = name[len(prefix) :] if name.lower().startswith(prefix.lower()) else name
+    for index in _TARGET_INDEXES.values():
+        for feature_id in index.feature_ids:
+            if feature_id.lower() == bare.lower():
+                return f"{prefix}{feature_id}"
+
+    return None
+
+
 def get_refresh_interval_for_targets(targets: Sequence[str]) -> int:
     """Return the maximum refresh interval declared by the supplied targets."""
 

@@ -373,6 +373,9 @@ def get_config_for_label(label: str) -> ConfigSnapshot:
 
         with _config_lock:
             epoch = _label_epoch
+            # A reader that queued on the lock may find the snapshot another reader published meanwhile; it is the
+            # fallback if this load fails.
+            stale = _config_by_label.get(label)
         started_at = time.monotonic()
         logger.info("Loading label-specific config (label=%s)", label)
         try:
