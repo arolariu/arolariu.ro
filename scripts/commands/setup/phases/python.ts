@@ -71,8 +71,18 @@ const VENV_CREATE_ACTION = "python.venv.create";
 const PIP_UPGRADE_ACTION = "python.pip.upgrade";
 const DEPENDENCIES_INSTALL_ACTION = "python.dependencies.install";
 const PYTHON_MANUAL_INSTALL = "Install a compatible Python interpreter from https://www.python.org/downloads/, then rerun setup.";
-const LOCAL_CONFIGURATION_NEXT_ACTION =
-  "Copy sites/exp.arolariu.ro/config.local.example.json to sites/exp.arolariu.ro/config.local.json, fill in every value, then rerun setup.";
+/** The inspection issue that means the developer seed file does not exist yet. */
+const LOCAL_CONFIGURATION_MISSING_ISSUE = "config.local.json is missing.";
+
+/**
+ * Chooses the next action for a seed file that is absent or incomplete: copying the example over an existing file
+ * would discard the developer's real values, so that advice is only for an absent file.
+ */
+function localConfigurationNextAction(issues: readonly string[]): string {
+  return issues.includes(LOCAL_CONFIGURATION_MISSING_ISSUE)
+    ? "Copy sites/exp.arolariu.ro/config.local.example.json to sites/exp.arolariu.ro/config.local.json, replace every <replace-with-...> value (Aspire and selfhost overwrite the endpoint keys), then rerun setup."
+    : "Fix the listed keys in sites/exp.arolariu.ro/config.local.json (config.local.example.json shows every key and its expected shape), then rerun setup.";
+}
 
 function normalizedVersion(version: MinimumVersion): string {
   return `${version.major}.${version.minor}.${version.patch}`;
@@ -716,8 +726,8 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
         id: "python",
         status: "skipped",
         summary: "Required Python preparation actions are planned by dry-run.",
-        evidence,
-        nextActions: [],
+        evidence: [...evidence, ...initialConfigurationIssues],
+        nextActions: initialConfigurationIssues.length > 0 ? [localConfigurationNextAction(initialConfigurationIssues)] : [],
       };
     }
 
@@ -728,7 +738,7 @@ function preparePython(context: SetupContext, evidence: string[]): PythonStep<Om
         status: "degraded",
         summary: "The Python toolchain is ready, but sites/exp.arolariu.ro/config.local.json is missing or incomplete.",
         evidence: [...evidence, ...initialConfigurationIssues],
-        nextActions: [LOCAL_CONFIGURATION_NEXT_ACTION],
+        nextActions: [localConfigurationNextAction(initialConfigurationIssues)],
       };
     }
 

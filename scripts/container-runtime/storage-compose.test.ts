@@ -12,6 +12,8 @@ import {readFile} from "node:fs/promises";
 
 import {describe, expect, it} from "vitest";
 
+import {INFRASTRUCTURE_OWNED_CONFIGURATION_KEYS} from "../inspection/python.ts";
+
 const repositoryFile = (path: string): Promise<string> => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 
 const OVERRIDE_PREFIX = "EXP_SEED_OVERRIDE__";
@@ -58,6 +60,19 @@ describe("selfhost exp seed overrides", () => {
     // Assert: the website container serves plain HTTP on host port 3000, not the seed file's https://localhost:3000.
     expect(compose).toContain("EXP_SEED_OVERRIDE__Site__Url=http://localhost:3000");
     expect(frontend).toContain('- "3000:3000"');
+  });
+
+  it("are_exactly_the_keys_doctor_exempts_from_seed_placeholder_checks", async () => {
+    // Arrange
+    const appHost = await repositoryFile("tooling/src/AppHost/Applications/Exp/ExpResources.cs");
+
+    // Act
+    const overridden = overrideKeys(appHost)
+      .map((key) => key.slice(OVERRIDE_PREFIX.length).replaceAll("__", ":"))
+      .sort();
+
+    // Assert
+    expect([...INFRASTRUCTURE_OWNED_CONFIGURATION_KEYS].sort()).toEqual(overridden);
   });
 
   it("point_every_endpoint_at_a_service_name_instead_of_localhost", async () => {

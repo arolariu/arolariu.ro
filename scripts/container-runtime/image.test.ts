@@ -217,8 +217,19 @@ describe("runImage", () => {
 
           const result = yield* runImage({action: "run", target: "frontend", engine: "podman"});
 
+          // Identical to the run that had a dotenv file beside it: the file is never an input.
           expect(result).toEqual({engine: "podman", action: "run", target: "frontend"});
-          expect(harness.processCalls().at(-1)?.request.args[0]).toBe("run");
+          expect(harness.processCalls().at(-1)?.request.args).toEqual([
+            "run",
+            "--rm",
+            "-p",
+            "3000:3000",
+            "-e",
+            "INFRA=local",
+            "-e",
+            "EXP_PROXY_URL=http://host.docker.internal:5002",
+            "arolariu-frontend",
+          ]);
         }),
       harness.layer,
     );

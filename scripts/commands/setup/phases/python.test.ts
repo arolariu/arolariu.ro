@@ -722,6 +722,32 @@ describe("exp local configuration readiness", () => {
 
     expect(result.status).toBe("degraded");
     expect(result.evidence).toContain(issue);
+    // The file exists, so the advice is to edit it, not to copy the example over it.
+    expect(result.nextActions.join("\n")).not.toContain("Copy ");
+    expect(result.nextActions.join("\n")).toContain("Fix the listed keys in sites/exp.arolariu.ro/config.local.json");
+  });
+
+  it("reports configuration issues beside the planned actions in dry-run", async () => {
+    const harness = await createHarness({
+      options: setupOptions({dryRun: true}),
+      pythonOutcomes: [
+        availableOutcome({
+          virtualEnvironment: {exists: false, compatible: false},
+          configurationIssues: ["config.local.json is missing."],
+        }),
+      ],
+      dispositions: {
+        "python.venv.create": "planned",
+        "python.pip.upgrade": "planned",
+        "python.dependencies.install": "planned",
+      },
+    });
+
+    const result = await runPhase(harness);
+
+    expect(result.status).toBe("skipped");
+    expect(result.evidence).toContain("config.local.json is missing.");
+    expect(result.nextActions.join("\n")).toContain("Copy sites/exp.arolariu.ro/config.local.example.json");
   });
 });
 

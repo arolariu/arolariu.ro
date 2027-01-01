@@ -192,6 +192,17 @@ const MAX_INSTALLED_DISTRIBUTIONS = 20_000;
 const MAX_CONFIGURATION_KEYS = 2_048;
 /** Marks a template value the developer still has to replace. */
 const CONFIGURATION_PLACEHOLDER_PREFIX = "<replace-with-";
+/**
+ * Seed keys the AppHost and the selfhost compose file overwrite on every start, so the seed file's value is never used
+ * and its template placeholder needs no replacement.
+ */
+export const INFRASTRUCTURE_OWNED_CONFIGURATION_KEYS: ReadonlySet<string> = new Set([
+  "Endpoints:Database:NoSQL",
+  "Endpoints:Database:SQL",
+  "Endpoints:Service:Api",
+  "Endpoints:Storage:Blob",
+  "Site:Url",
+]);
 const MAX_CONFIGURATION_KEY_LENGTH = 512;
 const MAX_PATH_LENGTH = 4_096;
 const MAX_VERSION_LENGTH = 128;
@@ -1141,8 +1152,13 @@ function parseConfigurationObject(contents: string): Readonly<Record<string, unk
   return parsed;
 }
 
+/** exp stores a seed value that is a string, number, or boolean; anything else stops its startup. */
+function isSeedScalar(value: unknown): boolean {
+  return typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value));
+}
+
 function isUnfilledConfigurationValue(value: unknown): boolean {
-  return typeof value !== "string" || value.trim().length === 0 || value.startsWith(CONFIGURATION_PLACEHOLDER_PREFIX);
+  return typeof value === "string" && (value.trim().length === 0 || value.startsWith(CONFIGURATION_PLACEHOLDER_PREFIX));
 }
 
 function readConfigurationDocument(path: string, canonicalRoot: string): Effect.Effect<ConfigurationDocument, never, ReadOnlyFiles> {
@@ -1179,11 +1195,23 @@ function inspectConfiguration(paths: RepositoryPaths, canonicalRoot: string): Ef
     appendDocumentIssue("config.local.example.json", example);
     appendDocumentIssue("config.local.json", local);
 
+    if (local.kind === "available") {
+      for (const key of Object.keys(local.entries)) {
+        if (!isSeedScalar(local.entries[key])) {
+          issues.push(`config.local.json key '${key}' must be a string, number, or boolean.`);
+        }
+      }
+    }
+
     if (example.kind === "available" && local.kind === "available") {
       for (const key of Object.keys(example.entries).sort(compareText)) {
         if (!Object.hasOwn(local.entries, key)) {
           issues.push(`config.local.json is missing required key '${key}'.`);
-        } else if (example.entries[key] !== "" && isUnfilledConfigurationValue(local.entries[key])) {
+        } else if (
+          example.entries[key] !== ""
+          && !INFRASTRUCTURE_OWNED_CONFIGURATION_KEYS.has(key)
+          && isUnfilledConfigurationValue(local.entries[key])
+        ) {
           // The template marks a key optional by shipping it empty; every other key must be filled in.
           issues.push(`config.local.json key '${key}' is empty or still a placeholder.`);
         }

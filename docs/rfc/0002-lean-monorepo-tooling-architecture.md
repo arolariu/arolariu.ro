@@ -584,7 +584,7 @@ output filtering.
 
 - documentation extractors remain concurrent, followed by normalization;
 - Doctor modules remain independently concurrent with a fixed report order;
-- generation remains `env -> i18n -> gql -> artifacts`;
+- generation remains `i18n -> gql -> artifacts` (the former `env` step is gone: the exp service is the only configuration store);
 - Setup phases remain sequential and dependency-aware;
 - Status collectors remain independently settled;
 - E2E `all` remains sequential;

@@ -861,23 +861,32 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
         ),
       );
 
+    const legacy: string[] = [];
+    const inaccessible: string[] = [];
+
+    // One unreadable entry is recorded and skipped: it must not hide the healthy siblings that still need sweeping.
     const listChildDirectories = (relativeDirectory: string): Effect.Effect<readonly string[], PlatformError.PlatformError> =>
       Effect.gen(function* () {
         const directories: string[] = [];
         for (const name of yield* listNames(relativeDirectory)) {
-          const info = yield* files.stat(resolve(context.paths.root, relativeDirectory, name)).pipe(
-            Effect.catchIf(
-              (error) => hasPlatformReason(error, "NotFound"),
-              () => Effect.succeed(undefined),
+          const relativePath = `${relativeDirectory}/${name}`;
+          const info = yield* Effect.result(
+            files.stat(resolve(context.paths.root, relativePath)).pipe(
+              Effect.catchIf(
+                (error) => hasPlatformReason(error, "NotFound"),
+                () => Effect.succeed(undefined),
+              ),
             ),
           );
-          if (info?.type === "Directory") directories.push(name);
+          if (info._tag === "Failure") {
+            inaccessible.push(`${relativePath}: ${normalizeErrorForReport(info.failure, "directory access failed.")}`);
+          } else if (info.success?.type === "Directory") {
+            directories.push(name);
+          }
         }
         return directories;
       });
 
-    const legacy: string[] = [];
-    const inaccessible: string[] = [];
     const inspectDirectory = (relativeDirectory: string, matches: (name: string) => boolean): Effect.Effect<void, never, ReadOnlyFiles> =>
       Effect.gen(function* () {
         const listed = yield* Effect.result(listNames(relativeDirectory));
@@ -929,7 +938,7 @@ function diagnoseLegacyConfigFiles(context: Readonly<ModuleRunContext>): Effect.
         fixes: [
           {
             description:
-              "Move any value you still need into sites/exp.arolariu.ro/config.local.json (copy config.local.example.json when it is absent), then delete the listed files by hand; doctor never deletes them.",
+              "Move each value you still need into sites/exp.arolariu.ro/config.local.json (copy config.local.example.json only when it is absent) under its exp key: SITE_ENV to Site:Environment, SITE_NAME to Site:Name, SITE_URL to Site:Url, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY to Auth:Clerk:PublishableKey, CLERK_SECRET_KEY to Auth:Clerk:SecretKey, API_URL to Endpoints:Service:Api, API_JWT to Auth:JWT:Secret, API_JWT_ISSUER to Auth:JWT:Issuer, API_JWT_AUDIENCE to Auth:JWT:Audience, STORAGE_BLOB_ENDPOINT to Endpoints:Storage:Blob, RESEND_API_KEY to Communication:Email:ApiKey. The Aspire and selfhost tooling set INFRA, EXP_PROXY_URL, and the build metadata, so drop those. Then delete the listed files by hand; doctor never deletes them.",
           },
         ],
       });

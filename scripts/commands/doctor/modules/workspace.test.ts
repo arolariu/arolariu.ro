@@ -270,6 +270,8 @@ async function createWorkspaceFixture(
     omitConfigPaths?: readonly string[];
     extraFiles?: readonly string[];
     accessFailure?: PlatformError.PlatformError;
+    /** Makes `stat` fail for one directory, as an unreadable entry beside healthy ones would. */
+    statFailure?: Readonly<{directory: string; error: PlatformError.PlatformError}>;
   }> = {},
 ): Promise<WorkspaceFixture> {
   const root = await mkdtemp(join(tmpdir(), "arolariu-doctor-workspace-"));
@@ -334,7 +336,7 @@ async function createWorkspaceFixture(
     input.requirementsValid === false
       ? {status: "invalid", errors: [".nvmrc disagrees with package.json#engines.node"]}
       : {status: "valid", requirements: validRequirements};
-  const {accessFailure: failure} = input;
+  const {accessFailure: failure, statFailure} = input;
   const run = (): Promise<readonly DiagnosticResult[]> =>
     runScoped(
       Effect.gen(function* () {
@@ -348,9 +350,17 @@ async function createWorkspaceFixture(
         };
         const context: DoctorContext = {options, paths, requirements, inspection: recording, probes: inspectionProbeRunner};
         const program = Effect.provideService(workspaceDoctorModule.run(context), Clock.Clock, countingClock());
+        const withStatFailure =
+          statFailure === undefined
+            ? program
+            : Effect.updateService(program, ReadOnlyFiles, (files) => ({
+                ...files,
+                stat: (path) =>
+                  resolve(path) === resolve(root, statFailure.directory) ? Effect.fail(statFailure.error) : files.stat(path),
+              }));
         return yield* failure === undefined
-          ? program
-          : Effect.updateService(program, ReadOnlyFiles, (files) => ({...files, access: () => Effect.fail(failure)}));
+          ? withStatFailure
+          : Effect.updateService(withStatFailure, ReadOnlyFiles, (files) => ({...files, access: () => Effect.fail(failure)}));
       }),
       Layer.merge(harness.layer, unscriptedNetwork),
     );
@@ -838,7 +848,10 @@ describe("workspaceDoctorModule", () => {
     const diagnostic = resultById(results, "workspace.legacy-config-files");
     expect(diagnostic.status).toBe("fail");
     expect(diagnostic.evidence).toEqual(legacy.map((path) => `Legacy configuration file: ${path}`));
-    expect(diagnostic.fixes.map(({description}) => description).join("\n")).toContain("config.local.json");
+    const guidance = diagnostic.fixes.map(({description}) => description).join("\n");
+    expect(guidance).toContain("config.local.json");
+    expect(guidance).toContain("CLERK_SECRET_KEY to Auth:Clerk:SecretKey");
+    expect(guidance).toContain("API_JWT to Auth:JWT:Secret");
     for (const path of legacy) {
       await expect(readFile(resolve(fixture.root, path), "utf8")).resolves.toBe("SECRET=kept\n");
     }
@@ -863,6 +876,20 @@ describe("workspaceDoctorModule", () => {
     const results = await fixture.run();
 
     expect(resultById(results, "workspace.legacy-config-files").status).toBe("pass");
+  });
+
+  it("legacyConfigFiles_whenOneChildCannotBeStatted_reportsItAndStillSweepsItsSiblings", async () => {
+    const fixture = await createWorkspaceFixture({
+      extraFiles: ["sites/broken/notes.txt", "sites/works/.env"],
+      statFailure: {directory: "sites/broken", error: accessFailure("EACCES", "Stat denied.")},
+      options: {verbose: true},
+    });
+
+    const diagnostic = resultById(await fixture.run(), "workspace.legacy-config-files");
+
+    expect(diagnostic.status).toBe("fail");
+    expect(diagnostic.evidence).toContain("Legacy configuration file: sites/works/.env");
+    expect(diagnostic.evidence.some((line) => line.startsWith("Inaccessible: sites/broken"))).toBe(true);
   });
 
   it("legacyConfigFiles_whenAbsent_passes", async () => {

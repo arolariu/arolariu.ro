@@ -1100,6 +1100,66 @@ describe("createPythonProvider", () => {
     expect(JSON.stringify(outcome)).not.toContain("my-real-host-marker");
   });
 
+  it("accepts boolean and numeric seed values exactly as exp does", async () => {
+    const fixture = await createPythonFixture({
+      exampleConfig: JSON.stringify({"FeatureManagement:website.commander.enabled": "true", "Cache:Ttl": "300"}),
+      localConfig: JSON.stringify({"FeatureManagement:website.commander.enabled": true, "Cache:Ttl": 300}),
+    });
+
+    const outcome = await fixture.provider();
+
+    expect(outcome).toMatchObject({kind: "available", value: {configurationIssues: []}});
+  });
+
+  it("reports null, array, and object seed values as the wrong type without echoing them", async () => {
+    const fixture = await createPythonFixture({
+      exampleConfig: JSON.stringify({"A:Null": "x", "B:Array": "x", "C:Object": "x"}),
+      localConfig: JSON.stringify({"A:Null": null, "B:Array": ["secret-array-marker"], "C:Object": {inner: "secret-object-marker"}}),
+    });
+
+    const outcome = await fixture.provider();
+
+    expect(outcome).toMatchObject({
+      kind: "available",
+      value: {
+        configurationIssues: [
+          "config.local.json key 'A:Null' must be a string, number, or boolean.",
+          "config.local.json key 'B:Array' must be a string, number, or boolean.",
+          "config.local.json key 'C:Object' must be a string, number, or boolean.",
+        ],
+      },
+    });
+    expect(JSON.stringify(outcome)).not.toMatch(/secret-array-marker|secret-object-marker/u);
+  });
+
+  it("does not demand placeholder values for the keys the AppHost and selfhost compose file override", async () => {
+    const fixture = await createPythonFixture({
+      exampleConfig: JSON.stringify({
+        "Endpoints:Database:SQL": "<replace-with-sql-connection-string>",
+        "Endpoints:Database:NoSQL": "<replace-with-nosql-connection-string>",
+        "Endpoints:Service:Api": "<replace-with-api-url>",
+        "Endpoints:Storage:Blob": "<replace-with-blob-endpoint>",
+        "Site:Url": "<replace-with-site-url>",
+        "Auth:JWT:Secret": "<replace-with-jwt-secret>",
+      }),
+      localConfig: JSON.stringify({
+        "Endpoints:Database:SQL": "<replace-with-sql-connection-string>",
+        "Endpoints:Database:NoSQL": "<replace-with-nosql-connection-string>",
+        "Endpoints:Service:Api": "<replace-with-api-url>",
+        "Endpoints:Storage:Blob": "<replace-with-blob-endpoint>",
+        "Site:Url": "<replace-with-site-url>",
+        "Auth:JWT:Secret": "<replace-with-jwt-secret>",
+      }),
+    });
+
+    const outcome = await fixture.provider();
+
+    expect(outcome).toMatchObject({
+      kind: "available",
+      value: {configurationIssues: ["config.local.json key 'Auth:JWT:Secret' is empty or still a placeholder."]},
+    });
+  });
+
   it("reports an unparsable seed file without retaining its contents", async () => {
     const fixture = await createPythonFixture({localConfig: '{"Site:Name":"local-secret-marker"'});
 
