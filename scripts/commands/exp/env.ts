@@ -199,11 +199,22 @@ export function fetchWebsiteBuildEnvironment(
     // A transport failure or a timeout may pass on the next attempt.
     const unavailable = (error: {readonly message: string}): ExpUnavailable =>
       new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`, retryable: true});
+    // A failure status keeps its own verdict (and retry policy) even when the deadline expires while its body is read.
+    const statusFailure = (status: number): ExpUnavailable =>
+      new ExpUnavailable({
+        message: `exp returned ${status} for ${BUILD_TIME_PATH}`,
+        status,
+        retryable: status === 429 || status >= 500,
+      });
+    let receivedFailureStatus: number | undefined;
     const {response, body} = yield* Effect.gen(function* () {
       const sent = yield* client
         .execute(token === undefined ? request : HttpClientRequest.bearerToken(request, token))
         .pipe(Effect.mapError(unavailable));
       const succeeded = sent.status >= 200 && sent.status < 300;
+      if (!succeeded) {
+        receivedFailureStatus = sent.status;
+      }
       // The status is classified before the body: a failure status keeps its own verdict (and retry policy) even when its
       // body cannot be read, and only a body that is too large is final, because exp would send the same document again.
       const text = yield* readBoundedText(sent).pipe(
@@ -219,7 +230,13 @@ export function fetchWebsiteBuildEnvironment(
     }).pipe(
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.timeout(EXP_REQUEST_TIMEOUT),
-      Effect.mapError((error) => (error instanceof ExpUnavailable ? error : unavailable(error))),
+      Effect.mapError((error) =>
+        error instanceof ExpUnavailable
+          ? error
+          : receivedFailureStatus === undefined
+            ? unavailable(error)
+            : statusFailure(receivedFailureStatus),
+      ),
     );
 
     if (response.status < 200 || response.status >= 300) {
@@ -230,11 +247,7 @@ export function fetchWebsiteBuildEnvironment(
           keys: missing,
         });
       }
-      return yield* new ExpUnavailable({
-        message: `exp returned ${response.status} for ${BUILD_TIME_PATH}`,
-        status: response.status,
-        retryable: response.status === 429 || response.status >= 500,
-      });
+      return yield* statusFailure(response.status);
     }
 
     // The parser's own message can quote a fragment of the body, which holds configuration values.

@@ -596,10 +596,11 @@ describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
   /**
    * Builds an HTTP client that answers each scripted step in turn, then keeps repeating the last one.
    *
-   * @param steps - `transport` fails the request, `hang` never answers, a number answers that status with a valid document or "down".
+   * @param steps - `transport` fails the request, `hang` never answers, `stalled-<status>` sends that status and then never
+   * finishes its body, a number answers that status with a valid document or "down".
    * @returns The client and its request counter.
    */
-  function scriptedClient(steps: readonly ("transport" | "hang" | number)[]): {
+  function scriptedClient(steps: readonly ("transport" | "hang" | `stalled-${string}` | number)[]): {
     readonly client: HttpClient.HttpClient;
     calls: () => number;
   } {
@@ -611,6 +612,10 @@ describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
       }
       if (step === "hang") {
         return Effect.never;
+      }
+      if (typeof step === "string") {
+        const status = Number(step.slice("stalled-".length));
+        return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(new ReadableStream<Uint8Array>({}), {status})));
       }
       return Effect.succeed(
         HttpClientResponse.fromWeb(request, new Response(step === 200 ? JSON.stringify({config: publicConfig}) : "down", {status: step})),
@@ -659,6 +664,51 @@ describe("fetchWebsiteBuildEnvironmentWithRetry", () => {
           expect(error).toBeInstanceOf(ExpUnavailable);
           expect(error).toMatchObject({retryable: true});
           expect(calls()).toBe(3);
+        }),
+      harness.layer,
+    );
+  }
+
+  for (const status of [401, 403, 404]) {
+    const harness = sequencedHarness([200]);
+    const {client, calls} = scriptedClient([`stalled-${String(status)}`, 200]);
+    effectTest(
+      `reports_a_${String(status)}_once_when_its_body_stalls_instead_of_retrying_it`,
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(
+            Effect.flip(fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT").pipe(Effect.provideService(HttpClient.HttpClient, client))),
+          );
+          yield* TestClock.adjust(Duration.seconds(120));
+          const error = yield* Fiber.join(fiber);
+
+          // Assert: the received status keeps its verdict; a later 200 must not hide it.
+          expect(error).toMatchObject({status});
+          expect(error).not.toMatchObject({retryable: true});
+          expect(calls()).toBe(1);
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = sequencedHarness([200]);
+    const {client, calls} = scriptedClient(["stalled-503", 200]);
+    effectTest(
+      "still_retries_a_503_whose_body_stalls",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          const fiber = yield* Effect.forkChild(
+            fetchWebsiteBuildEnvironmentWithRetry("DEVELOPMENT").pipe(Effect.provideService(HttpClient.HttpClient, client)),
+          );
+          yield* TestClock.adjust(Duration.seconds(120));
+          const environment = yield* Fiber.join(fiber);
+
+          // Assert
+          expect(environment).toEqual(expectedEnvironment);
+          expect(calls()).toBe(2);
         }),
       harness.layer,
     );
