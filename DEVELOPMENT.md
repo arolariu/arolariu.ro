@@ -29,23 +29,23 @@
 
 There are three ways to develop locally. Choose based on your needs:
 
-|                         | Aspire (default)                                                                   | Selfhost (Compose)                                                      | Service-focused DevContainers                                          |
-| ----------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Best for**            | Day-to-day coding with fast iteration                                              | CI parity, deploy-mock-of-prod, container auditing                      | Focused service work with isolated tooling                             |
-| **Hot reload**          | ✅ JS and Python apps; .NET needs a resource restart or IDE-debugger Hot Reload    | ❌ Production builds, no reload                                         | Selected service's manually started development server                 |
-| **Infrastructure**      | ✅ SQL Server, Cosmos vNext emulator, Azurite, Redis via Aspire-managed containers | ✅ Full containerized stack                                             | None: no engine socket or nested daemon                                |
-| **Setup time**          | ~2 min (`npm run setup`)                                                           | ~5 min (container build + init)                                         | First creation restores selected dependencies; warm reopening does not |
-| **Prerequisites**       | Git, Node, npm (`npm run setup` prepares .NET, Python, and the engine)             | Rancher Desktop or Podman Desktop (`npm run setup` prepares the engine) | Rancher or Podman plus VS Code Dev Containers                          |
-| **VS Code integration** | Open the repo folder (or `arolariu.code-workspace`), press F5                      | Open folder (services run in containers)                                | Automatic — extensions + tools pre-installed                           |
-| **OS support**          | Windows, macOS, Linux                                                              | Windows, macOS, Linux                                                   | A supported Rancher/Podman host running Linux containers               |
-| **When to use**         | Writing code, debugging, unit tests                                                | Container auditing, CI parity, E2E against prod-shape                   | Work limited to one selected flavor                                    |
+|                         | Aspire (default)                                                                                               | Selfhost (Compose)                                                      | Service-focused DevContainers                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **Best for**            | Day-to-day coding with fast iteration                                                                          | CI parity, deploy-mock-of-prod, container auditing                      | Focused service work with isolated tooling                             |
+| **Hot reload**          | ✅ JS and Python apps; .NET needs a resource restart or IDE-debugger Hot Reload                                | ❌ Production builds, no reload                                         | Selected service's manually started development server                 |
+| **Infrastructure**      | ✅ SQL Server, Cosmos vNext emulator, Azurite, Redis, App Configuration emulator via Aspire-managed containers | ✅ Full containerized stack                                             | None: no engine socket or nested daemon                                |
+| **Setup time**          | ~2 min (`npm run setup`)                                                                                       | ~5 min (container build + init)                                         | First creation restores selected dependencies; warm reopening does not |
+| **Prerequisites**       | Git, Node, npm (`npm run setup` prepares .NET, Python, and the engine)                                         | Rancher Desktop or Podman Desktop (`npm run setup` prepares the engine) | Rancher or Podman plus VS Code Dev Containers                          |
+| **VS Code integration** | Open the repo folder (or `arolariu.code-workspace`), press F5                                                  | Open folder (services run in containers)                                | Automatic — extensions + tools pre-installed                           |
+| **OS support**          | Windows, macOS, Linux                                                                                          | Windows, macOS, Linux                                                   | A supported Rancher/Podman host running Linux containers               |
+| **When to use**         | Writing code, debugging, unit tests                                                                            | Container auditing, CI parity, E2E against prod-shape                   | Work limited to one selected flavor                                    |
 
 ### Recommended workflow
 
 Use **Aspire mode** (`npm run dev`). Aspire 13.x's AppHost (`tooling/src/AppHost/Program.cs`) runs each app natively (dotnet / Next.js /
-SvelteKit / Docusaurus / uvicorn) while spawning infrastructure (SQL Server, Cosmos vNext emulator, Azurite, Redis) as Aspire-managed
-containers. JavaScript and Python apps hot-reload; .NET changes need a resource restart or IDE-debugger Hot Reload. The Aspire dashboard at
-`https://localhost:17080` surfaces live OTel traces, metrics, and logs.
+SvelteKit / Docusaurus / uvicorn) while spawning infrastructure (SQL Server, Cosmos vNext emulator, Azurite, Redis, App Configuration
+emulator) as Aspire-managed containers. JavaScript and Python apps hot-reload; .NET changes need a resource restart or IDE-debugger Hot
+Reload. The Aspire dashboard at `https://localhost:17080` surfaces live OTel traces, metrics, and logs.
 
 See **[AGENTS.md → Local Development Modes](AGENTS.md#local-development-modes)** for the canonical mode reference.
 
@@ -75,7 +75,7 @@ npm run dev          # ← This is what you'll use every day (alias: npm run dev
 **What `npm run dev` does:**
 
 1. ✅ Runs `dotnet run --project tooling/src/AppHost` — the Aspire AppHost
-2. 🐳 Spawns Aspire-managed containers: SQL Server, Cosmos vNext emulator, Redis, Azurite
+2. 🐳 Spawns Aspire-managed containers: SQL Server, Cosmos vNext emulator, Redis, Azurite, App Configuration emulator
 3. ⏳ Waits for infra health, initializes schemas
 4. 🚀 Starts each app natively — npm dev scripts and uvicorn hot-reload; .NET projects run without `dotnet watch`, so .NET changes need a
    resource restart or IDE-debugger Hot Reload
@@ -119,6 +119,7 @@ Use these when narrowly iterating on a single service and you don't need cross-s
 | CosmosDB Explorer | Aspire dashboard → `cosmos` resource → Data Explorer link (dynamic host port) |
 | SQL Server        | localhost:8082 (credentials surfaced via Aspire dashboard)                    |
 | Redis             | localhost:6379                                                                |
+| App Configuration | http://localhost:8483 (emulator; loopback only)                               |
 | Azurite Blobs     | http://localhost:10000                                                        |
 
 **Stopping:**

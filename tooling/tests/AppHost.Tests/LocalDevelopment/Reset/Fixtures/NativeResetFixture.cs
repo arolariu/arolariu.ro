@@ -64,6 +64,8 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     });
     LocalInfrastructure infrastructure = builder.AddInfrastructure(password);
     builder.Resources.Remove(builder.Resources.Single(resource => resource.Name == "redis"));
+    // Nothing in this fixture reads the configuration store; keep it off the developer's volume and fixed port 8483.
+    builder.Resources.Remove(infrastructure.Configuration.Resource);
     var volumes = new LocalDataResetVolumeNames($"{scope}-cosmos", $"{scope}-storage", $"{scope}-sql");
     ReplaceVolume(infrastructure.Cosmos.Resource, volumes.Cosmos);
     ReplaceVolume(infrastructure.Storage.Resource, volumes.Storage);

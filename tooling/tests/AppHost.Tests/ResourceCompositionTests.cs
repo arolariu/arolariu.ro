@@ -74,7 +74,7 @@ public sealed class ResourceCompositionTests
     var graph = CreateGraph();
     string[] names = graph.Builder.Resources.Select(resource => resource.Name).ToArray();
     string[] expected = ["mssql", "arolariu-sql", "cosmos", "primary", "invoices", "merchants",
-      "storage", "blobs", "queues", "tables", "redis", "local-bootstrap", "exp", "local-identities",
+      "storage", "blobs", "queues", "tables", "redis", "appconfig", "local-bootstrap", "exp", "local-identities",
       "api", "website", "cv", "docs", "status", "npm-install"];
     foreach (string name in expected) { CollectionAssert.Contains(names, name); }
   }
@@ -220,6 +220,7 @@ public sealed class ResourceCompositionTests
   [DataRow("storage", "blob", 10000, "http", true)]
   [DataRow("storage", "queue", 10001, "http", true)]
   [DataRow("redis", "tcp", 6379, "redis", true)]
+  [DataRow("appconfig", "emulator", 8483, "http", true)]
   [DataRow("exp", "http", 5002, "http", false)]
   [DataRow("local-identities", "http", 5011, "http", false)]
   [DataRow("api", "http", 5000, "https", true)]
@@ -252,7 +253,7 @@ public sealed class ResourceCompositionTests
       .OfType<HealthCheckAnnotation>().Any(annotation => annotation.Key == "azurite-bootstrap"));
   }
 
-  /// <summary>Verifies restarts retain all four named infrastructure volumes.</summary>
+  /// <summary>Verifies restarts retain all five named infrastructure volumes.</summary>
   [TestMethod]
   public void Compose_Infrastructure_PreservesDataVolumes()
   {
@@ -260,7 +261,7 @@ public sealed class ResourceCompositionTests
     string?[] volumes = graph.Builder.Resources.SelectMany(resource => resource.Annotations
       .OfType<ContainerMountAnnotation>()).Select(mount => mount.Source).ToArray();
     foreach (string volume in new[] { "arolariu-mssql-data-16.0.4305.5", "arolariu-cosmos-data-en20261008",
-      "arolariu-azurite-data-3.35.0", "arolariu-redis-data-8.6.3" })
+      "arolariu-azurite-data-3.35.0", "arolariu-redis-data-8.6.3", "arolariu-appconfig-data-1.2.0" })
     {
       CollectionAssert.Contains(volumes, volume);
     }
@@ -275,6 +276,7 @@ public sealed class ResourceCompositionTests
   [DataRow("storage", "mcr.microsoft.com/azure-storage/azurite@sha256:647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37")]
   [DataRow("mssql", "mcr.microsoft.com/mssql/server@sha256:cf8f0ab2ebe61feec2eed2629061a07d247f791c2a8ddda74a4ac9f06a291718")]
   [DataRow("redis", "docker.io/library/redis@sha256:4d25e2fe601f7ffaeb4437cb6ced3518bc36edf34ebe98863c80836943d94529")]
+  [DataRow("appconfig", "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator@sha256:f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000")]
   public void Compose_InfrastructureImages_UsesImmutableDigests(string name, string expectedImage)
   {
     var graph = CreateGraph();
@@ -301,6 +303,40 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual("4535ddbd27bba762f3e068f7585feb0022a2559ceccc9394b23aa38d91d77c38", image.SHA256);
     Assert.IsFalse(graph.Builder.Resources.SelectMany(resource => resource.Annotations.OfType<ContainerMountAnnotation>())
       .Any(annotation => annotation.Source == "arolariu-cosmos-data"));
+  }
+
+  /// <summary>Verifies the configuration emulator keeps its data in one named volume, exposes proxied port 8483, and reports readiness.</summary>
+  [TestMethod]
+  public async Task Compose_AppConfiguration_UsesPinnedImageAndSinglePersistedVolume()
+  {
+    var graph = CreateGraph();
+    IResource appConfiguration = graph.Infrastructure.Configuration.Resource;
+    ContainerMountAnnotation[] mounts = appConfiguration.Annotations.OfType<ContainerMountAnnotation>().ToArray();
+    Assert.HasCount(1, mounts);
+    Assert.AreEqual("arolariu-appconfig-data-1.2.0", mounts[0].Source);
+    Assert.AreEqual("/app/.aace", mounts[0].Target);
+    Assert.AreEqual(ContainerMountType.Volume, mounts[0].Type);
+    Assert.IsFalse(mounts[0].IsReadOnly);
+    ContainerImageAnnotation image = appConfiguration.Annotations.OfType<ContainerImageAnnotation>().Single();
+    Assert.AreEqual("f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000", image.SHA256);
+    EndpointAnnotation endpoint = appConfiguration.Annotations.OfType<EndpointAnnotation>().Single();
+    Assert.AreEqual(8483, endpoint.Port);
+    Assert.AreEqual("http", endpoint.UriScheme);
+    // Proxied like every other local dependency: the DCP proxy, not a container port publish, owns the host-side listener.
+    Assert.IsTrue(endpoint.IsProxied);
+    // Consumers that wait for the emulator wait for its own health endpoint, not merely for a running container.
+    HealthCheckAnnotation health = appConfiguration.Annotations.OfType<HealthCheckAnnotation>().Single();
+    StringAssert.Contains(health.Key, "/health");
+
+    Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, appConfiguration);
+    Assert.AreEqual("true", environment["Tenant__HmacSha256Enabled"]);
+    Assert.AreEqual(Constants.AppConfigurationHmacId, environment["Tenant__AccessKeys__0__Id"]);
+    string secret = (string)environment["Tenant__AccessKeys__0__Secret"];
+    Assert.AreEqual(Constants.AppConfigurationHmacSecret, secret);
+    // The emulator binds the secret as byte[], so it must be valid base64.
+    Assert.IsGreaterThan(0, Convert.FromBase64String(secret).Length);
+    Assert.AreEqual("true", environment["Tenant__AnonymousAuthEnabled"]);
+    Assert.AreEqual("Owner", environment["Authentication__Anonymous__AnonymousUserRole"]);
   }
 
   /// <summary>Verifies Cosmos ownership partition paths stay unchanged.</summary>

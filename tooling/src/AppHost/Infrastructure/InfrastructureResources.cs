@@ -1,5 +1,6 @@
 namespace AppHost.Infrastructure;
 
+using AppHost.Infrastructure.Configuration;
 using AppHost.Infrastructure.Sql;
 using AppHost.Infrastructure.Storage;
 using Aspire.Hosting;
@@ -20,7 +21,8 @@ internal sealed record LocalInfrastructure(
   IResourceBuilder<AzureStorageResource> Storage,
   IResourceBuilder<AzureBlobStorageResource> Blobs,
   IResourceBuilder<AzureQueueStorageResource> Queues,
-  IResourceBuilder<AzureTableStorageResource> Tables);
+  IResourceBuilder<AzureTableStorageResource> Tables,
+  IResourceBuilder<AzureAppConfigurationResource> Configuration);
 
 /// <summary>Composes local infrastructure using native Aspire integrations.</summary>
 internal static class InfrastructureResources
@@ -51,6 +53,8 @@ internal static class InfrastructureResources
       // Local Redis does not terminate TLS.
       .WithoutHttpsCertificate()
       .WithIconName("Memory");
-    return new(sql, cosmos, database, invoices, merchants, storage.Storage, storage.Blobs, storage.Queues, storage.Tables);
+    var configuration = builder.AddLocalConfigurationStore();
+    return new(sql, cosmos, database, invoices, merchants, storage.Storage, storage.Blobs, storage.Queues, storage.Tables,
+      configuration);
   }
 }

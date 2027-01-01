@@ -34,7 +34,8 @@ Plus retained custom configs for Edge browser debug, DocFX, and Python exp FastA
 | watch                 | `dotnet watch run --project tooling/src/AppHost/AppHost.csproj`                              |
 
 Aspire mode (F5) does not need any `Infra: up` preLaunchTask — Aspire 13.x's AppHost spawns its own infra containers (SQL Server, Cosmos
-vNext emulator, Azurite, Redis) natively via `tooling/src/AppHost/Program.cs`. The Aspire dashboard opens at `https://localhost:17080`.
+vNext emulator, Azurite, Redis, App Configuration emulator) natively via `tooling/src/AppHost/Program.cs`. The Aspire dashboard opens at
+`https://localhost:17080`.
 
 ## Recommended extensions
 

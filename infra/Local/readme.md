@@ -14,8 +14,15 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Pinned Aspire CLI**: `dotnet run` delegates to the `Aspire.Cli` version paired with the AppHost SDK through `dnx`, which supplies the
   Dashboard and DCP from its bundle. The first launch, or the first after an SDK change, can download the tool and bundle through the
   configured NuGet sources; offline launches need those caches. See the [tooling guide](../../tooling/README.md#development-and-debugging).
-- **Infrastructure**: SQL Server, the Cosmos Linux vNext emulator, Azurite, and Redis are spawned through Aspire integrations
-  (`AddSqlServer`, `AddAzureCosmosDB().RunAsEmulator()`, and related resources) on the selected Rancher Desktop or Podman Desktop engine.
+- **Infrastructure**: SQL Server, the Cosmos Linux vNext emulator, Azurite, Redis, and the Azure App Configuration emulator are spawned
+  through Aspire integrations (`AddSqlServer`, `AddAzureCosmosDB().RunAsEmulator()`, `AddAzureAppConfiguration().RunAsEmulator()`, and
+  related resources) on the selected Rancher Desktop or Podman Desktop engine.
+- **App Configuration emulator**: resource `appconfig` listens on `http://localhost:8483` (loopback only) with a committed, non-secret HMAC
+  development credential (`Constants.AppConfigurationHmacId`/`AppConfigurationHmacSecret`) plus anonymous Owner access, so local tooling can
+  call its REST API without signing requests. That is a deliberate development-only trade-off: any process on this machine can read and
+  write the store, so keep only local development values in it (never production secrets). It is the local home of the exp configuration
+  store; nothing reads or writes it yet, so exp still uses the JSON overlay below until the follow-up change moves it over, and the existing
+  reset command leaves its volume untouched until that change teaches the reset about it.
 - **Configuration overlay**: Aspire copies the developer-owned `sites/exp.arolariu.ro/config.docker.json` into ignored `config.aspire.json`,
   then overlays Aspire-specific endpoints and credentials. Selfhost and Aspire do not rely on identical injected values.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
@@ -73,19 +80,21 @@ Otherwise preserve the old store and use the matching code/fixture version. Norm
 
 #### Persistent data and explicit reset
 
-All four Aspire infrastructure images are pinned by immutable digest and paired with explicit versioned volume names:
+All five Aspire infrastructure images are pinned by immutable digest and paired with explicit versioned volume names:
 
-| Service    | Image release                | SHA-256 digest                                                     | Data volume                       |
-| ---------- | ---------------------------- | ------------------------------------------------------------------ | --------------------------------- |
-| Cosmos     | `EN20261008`                 | `4535ddbd27bba762f3e068f7585feb0022a2559ceccc9394b23aa38d91d77c38` | `arolariu-cosmos-data-en20261008` |
-| SQL Server | 2022 CU27+GDR, `16.0.4305.5` | `cf8f0ab2ebe61feec2eed2629061a07d247f791c2a8ddda74a4ac9f06a291718` | `arolariu-mssql-data-16.0.4305.5` |
-| Azurite    | `3.35.0`                     | `647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37` | `arolariu-azurite-data-3.35.0`    |
-| Redis      | `8.6.3`                      | `4d25e2fe601f7ffaeb4437cb6ced3518bc36edf34ebe98863c80836943d94529` | `arolariu-redis-data-8.6.3`       |
+| Service           | Image release                | SHA-256 digest                                                     | Data volume                       |
+| ----------------- | ---------------------------- | ------------------------------------------------------------------ | --------------------------------- |
+| Cosmos            | `EN20261008`                 | `4535ddbd27bba762f3e068f7585feb0022a2559ceccc9394b23aa38d91d77c38` | `arolariu-cosmos-data-en20261008` |
+| SQL Server        | 2022 CU27+GDR, `16.0.4305.5` | `cf8f0ab2ebe61feec2eed2629061a07d247f791c2a8ddda74a4ac9f06a291718` | `arolariu-mssql-data-16.0.4305.5` |
+| Azurite           | `3.35.0`                     | `647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37` | `arolariu-azurite-data-3.35.0`    |
+| Redis             | `8.6.3`                      | `4d25e2fe601f7ffaeb4437cb6ced3518bc36edf34ebe98863c80836943d94529` | `arolariu-redis-data-8.6.3`       |
+| App Configuration | `1.2.0`                      | `f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000` | `arolariu-appconfig-data-1.2.0`   |
 
 The corresponding C# constants include the release in their identifiers: `CosmosDataVolumeEn20261008`, `SqlDataVolumeV16_0_4305_5`,
-`AzuriteDataVolumeV3_35_0`, and `RedisDataVolumeV8_6_3`. Cosmos, Azurite, and Redis retain their previously validated image releases. SQL
-uses the explicitly selected [CU27 security update](https://support.microsoft.com/en-us/help/5126934): the older cached SQL manifest was no
-longer published by MCR and would fail a clean pull.
+`AzuriteDataVolumeV3_35_0`, `RedisDataVolumeV8_6_3`, and `AppConfigurationDataVolumeV1_2_0`. Cosmos, Azurite, and Redis retain their
+previously validated image releases. SQL uses the explicitly selected
+[CU27 security update](https://support.microsoft.com/en-us/help/5126934): the older cached SQL manifest was no longer published by MCR and
+would fail a clean pull.
 
 The new SQL, Azurite, and Redis volume names deliberately select fresh stores on the next Aspire start. The old `arolariu-mssql-data`,
 `arolariu-azurite-data`, `arolariu-redis-data`, and archived `arolariu-cosmos-data` volumes remain untouched; nothing is renamed, copied, or
@@ -140,10 +149,10 @@ be confirmed, stop the AppHost before continuing. Reset is not a repair for arbi
 
 `tooling\src\AppHost\Program.cs` generates the exp overlay before calling `LocalApplication.Compose`. Composition registers native resources
 and callbacks without starting applications or writing configuration/certificates. Capability slices configure their own resources:
-`Infrastructure\Sql` owns connection settings/readiness, `Infrastructure\Storage` owns Azurite readiness/retry integration, and
-`Applications\Exp` owns the exp resource/configuration overlay. Cross-capability references, endpoint expressions, and startup waits live
-together in `LocalApplication`; graph tests call this production entry point. `RepositoryLayout` anchors project/config paths to the AppHost
-directory, independent of shell cwd.
+`Infrastructure\Sql` owns connection settings/readiness, `Infrastructure\Storage` owns Azurite readiness/retry integration,
+`Infrastructure\Configuration` owns the App Configuration emulator, and `Applications\Exp` owns the exp resource/configuration overlay.
+Cross-capability references, endpoint expressions, and startup waits live together in `LocalApplication`; graph tests call this production
+entry point. `RepositoryLayout` anchors project/config paths to the AppHost directory, independent of shell cwd.
 
 Extend an existing slice or add a focused native builder extension for a new capability, then wire its references/waits explicitly and add
 graph tests. The isolated native reset fixture shares only `WireStartupDependencies`, keeping its own test volumes and controlled HTTP
