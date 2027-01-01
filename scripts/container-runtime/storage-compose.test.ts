@@ -112,6 +112,22 @@ describe("local App Configuration emulator definitions", () => {
     expect(compose).toContain(`Tenant__AccessKeys__0__Secret: "${constant(constants, "AppConfigurationHmacSecret")}"`);
   });
 
+  it("keeps_the_emulator_in_the_selfhost_profile_so_a_storage_only_up_leaves_the_standalone_port_free", async () => {
+    // Arrange
+    const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");
+    const service = (name: string): string => {
+      const match = new RegExp(`^  ${name}:\\r?\\n(?<body>(?:(?:   .*)?\\r?\\n)+)`, "mu").exec(compose);
+      if (match?.groups?.["body"] === undefined) {
+        throw new Error(`The Storage compose file does not define ${name}.`);
+      }
+      return match.groups["body"];
+    };
+
+    // Assert
+    expect(service("appconfig")).toMatch(/^    profiles: \[selfhost\]/mu);
+    expect(service("exp")).toMatch(/^    profiles: \[selfhost\]/mu);
+  });
+
   it("uses_the_credential_of_the_emulator_in_the_exp_connection_string", async () => {
     // Arrange
     const compose = await repositoryFile("infra/Local/Storage/docker-compose.yml");

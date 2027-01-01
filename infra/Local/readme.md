@@ -29,10 +29,11 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
 - **Configuration seeding**: on start, exp adds every key from the developer-owned, gitignored `sites/exp.arolariu.ro/config.local.json`
   that the emulator does not already hold (label `DEVELOPMENT`), and upserts only the Aspire-owned endpoint keys (databases, blob storage,
   API address, website URL). Values you edit in the exp admin UI or in the emulator therefore survive restarts. Create the file once from
-  the committed example: `Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json`, or, if you
-  already have a `config.docker.json`, `Copy-Item sites/exp.arolariu.ro/config.docker.json sites/exp.arolariu.ro/config.local.json`. The
-  AppHost refuses to start without it and names the example file. Edit the real values (Clerk keys, and so on) in that file before the first
-  start; afterwards, change them through the exp admin UI.
+  the committed example, only when the file does not exist yet (an existing file holds your values, and `Copy-Item` overwrites it):
+  `if (-not (Test-Path sites/exp.arolariu.ro/config.local.json)) { Copy-Item sites/exp.arolariu.ro/config.local.example.json sites/exp.arolariu.ro/config.local.json }`,
+  or, if you already have a `config.docker.json`, copy that file instead of the example. The AppHost refuses to start without it and names
+  the example file. Edit the real values (Clerk keys, and so on) in that file before the first start; afterwards, change them through the
+  exp admin UI.
 - **Native website HTTPS**: Aspire runs the website's `next dev --experimental-https` script. On a certificate-free first run, Next.js can
   download/run certificate tooling and install a local CA; confirm that trust-store change before starting. Next.js replaces
   `NODE_EXTRA_CA_CERTS` with the mkcert root in its server process, so the AppHost sets `NODE_USE_SYSTEM_CA=1`: the website's server then
@@ -304,12 +305,13 @@ The exp service seeds the App Configuration emulator from a local, gitignored fi
 
 ```bash
 cd sites/exp.arolariu.ro
-cp config.local.example.json config.local.json
+# -n never overwrites an existing config.local.json, which holds your values.
+cp -n config.local.example.json config.local.json
 # Edit config.local.json with your real values (Clerk keys, etc.)
 ```
 
-If you already have a `config.docker.json` from an earlier setup, copy it instead: `cp config.docker.json config.local.json`. It is the same
-shape, and nothing reads `config.docker.json` any more.
+If you already have a `config.docker.json` from an earlier setup, copy it instead: `cp -n config.docker.json config.local.json`. It is the
+same shape, and nothing reads `config.docker.json` any more.
 
 The frontend needs Clerk keys for Docker Compose:
 
@@ -331,7 +333,9 @@ The seed file is mounted into exp read-only, never baked into its image. On star
 the Storage Compose file gives exp `EXP_SEED_OVERRIDE__Endpoints__*` variables that upsert the SQL, Cosmos, Blob, and API endpoints with
 service names on every start, exactly as the AppHost does for Aspire. The SQL password in the override is your `MSSQL_SA_PASSWORD`; because
 exp upserts the override on every start, the emulator volume holds the current local SQL password at rest (like the SQL container's own
-environment) and follows a password change on the next start. The `appconfig` emulator stores its data in the named volume
+environment) and follows a password change on the next start. SQL Server keeps the `sa` password it was first initialised with, so exp
+publishing a different `MSSQL_SA_PASSWORD` does not verify it: the SQL bootstrap step then fails loudly, and restoring the original value
+and starting again (exp re-applies it) recovers. The `appconfig` emulator stores its data in the named volume
 `arolariu-selfhost-appconfig-1.2.0`; `dev:selfhost:stop` preserves it. Exp starts after the emulator and retries (`restart: on-failure:10`)
 because the distroless emulator image has no shell for a Compose healthcheck. Exp listens on unprivileged port 8080 internally (host port
 5002 is unchanged). Its image probe is liveness; the selfhost Compose probe uses `/api/ready`, which checks configuration readability, not
@@ -404,7 +408,10 @@ existence alone is not sufficient.
 
 Open http://localhost:5002/admin to view and edit config values. Edits are written to the `appconfig` emulator, so they persist across
 container restarts and `dev:selfhost:stop`/`start`; editing `config.local.json` later does not overwrite a key the emulator already holds.
-Consumers may retain a value until its current refresh interval expires; feature-flag reads refresh on each request.
+The exception is the five infrastructure keys the Storage Compose file overrides (`Endpoints:Service:Api`, `Endpoints:Storage:Blob`,
+`Endpoints:Database:SQL`, `Endpoints:Database:NoSQL`, and `Site:Url`): exp upserts them on every start, so an admin edit to one of them
+reverts on the next restart. Consumers may retain a value until its current refresh interval expires; feature-flag reads refresh on each
+request.
 
 ## Container runtime engines
 

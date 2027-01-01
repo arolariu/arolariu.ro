@@ -146,7 +146,9 @@ services:
 
   appconfig:
     # Local Azure App Configuration emulator: the store exp reads and seeds. The image is distroless
-    # (no shell), so it has no healthcheck. The credential is a committed, non-secret loopback value.
+    # (no shell), so it has no healthcheck. The credential is a committed, non-secret loopback value. It shares the
+    # selfhost profile with exp so a storage-only "up" does not take host port 8483 from the standalone store or Aspire.
+    profiles: [selfhost]
     image: "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.2.0@sha256:f84ca52fcf51aab3bad8a0363198c161e8a79eb41712d27779f6e0eb777c7000"
     container_name: "appconfig"
     environment:
