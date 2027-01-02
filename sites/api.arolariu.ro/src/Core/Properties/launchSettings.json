@@ -7,7 +7,7 @@
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
         "INFRA": "local",
-        "EXP_PROXY_URL": "http://localhost:5002"
+        "EXP_PROXY_URL": "http://127.0.0.1:5002"
       },
       "applicationUrl": "http://localhost:5000"
     },
