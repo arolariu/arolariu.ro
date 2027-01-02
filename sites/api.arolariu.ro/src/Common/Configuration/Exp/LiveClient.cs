@@ -91,8 +91,9 @@ public static class LiveClientExtensions
 /// <para>
 /// Reads are lock-free while the fingerprint is unchanged. A change takes a lock so that requests arriving together share
 /// one rebuild. The replaced client is disposed after a grace period so requests that already hold it can finish, and not
-/// before every lease on it has been released, so a long unit of work never loses its client mid-way. A lease that is never
-/// released holds one replaced client until the host shuts down, which disposes everything.
+/// before every lease on it has been released, so a long unit of work never loses its client mid-way. Shutdown disposes the
+/// current client and every replaced client still inside its grace period, leased or not; a replaced client whose grace already
+/// ended is disposed when its last lease is released, so a lease that is never released keeps it for the life of the process.
 /// </para>
 /// <para>
 /// A failed rebuild keeps serving the previous client and is retried after a backoff rather than on every read. The log

@@ -377,9 +377,9 @@ public sealed class LiveClientTests
     Assert.AreSame(live.Current, after.Client);
   }
 
-  /// <summary>Shutdown disposes a client even if a unit of work still holds a lease on it.</summary>
+  /// <summary>Shutdown disposes the current client and a replaced client still inside its grace period, even while a unit of work holds a lease on each.</summary>
   [TestMethod]
-  public void Dispose_WithOutstandingLeases_DisposesEveryClient()
+  public void Dispose_CurrentAndInGraceClientsStillLeased_DisposesBoth()
   {
     using var harness = new OptionsHarness();
     using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0));

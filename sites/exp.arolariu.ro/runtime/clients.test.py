@@ -41,6 +41,10 @@ class TestParseClientIdentity:
     def test_rejects_invalid_names(self, name: str):
         assert parse_client_identity({"X-Exp-Client": name}).name == "unknown"
 
+    def test_a_caller_cannot_claim_the_overflow_label(self):
+        # "other" in the health payload means the name table overflowed; claiming it would fake that signal.
+        assert parse_client_identity({"X-Exp-Client": "other"}).name == "unknown"
+
     def test_a_missing_header_is_unknown(self):
         assert parse_client_identity({}) == ClientIdentity(name="unknown", version="unknown", instance="unknown")
 

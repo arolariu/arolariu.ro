@@ -52,6 +52,18 @@ public sealed class CosmosDatabaseBrokerLeaseTests
     Assert.AreEqual(1, live.Released);
   }
 
+  /// <summary>A broker that fails to construct must not leave a lease behind, because nothing would ever dispose it.</summary>
+  [TestMethod]
+  public void Constructor_NullOptions_ThrowsWithoutTakingALease()
+  {
+    using var cosmos = new CosmosClient(Connection);
+    var live = new SpyLiveClient(cosmos);
+
+    Assert.ThrowsExactly<ArgumentNullException>(() => new CosmosDatabaseBroker(live, null!));
+
+    Assert.AreEqual(0, live.Acquired);
+  }
+
   /// <summary>A hand-written live client that counts how many leases were taken and released.</summary>
   private sealed class SpyLiveClient(CosmosClient client) : ILiveClient<CosmosClient>
   {

@@ -15,6 +15,12 @@ them holds a value exp owns:
 | Website build launcher | `EXP_PROXY_URL`, `SITE_ENV` (the label), and `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `COMPUTERNAME`, `HOSTNAME` for its instance name                                                                            |
 | Local identity service | the exp URL Aspire injects                                                                                                                                                                                      |
 
+A process also reads variables that its platform or an SDK owns, none of which is a value exp could serve because each is needed before exp
+can be asked. The website starts its OpenTelemetry exporters before it fetches exp's run-time document, so their target comes from
+`APPLICATIONINSIGHTS_CONNECTION_STRING` (an App Service setting) or `OTEL_EXPORTER_OTLP_ENDPOINT` (set by Aspire); with neither, it exports
+no telemetry. The Azure credential reads `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`, and the `AZURE_*` variables, and the trace names its instance
+from `HOSTNAME`. Everything else is read from exp.
+
 ## Who reads what
 
 ```mermaid
@@ -89,7 +95,8 @@ and website tests, so the clients cannot drift from the service.
 exp keeps an incoming `X-Request-Id` only when it is 1 to 64 characters of letters, digits, and `._:-`; anything else is replaced with a
 generated id, because the id is echoed in a response header and written to every log line.
 
-Client names are `api`, `website-server`, `website-build`, and `local-identities`; a missing or malformed one is `unknown`.
+Client names are `api`, `website-server`, `website-build`, and `local-identities`; a missing, malformed, or reserved (`other`, the overflow
+label) one is `unknown`.
 
 **The identity is attribution only.** exp never uses it to decide what a caller may read; the bearer token (Azure) or local trust decides
 that, and a forged `X-Exp-Client` gets exactly the answer the same request without it would. exp sanitizes it (name must match
@@ -113,6 +120,7 @@ client returns a discriminated result or throws a typed error.
 | Another `4xx`: the request cannot succeed if retried | `Rejected`           | `{kind: "status"}`; a refused single key is `ExpReadRefusedError` |
 | `500` with `missingRequiredKeys`                     | `MissingKeys`        | `{kind: "status"}`                                                |
 | `5xx` other than the above                           | `Unavailable`        | `{kind: "status"}`                                                |
+| Any other status, such as a `3xx` redirect           | `Unavailable`        | `{kind: "status"}` (a redirect is never followed)                 |
 | `408` or `429`: transient, retry later               | `Unavailable`        | `{kind: "status"}`                                                |
 | Timeout or network failure                           | `Unavailable`        | `ExpRequestError` (stage `authentication` or `http`)              |
 | A body that is not the document                      | `Unavailable`        | `{kind: "malformed"}`                                             |
@@ -121,10 +129,10 @@ A run-time document with a required key absent is answered `500` with `missingRe
 failure, not as a partial document.
 
 Retries are narrow. At startup the API makes up to three attempts and retries every `Unavailable` outcome: a timeout or network failure,
-`408`, `429`, or any other `5xx`. `Unauthorized`, `NotFound`, `Rejected`, and `MissingKeys` come back at once, because repeating the same
-request would not change them. The website retries only a request whose deadline expired (three attempts in the cloud, one locally); any
-status answer, including a `5xx`, fails startup at once. A background refresh makes a single attempt in both clients and leaves the next one
-to the back-off.
+`408`, `429`, any other `5xx`, any status outside `2xx`, `4xx`, and `5xx` (a redirect, for example), and a body that is not the document.
+`Unauthorized`, `NotFound`, `Rejected`, and `MissingKeys` come back at once, because repeating the same request would not change them. The
+website retries only a request whose deadline expired (three attempts in the cloud, one locally); any status answer, including a `5xx`,
+fails startup at once. A background refresh makes a single attempt in both clients and leaves the next one to the back-off.
 
 ## Freshness and failure
 
@@ -177,8 +185,10 @@ after exp published it, see below):
 An instance that started _after_ exp published the new value loaded it at startup, so it never logs a change. Its startup line carries only
 a count (`[exp] Loaded N config keys` for the API, `Private runtime environment configuration initialized` for the website), never a key
 name, and a value that cannot be read stops the process from starting at all. Count such an instance as adopted when its process start time
-is later than the edit plus one exp refresh interval (5 minutes by default), because exp itself republishes only on that interval. Any
-instance that started earlier needs the log line from step 2 or 3, or a restart, which always picks up the current value.
+is later than the edit plus one exp refresh interval (5 minutes by default; an edit made through a local exp's admin page is published at
+once), because exp itself republishes only on that interval. The rule is approximate: a starting instance can be served the previous
+snapshot by an exp that is mid-refresh. Any instance that started earlier, or that you are unsure about, needs the log line from step 2 or
+3, or a restart once exp has published the edit.
 
 To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` (see [Running it](#running-it)).
 

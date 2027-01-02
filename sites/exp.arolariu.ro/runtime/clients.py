@@ -79,10 +79,10 @@ def _sanitize_value(raw: str) -> str:
 
 
 def parse_client_identity(headers: Mapping[str, str]) -> ClientIdentity:
-    """Parse and sanitize the identity headers; anything invalid or absent becomes ``unknown``."""
+    """Parse and sanitize the identity headers; an invalid, absent, or reserved (``other``) name becomes ``unknown``."""
 
     raw_name = _header(headers, CLIENT_HEADER).strip()
-    name = raw_name if _NAME_PATTERN.fullmatch(raw_name) else UNKNOWN_CLIENT
+    name = raw_name if _NAME_PATTERN.fullmatch(raw_name) and raw_name != OVERFLOW_CLIENT else UNKNOWN_CLIENT
     return ClientIdentity(
         name=name,
         version=_sanitize_value(_header(headers, VERSION_HEADER)),

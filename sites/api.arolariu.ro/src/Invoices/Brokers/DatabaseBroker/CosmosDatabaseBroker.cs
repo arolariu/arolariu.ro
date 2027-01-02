@@ -92,16 +92,28 @@ public sealed partial class CosmosDatabaseBroker : DbContext, IDatabaseBroker
   /// <remarks>Without the lease, a client replaced by an exp rotation could be disposed while a long-running scope still writes with it.</remarks>
   public override void Dispose()
   {
-    base.Dispose();
-    _lease?.Dispose();
+    try
+    {
+      base.Dispose();
+    }
+    finally
+    {
+      _lease?.Dispose();
+    }
   }
 
   /// <summary>Asynchronously disposes the broker, then releases the lease that kept its Cosmos client alive.</summary>
   /// <returns>A task that completes when the broker is disposed and the lease released.</returns>
   public override async ValueTask DisposeAsync()
   {
-    await base.DisposeAsync().ConfigureAwait(false);
-    _lease?.Dispose();
+    try
+    {
+      await base.DisposeAsync().ConfigureAwait(false);
+    }
+    finally
+    {
+      _lease?.Dispose();
+    }
   }
 
   /// <summary>
@@ -116,7 +128,7 @@ public sealed partial class CosmosDatabaseBroker : DbContext, IDatabaseBroker
   /// <param name="options">EF Core options including provider configuration (database name, connection mode).</param>
   /// <exception cref="ArgumentNullException">Thrown when <paramref name="clients"/> or <paramref name="options"/> is null.</exception>
   public CosmosDatabaseBroker(ILiveClient<CosmosClient> clients, DbContextOptions<CosmosDatabaseBroker> options)
-    : this(LeaseOrThrow(clients), options)
+    : this(LeaseOrThrow(clients, options), options)
   {
   }
 
@@ -126,9 +138,11 @@ public sealed partial class CosmosDatabaseBroker : DbContext, IDatabaseBroker
     _lease = lease;
   }
 
-  private static IClientLease<CosmosClient> LeaseOrThrow(ILiveClient<CosmosClient> clients)
+  // Both arguments are checked before the lease is taken, so a constructor that throws never leaves a lease nobody will release.
+  private static IClientLease<CosmosClient> LeaseOrThrow(ILiveClient<CosmosClient> clients, DbContextOptions<CosmosDatabaseBroker> options)
   {
     ArgumentNullException.ThrowIfNull(clients);
+    ArgumentNullException.ThrowIfNull(options);
     return clients.Acquire();
   }
 
