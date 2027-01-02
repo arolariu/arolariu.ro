@@ -336,6 +336,8 @@ public sealed class LiveClientTests
     ChangeNoSql(harness, "nosql-3");
     _ = live.Current;
     Assert.IsTrue(SpinWait.SpinUntil(() => unleased.IsDisposed, TimeSpan.FromSeconds(15)), "the grace period must have ended for both replaced clients");
+    // Let the first replaced client's retirement continuation run, so shutdown is what disposes it, not a pending retirement.
+    Thread.Sleep(250);
     Assert.IsFalse(leased.IsDisposed, "the lease keeps the replaced client past its grace");
 
     live.Dispose();

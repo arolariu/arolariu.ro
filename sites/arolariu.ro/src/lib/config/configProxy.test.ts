@@ -690,6 +690,15 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("does not quote a startup document's rejected key when it is not a plain key name", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({target: "website", config: {"<html>502 Bad Gateway</html>": 1}})));
+    const {initializeRuntimeEnvironmentConfiguration} = await import("./configProxy");
+
+    const failure = await initializeRuntimeEnvironmentConfiguration().catch((error: unknown) => error);
+
+    expect((failure as Error).message).toBe("Invalid runtime configuration value: <unsafe key name>.");
+  });
+
   it.each(["", "STAGING"])("rejects missing or unsupported SITE_ENV (%s)", async (environment) => {
     vi.stubEnv("SITE_ENV", environment);
     const fetchMock = vi.fn();

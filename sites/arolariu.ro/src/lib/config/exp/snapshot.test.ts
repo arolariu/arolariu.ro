@@ -366,6 +366,29 @@ describe("refreshSnapshotIfStale", () => {
     expect(JSON.stringify(vi.mocked(logWithTrace).mock.calls)).not.toContain("jwt-SECRET-two");
   });
 
+  it("names no key a document invents unless it looks like a configuration key, so a response cannot put its text into a log", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(T0);
+    installSnapshot({...baseConfig}, 300);
+    const client = clientReturning(document({"Auth:JWT:Secret": "jwt-two", "forged\nlevel=error token": "x", "Tenant:New-Key.1": "y"}));
+
+    refreshSnapshotIfStale(client, T0 + 301 * SECOND);
+    await flush();
+
+    expect(logged("info")[0]?.fields["changedKeys"]).toEqual(["<unsafe key name>", "Auth:JWT:Secret", "Tenant:New-Key.1"]);
+    expect(JSON.stringify(vi.mocked(logWithTrace).mock.calls)).not.toContain("forged");
+  });
+
+  it("does not quote a rejected value's key when it is not a plain key name", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(T0);
+    installSnapshot({...baseConfig}, 300);
+    const client = clientReturning({kind: "malformed", invalidKey: "<html>502 Bad Gateway</html>"});
+
+    refreshSnapshotIfStale(client, T0 + 301 * SECOND);
+    await flush();
+
+    expect(logged("warn")[0]?.fields["reason"]).toBe("invalid value for <unsafe key name>");
+  });
+
   it("stays silent when nothing changed", async () => {
     vi.spyOn(Date, "now").mockReturnValue(T0);
     installSnapshot({...baseConfig}, 300);

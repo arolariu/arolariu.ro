@@ -142,6 +142,13 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
     options.getBearerToken ?? (async (signal?: AbortSignal) => (settings.useAzureAuth ? acquireAzureToken(signal) : ""));
   const baseUrl = settings.baseUrl.replace(/\/$/u, "");
 
+  /** Checks the base URL without quoting it: a fetch error that names a URL with credentials would leak them into a span. */
+  function assertUsableBaseUrl(): void {
+    if (!URL.canParse(`${baseUrl}/`)) throw new Error("EXP_PROXY_URL must be a valid URL.");
+    const {username, password} = new URL(`${baseUrl}/`);
+    if (username || password) throw new Error("EXP_PROXY_URL must not contain credentials.");
+  }
+
   async function buildHeaders(signal?: AbortSignal): Promise<Record<string, string>> {
     const baseHeaders = new Headers({"X-Exp-Target": WEBSITE_TARGET});
     const injected: Headers = injectTraceHeaders(baseHeaders);
@@ -161,11 +168,8 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
   }
 
   async function fetchRunTimeDocument(requestOptions?: Readonly<{maxAttempts?: number}>): Promise<ExpRunTimeResult> {
-    const endpointUrl = `${baseUrl}/api/v1/run-time`;
-    if (!URL.canParse(endpointUrl)) {
-      throw new Error("EXP_PROXY_URL must be a valid URL.");
-    }
-    const endpoint = new URL(endpointUrl);
+    assertUsableBaseUrl();
+    const endpoint = new URL(`${baseUrl}/api/v1/run-time`);
     endpoint.searchParams.set("for", WEBSITE_TARGET);
     endpoint.searchParams.set("label", settings.label);
 
@@ -196,6 +200,7 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
 
   function fetchConfigPayload(key: string): Promise<ConfigValueResponse> {
     return withSpan("http.client.exp.config.fetch", async () => {
+      assertUsableBaseUrl();
       addSpanEvent("exp.config.fetch.start", {key});
 
       const headers = await buildHeaders(AbortSignal.timeout(settings.authTimeoutMs)).catch((error: unknown): never => {

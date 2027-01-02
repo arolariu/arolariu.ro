@@ -70,6 +70,23 @@ export function describeConfigurationFailure(failure: unknown): string {
   return [...identifiers].join(",") || "unknown";
 }
 
+/** The longest configuration key name that is quoted in a message or log. */
+const MAX_KEY_NAME_LENGTH = 128;
+
+/**
+ * Names a configuration key that came from a response, or a placeholder when it does not look like one.
+ *
+ * @remarks
+ * A response body is not trusted to choose what a log line says, so a name is quoted only when it is a plain key name
+ * (letters, digits, `:`, `_`, `.`, `-`), which rules out log-control characters and markup. The API applies the same rule.
+ *
+ * @param name - A key name taken from a response.
+ * @returns The name, or `<unsafe key name>`.
+ */
+export function describeKeyName(name: string): string {
+  return name.length > 0 && name.length <= MAX_KEY_NAME_LENGTH && /^[\w:.-]+$/u.test(name) ? name : "<unsafe key name>";
+}
+
 /** Client errors that describe the whole exchange (credentials, timeout, throttling) rather than one key. */
 const EXCHANGE_WIDE_CLIENT_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 425, 429]);
 

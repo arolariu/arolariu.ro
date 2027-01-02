@@ -13,13 +13,16 @@ them holds a value exp owns:
 | API                    | `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, `INFRA` to reach exp (the host also reads platform variables such as `ASPNETCORE_ENVIRONMENT`; Aspire also injects `LOCAL_DEVELOPMENT_IDENTITY_URL` for local Swagger only) |
 | Website server         | `EXP_PROXY_URL`, `INFRA`, `AZURE_CLIENT_ID`, `WEBSITE_INSTANCE_ID`, `SITE_ENV`, `NEXT_PHASE` (skips the fetch during a build), `COMMIT_SHA`                                                                     |
 | Website build launcher | `EXP_PROXY_URL`, `SITE_ENV` (the label), and `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `COMPUTERNAME`, `HOSTNAME` for its instance name                                                                            |
-| Local identity service | the exp URL Aspire injects                                                                                                                                                                                      |
+| Local identity service | the exp URL and `LOCAL_SWAGGER_ORIGIN` that Aspire injects                                                                                                                                                      |
 
 A process also reads variables that its platform or an SDK owns, none of which is a value exp could serve because each is needed before exp
 can be asked. The website starts its OpenTelemetry exporters before it fetches exp's run-time document, so their target comes from
 `APPLICATIONINSIGHTS_CONNECTION_STRING` (an App Service setting) or `OTEL_EXPORTER_OTLP_ENDPOINT` (set by Aspire); with neither, it exports
 no telemetry. The Azure credential reads `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`, and the `AZURE_*` variables, and the trace names its instance
-from `HOSTNAME`. Everything else is read from exp.
+from `HOSTNAME`. The rest are build stamps and operational switches, not configuration: `COMMIT_SHA` and `TIMESTAMP` (set by the build),
+`SITE_NAME` and `SITE_URL` (public values the launcher baked from exp's build-time document; the website's health endpoint reports them),
+`OTEL_SUPPRESS_HEALTH_TELEMETRY` (API and website; silences health-probe telemetry unless it is `false`), and `NEXT_RUNTIME` (set by
+Next.js). Every value that configures behavior is read from exp.
 
 ## Who reads what
 
@@ -55,7 +58,7 @@ Every key is either **run-time** or **build-time**, and exp publishes which. The
   value.
 - **Website build-time keys baked by the launcher:** `Site:Environment`, `Site:Name`, `Site:Url`, `Auth:Clerk:PublishableKey`. The document
   also lists `Auth:JWT:Issuer`, `Auth:JWT:Audience`, `Endpoints:Service:Api`, and `Endpoints:Storage:Blob`; the launcher ignores them and
-  the running website reads them live, so an edit to one of them needs no rebuild and the **Applies** column reports it as live.
+  the running website reads them live, so an edit to one of them needs no rebuild and the **Applies** column lists no website for them.
 
 > **Run-time values update in place. Build-time values need a restart (API) or a rebuild (website).**
 
@@ -197,7 +200,8 @@ To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SEC
 The local Swagger identity service (`local-identities`) is the exception to "live": it reads `Auth:JWT:Secret`, `Auth:JWT:Issuer`, and
 `Auth:JWT:Audience` from exp once, when it starts, and keeps minting persona tokens with them. After you change any of the three locally,
 restart that resource (from the Aspire dashboard, or with `aspire resource <name> restart`, the name as listed by `aspire describe`), or the
-API will reject the persona tokens it mints until you do.
+API will reject the persona tokens it mints until you do. The **Applies** column says the same (`restart/rebuild: local-identities`) for
+those three keys; that consumer exists only in local development.
 
 ## Adding a key
 

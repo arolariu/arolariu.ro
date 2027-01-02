@@ -232,6 +232,20 @@ describe("createExpClient.fetchRunTimeDocument", () => {
     await expect(client.fetchRunTimeDocument()).rejects.toThrow("EXP_PROXY_URL must be a valid URL.");
     expect(calls).toHaveLength(0);
   });
+
+  it.each(["https://operator:pa55word@exp.example.test", "https://:pa55word@exp.example.test"])(
+    "refuses a base URL that carries credentials, without quoting it or making a request (%s)",
+    async (baseUrl) => {
+      const {fetchImpl, calls} = recordingFetch(() => jsonResponse({}));
+      const client = createExpClient({settings: {...settings, baseUrl}, identity, fetchImpl});
+
+      const failure = await client.fetchRunTimeDocument().catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toBe("EXP_PROXY_URL must not contain credentials.");
+      expect(calls).toHaveLength(0);
+    },
+  );
 });
 
 describe("createExpClient.fetchConfigPayload", () => {
@@ -278,6 +292,22 @@ describe("createExpClient.fetchConfigPayload", () => {
     await expect(client.fetchConfigPayload("Some:Key")).rejects.toThrow("Invalid config response payload for key 'Some:Key'.");
   });
 
+  it.each([
+    ["https://operator:pa55word@exp.example.test", "EXP_PROXY_URL must not contain credentials."],
+    ["not a url", "EXP_PROXY_URL must be a valid URL."],
+  ])("refuses the base URL %s before any request, so a span never records a fetch error that quotes it", async (baseUrl, message) => {
+    const {fetchImpl, calls} = recordingFetch(() => jsonResponse({}));
+    const getBearerToken = vi.fn(async () => "token-1");
+    const client = createExpClient({settings: {...settings, baseUrl}, identity, fetchImpl, getBearerToken});
+
+    const failure = await client.fetchConfigPayload("Some:Key").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(message);
+    expect(calls).toHaveLength(0);
+    expect(getBearerToken).not.toHaveBeenCalled();
+  });
+
   it("does not let a body that is not JSON put its text into the failure, which a span records", async () => {
     // JSON.parse quotes the start of the text it could not parse, so that message must never escape.
     const {fetchImpl} = recordingFetch(() => new Response("sentinel-secret-value is not json", {status: 200}));
@@ -288,6 +318,14 @@ describe("createExpClient.fetchConfigPayload", () => {
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toBe("Invalid config response payload for key 'Some:Key'.");
     expect((failure as Error).cause).toBeUndefined();
+  });
+
+  it("lets a deadline that expires while the body is read pass through instead of calling the payload invalid", async () => {
+    const expired = new DOMException("The operation timed out.", "TimeoutError");
+    const {fetchImpl} = recordingFetch(() => ({ok: true, status: 200, json: () => Promise.reject(expired)}) as unknown as Response);
+    const client = createExpClient({settings, identity, fetchImpl});
+
+    await expect(client.fetchConfigPayload("Some:Key")).rejects.toBe(expired);
   });
 
   it("gives up on a key whose token never arrives once the authentication deadline passes", async () => {

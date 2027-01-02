@@ -148,9 +148,13 @@ def _build_index(
 
 # Run-time keys a consumer reads once per process, so an edit reaches it only after a restart. The website mirrors the
 # Clerk secret into CLERK_SECRET_KEY once because the Clerk SDK reads it once (`RESTART_REQUIRED_KEYS` in the website's
-# lib/config/exp/snapshot.ts lists the same key). Keep the two in step.
+# lib/config/exp/snapshot.ts lists the same key). Keep the two in step. The local identity service (`local-identities`,
+# present only in local development) is not a catalog target but reads the JWT settings once when it starts.
 _STARTUP_ONLY_RUNTIME_KEYS: Final[dict[str, tuple[str, ...]]] = {
     "Auth:Clerk:SecretKey": ("website",),
+    "Auth:JWT:Audience": ("local-identities",),
+    "Auth:JWT:Issuer": ("local-identities",),
+    "Auth:JWT:Secret": ("local-identities",),
 }
 
 # The website's build-time document lists more keys than a build uses. The launcher (`BUILD_TIME_KEYS` in

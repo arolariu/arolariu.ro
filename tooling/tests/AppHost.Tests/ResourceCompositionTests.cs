@@ -510,6 +510,19 @@ public sealed class ResourceCompositionTests
     Assert.IsFalse(exp.ContainsKey("EXP_LOCAL_CONFIG_PATH"));
   }
 
+  /// <summary>The website is told only where exp is; its API address, like every other value, comes from exp.</summary>
+  [TestMethod]
+  public async Task Compose_WebsiteEnvironment_CarriesNoApiAddress()
+  {
+    var graph = CreateGraph();
+    IResource website = graph.Builder.Resources.Single(resource => resource.Name == "website");
+
+    Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, website);
+
+    Assert.IsTrue(environment.ContainsKey("EXP_PROXY_URL"));
+    Assert.IsFalse(environment.ContainsKey("API_URL"), "no code reads API_URL; the website gets Endpoints:Service:Api from exp");
+  }
+
   /// <summary>A host directory override reaches the real registered Bootstrap environment.</summary>
   [TestMethod]
   public async Task Compose_Environment_HonorsConfiguredSeedDirectory()

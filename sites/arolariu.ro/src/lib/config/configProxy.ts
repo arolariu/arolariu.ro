@@ -32,7 +32,7 @@ import {
   type ConfigValueResponse,
 } from "@/lib/config/exp/cache";
 import {createExpClient, ExpRequestError, type ExpClient} from "@/lib/config/exp/client";
-import {describeConfigurationFailure, ExpReadRefusedError} from "@/lib/config/exp/failure";
+import {describeConfigurationFailure, describeKeyName, ExpReadRefusedError} from "@/lib/config/exp/failure";
 import {resolveExpIdentity, type ExpClientIdentity} from "@/lib/config/exp/identity";
 import {createCircuitBreaker, type CircuitBreaker} from "@/lib/config/exp/policy";
 import {resolveExpSettings} from "@/lib/config/exp/settings";
@@ -178,7 +178,8 @@ export function invalidateConfigCache(key?: string): void {
  * secret is mirrored into `process.env`, because the Clerk SDK reads it there once; every other value is read through the
  * typed helpers, so a rotated value applies without a restart while a rotated Clerk secret is logged as needing one.
  * Cloud HTTP deadlines, which cover both the response headers and body, allow up to three attempts
- * with fresh 30-second budgets before startup fails. Local deployments use one
+ * with fresh 30-second budgets, separated by short jittered waits, before startup fails; acquiring the Azure token has its own
+ * 30-second budget first, so a fully unreachable exp can delay startup by about two minutes. Local deployments use one
  * two-second attempt.
  * An unreachable exp, an exceeded deadline, or an invalid document stops initialization in every
  * deployment; no dotenv value is retained in its place. Public configuration is supplied at build time from
@@ -214,7 +215,7 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
   if (result.kind === "malformed") {
     throw result.invalidKey === undefined
       ? new Error("Invalid website runtime configuration document from exp.")
-      : new TypeError(`Invalid runtime configuration value: ${result.invalidKey}.`);
+      : new TypeError(`Invalid runtime configuration value: ${describeKeyName(result.invalidKey)}.`);
   }
 
   const invalid = validateRunTimeConfig(result.config, environment);

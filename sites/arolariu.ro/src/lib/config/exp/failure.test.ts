@@ -5,7 +5,21 @@
 
 import {describe, expect, it} from "vitest";
 
-import {describeConfigurationFailure, ExpReadRefusedError, isExchangeWideStatus, isRecord} from "./failure";
+import {describeConfigurationFailure, describeKeyName, ExpReadRefusedError, isExchangeWideStatus, isRecord} from "./failure";
+
+describe("describeKeyName", () => {
+  it.each(["Auth:JWT:Secret", "Tenant:New-Key.1", "feature_flag"])("quotes the plain key name %s", (name) => {
+    expect(describeKeyName(name)).toBe(name);
+  });
+
+  it.each(["", "two words", "line\nbreak", "<html>", "k".repeat(129)])("replaces the unsafe key name %j", (name) => {
+    expect(describeKeyName(name)).toBe("<unsafe key name>");
+  });
+
+  it("accepts a name at the length limit", () => {
+    expect(describeKeyName("k".repeat(128))).toBe("k".repeat(128));
+  });
+});
 
 describe("isRecord", () => {
   it.each([

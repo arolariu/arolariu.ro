@@ -364,10 +364,11 @@ exp both receive the same `DEVELOPMENT` values.
 | `PUT /admin/api/config/{key}` | Writes one configuration value, including secret values |
 
 The editor's **Applies** column says how a change reaches its consumers: _live_ when no target treats the key as build-time (a running
-client picks it up within about two refresh intervals), otherwise _restart/rebuild_ followed by the targets that do. The **Connected
-clients** table lists the clients this exp process has seen since it started (name, version, instance, first and last seen, request count,
-last target and stage), which is the quickest way to confirm that the API, the website, and the local identity service are all reading from
-exp.
+client picks it up within about two refresh intervals), otherwise _restart/rebuild_ followed by the targets that do. Besides the API and the
+website, that list can name `local-identities`, the local Swagger identity service, which reads the JWT settings once when it starts. The
+**Connected clients** table lists the clients this exp process has seen since it started (name, version, instance, first and last seen,
+request count, last target and stage), which is the quickest way to confirm that the API, the website, and the local identity service are
+all reading from exp.
 
 These routes read and write configuration, including secret values. Outside Azure mode (`INFRA=local` or `proxy`) they apply no
 authentication, so never expose the exp port beyond your machine. In Azure mode they apply a lightweight tenant check implemented in

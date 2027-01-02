@@ -16,7 +16,7 @@
 
 import {logWithTrace} from "@/instrumentation.server";
 import type {ExpClient} from "@/lib/config/exp/client";
-import {describeConfigurationFailure} from "@/lib/config/exp/failure";
+import {describeConfigurationFailure, describeKeyName} from "@/lib/config/exp/failure";
 
 /** The private keys the run-time document must carry. Each is kept in the snapshot, which the typed readers serve. */
 export const RUNTIME_REQUIRED_KEYS = [
@@ -122,7 +122,8 @@ export function readSnapshotValue(key: string): string | undefined {
 function changedKeys(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): string[] {
   const names = new Set(Object.keys(before));
   for (const name of Object.keys(after)) names.add(name);
-  return [...names].filter((name) => before[name] !== after[name]).toSorted((left, right) => left.localeCompare(right));
+  const changed = [...names].filter((name) => before[name] !== after[name]).map((name) => describeKeyName(name));
+  return [...new Set(changed)].toSorted((left, right) => left.localeCompare(right));
 }
 
 function reject(state: SnapshotState, now: number, reason: string): void {
@@ -133,7 +134,9 @@ function reject(state: SnapshotState, now: number, reason: string): void {
 /** Applies a refresh outcome; returns why it was rejected, or `undefined` when it was adopted. */
 function adopt(state: SnapshotState, result: Awaited<ReturnType<ExpClient["fetchRunTimeDocument"]>>, now: number): string | undefined {
   if (result.kind === "status") return `status=${result.status}`;
-  if (result.kind === "malformed") return result.invalidKey === undefined ? "malformed document" : `invalid value for ${result.invalidKey}`;
+  if (result.kind === "malformed") {
+    return result.invalidKey === undefined ? "malformed document" : `invalid value for ${describeKeyName(result.invalidKey)}`;
+  }
 
   const environment = state.values["Site:Environment"]?.trim().toUpperCase() ?? "";
   const invalid = validateRunTimeConfig(result.config, environment);
