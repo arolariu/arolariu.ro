@@ -3,6 +3,7 @@ namespace arolariu.Backend.Domain.Invoices.Brokers.DataBrokers.DatabaseBroker;
 using System;
 using System.Diagnostics.CodeAnalysis;
 
+using arolariu.Backend.Common.Configuration.Exp;
 using arolariu.Backend.Domain.Invoices.Brokers.DatabaseBroker;
 using arolariu.Backend.Domain.Invoices.DDD.AggregatorRoots.Invoices;
 using arolariu.Backend.Domain.Invoices.DDD.Entities.Merchants;
@@ -81,6 +82,27 @@ public sealed partial class CosmosDatabaseBroker : DbContext, IDatabaseBroker
     ArgumentNullException.ThrowIfNull(client);
     ArgumentNullException.ThrowIfNull(options);
     CosmosClient = client;
+  }
+
+  /// <summary>
+  /// Initializes the broker DbContext with the current Cosmos DB client and EF Core options.
+  /// </summary>
+  /// <remarks>
+  /// The client is read once, when the broker is constructed, so a scoped broker keeps one client for its whole unit of work
+  /// while the next scope picks up a client rebuilt after exp changed the connection string.
+  /// </remarks>
+  /// <param name="clients">The holder of the Cosmos client that matches the configuration exp currently serves.</param>
+  /// <param name="options">EF Core options including provider configuration (database name, connection mode).</param>
+  /// <exception cref="ArgumentNullException">Thrown when <paramref name="clients"/> or <paramref name="options"/> is null.</exception>
+  public CosmosDatabaseBroker(ILiveClient<CosmosClient> clients, DbContextOptions<CosmosDatabaseBroker> options)
+    : this(LiveClientOrThrow(clients), options)
+  {
+  }
+
+  private static CosmosClient LiveClientOrThrow(ILiveClient<CosmosClient> clients)
+  {
+    ArgumentNullException.ThrowIfNull(clients);
+    return clients.Current;
   }
 
   /// <summary>

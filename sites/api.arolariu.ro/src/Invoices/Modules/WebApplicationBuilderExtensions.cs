@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 
 using arolariu.Backend.Common.Azure;
+using arolariu.Backend.Common.Configuration.Exp;
 using arolariu.Backend.Common.Options;
 using arolariu.Backend.Domain.Invoices.Brokers.DatabaseBroker;
 using arolariu.Backend.Domain.Invoices.Brokers.DataBrokers.DatabaseBroker;
@@ -61,47 +62,17 @@ public static class WebApplicationBuilderExtensions
     var configuration = builder.Configuration;
 
     // Add Cosmos Client and Entity Framework Core --- data layer services.
-    services.AddSingleton<CosmosClient>(options =>
+    // The Cosmos and Azure OpenAI clients are held by ILiveClient<T>: each unit of work reads Current once, so a
+    // connection string or key that exp changes reaches the next scope without a restart, and the replaced client is
+    // disposed after a grace period.
+    services.AddLiveClient(options => options.NoSqlConnectionString, CreateCosmosClient);
+
+    services.AddDbContext<CosmosDatabaseBroker>((serviceProvider, options) =>
     {
-      using ServiceProvider optionsManager = builder.Services.BuildServiceProvider();
-      string connectionString = new string(optionsManager
-                    .GetRequiredService<IOptionsManager>()
-                    .GetApplicationOptions()
-                    .NoSqlConnectionString);
-
-      // Local emulator uses a full connection string (AccountEndpoint=...;AccountKey=...).
-      // Azure production uses the endpoint URI with Managed Identity.
-      if (connectionString.Contains("AccountKey=", StringComparison.OrdinalIgnoreCase))
-      {
-        // Parse endpoint and key from the connection string for explicit constructor.
-        var endpointMatch = System.Text.RegularExpressions.Regex.Match(connectionString, @"AccountEndpoint=([^;]+)");
-        var keyMatch = System.Text.RegularExpressions.Regex.Match(connectionString, @"AccountKey=([^;]+)");
-
-        if (!endpointMatch.Success || !keyMatch.Success)
-          throw new InvalidOperationException("CosmosDB connection string contains AccountKey= but could not parse both AccountEndpoint and AccountKey.");
-
-        return new CosmosClient(endpointMatch.Groups[1].Value, keyMatch.Groups[1].Value, new CosmosClientOptions
-        {
-          ConnectionMode = ConnectionMode.Gateway,
-          LimitToEndpoint = true,
-          CosmosClientTelemetryOptions = new() { DisableDistributedTracing = false },
-        });
-      }
-
-      var credentials = AzureCredentialFactory.CreateCredential();
-      return new CosmosClient(connectionString, credentials, new CosmosClientOptions
-      {
-        CosmosClientTelemetryOptions = new() { DisableDistributedTracing = false },
-      });
-    });
-
-    services.AddDbContext<CosmosDatabaseBroker>(options =>
-    {
-      using ServiceProvider optionsManager = builder.Services.BuildServiceProvider();
-      string connectionString = new string(optionsManager
-                    .GetRequiredService<IOptionsManager>()
-                    .GetApplicationOptions()
-                    .NoSqlConnectionString);
+      string connectionString = serviceProvider
+        .GetRequiredService<IOptionsManager>()
+        .GetApplicationOptions()
+        .NoSqlConnectionString;
 
       options.UseCosmos(connectionString, "primary", noSqlOptions =>
       {
@@ -110,23 +81,23 @@ public static class WebApplicationBuilderExtensions
       options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
     });
 
-    // Generative AI client. A single long-lived Azure OpenAI client is shared; the Microsoft.Extensions.AI chat
-    // client wraps it so brokers depend on the provider-agnostic abstraction rather than the Azure SDK.
-    services.AddSingleton<AzureOpenAIClient>(serviceProvider =>
-    {
-      ApplicationOptions options = serviceProvider.GetRequiredService<IOptionsManager>().GetApplicationOptions();
-
-      return new AzureOpenAIClient(
+    // Generative AI client. The Microsoft.Extensions.AI chat client wraps the current Azure OpenAI client so brokers
+    // depend on the provider-agnostic abstraction rather than the Azure SDK. It is scoped so that each scope wraps the
+    // client exp's current endpoint and key produced.
+    services.AddLiveClient(
+      options => string.Concat(options.CognitiveServicesEndpoint, "\n", options.CognitiveServicesKey),
+      options => new AzureOpenAIClient(
         endpoint: new Uri(options.CognitiveServicesEndpoint),
-        credential: new AzureKeyCredential(options.CognitiveServicesKey));
-    });
+        credential: new AzureKeyCredential(options.CognitiveServicesKey)));
 
     services
-      .AddChatClient(serviceProvider =>
-      {
-        var azureClient = serviceProvider.GetRequiredService<AzureOpenAIClient>();
-        return azureClient.GetChatClient(InvoiceMetrics.ConfiguredGenerativeModelIdentifier).AsIChatClient();
-      })
+      .AddChatClient(
+        serviceProvider => serviceProvider
+          .GetRequiredService<ILiveClient<AzureOpenAIClient>>()
+          .Current
+          .GetChatClient(InvoiceMetrics.ConfiguredGenerativeModelIdentifier)
+          .AsIChatClient(),
+        ServiceLifetime.Scoped)
       .UseOpenTelemetry(
         sourceName: InvoiceMetrics.AnalysisTelemetrySourceName,
         configure: options => options.EnableSensitiveData = false);
@@ -156,5 +127,41 @@ public static class WebApplicationBuilderExtensions
 
     // Hosted workers:
     services.AddHostedService<AnalysisWorker>();
+  }
+
+  /// <summary>
+  /// Builds the Cosmos client for the connection string exp currently serves.
+  /// </summary>
+  /// <param name="options">The live application options.</param>
+  /// <returns>A client for the local emulator (account key) or for Azure (managed identity).</returns>
+  /// <exception cref="InvalidOperationException">Thrown when the connection string names an account key but not both the endpoint and the key.</exception>
+  private static CosmosClient CreateCosmosClient(ApplicationOptions options)
+  {
+    string connectionString = options.NoSqlConnectionString;
+
+    // Local emulator uses a full connection string (AccountEndpoint=...;AccountKey=...).
+    // Azure production uses the endpoint URI with Managed Identity.
+    if (connectionString.Contains("AccountKey=", StringComparison.OrdinalIgnoreCase))
+    {
+      // Parse endpoint and key from the connection string for explicit constructor.
+      var endpointMatch = System.Text.RegularExpressions.Regex.Match(connectionString, @"AccountEndpoint=([^;]+)");
+      var keyMatch = System.Text.RegularExpressions.Regex.Match(connectionString, @"AccountKey=([^;]+)");
+
+      if (!endpointMatch.Success || !keyMatch.Success)
+        throw new InvalidOperationException("CosmosDB connection string contains AccountKey= but could not parse both AccountEndpoint and AccountKey.");
+
+      return new CosmosClient(endpointMatch.Groups[1].Value, keyMatch.Groups[1].Value, new CosmosClientOptions
+      {
+        ConnectionMode = ConnectionMode.Gateway,
+        LimitToEndpoint = true,
+        CosmosClientTelemetryOptions = new() { DisableDistributedTracing = false },
+      });
+    }
+
+    var credentials = AzureCredentialFactory.CreateCredential();
+    return new CosmosClient(connectionString, credentials, new CosmosClientOptions
+    {
+      CosmosClientTelemetryOptions = new() { DisableDistributedTracing = false },
+    });
   }
 }

@@ -99,5 +99,19 @@ public static partial class Log
     Message = "Unexpected failure during an exp refresh cycle; keeping the last known good configuration.")]
   public static partial void LogExpRefreshCrashed(this ILogger logger, Exception exception);
 
+  /// <summary>Logs that an SDK client was rebuilt because the configuration it was built from changed. Names the client type only.</summary>
+  [LoggerMessage(
+    EventId = 410_320,
+    Level = LogLevel.Information,
+    Message = "{Client} was rebuilt because its configuration changed in exp.")]
+  public static partial void LogLiveClientRebuilt(this ILogger logger, string client);
+
+  /// <summary>Logs a rebuild that failed, so the previous client keeps serving. Names the client and exception types only, never values.</summary>
+  [LoggerMessage(
+    EventId = 410_321,
+    Level = LogLevel.Warning,
+    Message = "{Client} could not be rebuilt after a configuration change ({Reason}); the previous client keeps serving and the rebuild is retried later.")]
+  public static partial void LogLiveClientRebuildFailed(this ILogger logger, string client, string reason);
+
   #endregion
 }

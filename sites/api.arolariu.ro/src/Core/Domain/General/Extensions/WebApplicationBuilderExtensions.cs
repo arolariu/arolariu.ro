@@ -88,7 +88,7 @@ internal static class WebApplicationBuilderExtensions
       var cosmosEndpoint = cosmosMatch.Groups[1].Value;
       if (cosmosEndpoint.Contains("documents.azure.com", StringComparison.OrdinalIgnoreCase))
       {
-        // Azure Cosmos DB — use the already-registered CosmosClient singleton for health checks.
+        // Azure Cosmos DB — the check probes the account endpoint over HTTP, so it needs no Cosmos client from the container.
         healthBuilder.AddCheck("cosmosdb", new CosmosDbHealthCheck(cosmosEndpoint), tags: ["db", "nosql"]);
       }
       else
