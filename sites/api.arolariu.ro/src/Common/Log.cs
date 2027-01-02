@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 ///   <item><c>0–99</c> — OTel setup and Key Vault configuration loading</item>
 ///   <item><c>410_1xx</c> — Configuration proxy refresh lifecycle</item>
 ///   <item><c>410_2xx</c> — Configuration proxy client errors</item>
+///   <item><c>410_3xx</c> — exp configuration client, refresh, and health</item>
 /// </list>
 /// </remarks>
 public static partial class Log
@@ -123,6 +124,31 @@ public static partial class Log
     Level = LogLevel.Error,
     Message = "Failed to deserialize exp response for config key '{Key}' — response may be malformed.")]
   public static partial void LogConfigKeyDeserializationError(this ILogger logger, Exception exception, string key);
+
+  #endregion
+
+  #region exp Configuration Client (410_3xx)
+
+  /// <summary>Logs a document read that ended in something other than a usable document. Carries no configuration values.</summary>
+  [LoggerMessage(
+    EventId = 410_301,
+    Level = LogLevel.Warning,
+    Message = "exp {Stage} document read failed: {Outcome} (HTTP {StatusCode}).")]
+  public static partial void LogExpReadFailed(this ILogger logger, string stage, string outcome, int statusCode);
+
+  /// <summary>Logs the names of required keys exp reported missing. Names only, never values.</summary>
+  [LoggerMessage(
+    EventId = 410_302,
+    Level = LogLevel.Warning,
+    Message = "exp {Stage} document is missing required keys: {Keys}.")]
+  public static partial void LogExpMissingKeys(this ILogger logger, string stage, string keys);
+
+  /// <summary>Logs a request that failed before any response arrived (refused, reset, or timed out).</summary>
+  [LoggerMessage(
+    EventId = 410_303,
+    Level = LogLevel.Warning,
+    Message = "exp {Stage} request failed before a response arrived: {Reason}.")]
+  public static partial void LogExpTransportFailure(this ILogger logger, string stage, string reason);
 
   #endregion
 }
