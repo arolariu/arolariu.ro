@@ -8,12 +8,17 @@ import {describe, expect, it} from "vitest";
 import {describeConfigurationFailure, ExpReadRefusedError, isExchangeWideStatus, isRecord} from "./failure";
 
 describe("isRecord", () => {
-  it.each([[{}, true], [{a: 1}, true], [[], false], [null, false], ["text", false], [42, false], [undefined, false]])(
-    "classifies %j as %s",
-    (value, expected) => {
-      expect(isRecord(value)).toBe(expected);
-    },
-  );
+  it.each([
+    [{}, true],
+    [{a: 1}, true],
+    [[], false],
+    [null, false],
+    ["text", false],
+    [42, false],
+    [undefined, false],
+  ])("classifies %j as %s", (value, expected) => {
+    expect(isRecord(value)).toBe(expected);
+  });
 });
 
 describe("describeConfigurationFailure", () => {

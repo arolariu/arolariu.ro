@@ -37,7 +37,10 @@ function instanceNonce(): string {
 /** Keeps visible ASCII only and bounds the length, so a header value cannot inject a line into exp's logs. */
 function sanitizeHeaderValue(value: string): string {
   // eslint-disable-next-line no-control-regex -- intentionally removes control characters and anything outside printable ASCII
-  return value.replaceAll(/[^\u0020-\u007E]/gu, "").trim().slice(0, MAX_HEADER_VALUE_LENGTH);
+  return value
+    .replaceAll(/[^\u0020-\u007E]/gu, "")
+    .trim()
+    .slice(0, MAX_HEADER_VALUE_LENGTH);
 }
 
 /**
@@ -49,7 +52,10 @@ function sanitizeHeaderValue(value: string): string {
 export function resolveExpIdentity(env: Readonly<Record<string, string | undefined>>): ExpClientIdentity {
   const version = sanitizeHeaderValue(env["COMMIT_SHA"] ?? "") || "dev";
   const nonce = instanceNonce();
-  const host = hostname().replaceAll(/[^A-Za-z0-9._-]/gu, "-").slice(0, MAX_HEADER_VALUE_LENGTH - nonce.length - 1) || "host";
+  const host =
+    hostname()
+      .replaceAll(/[^A-Za-z0-9._-]/gu, "-")
+      .slice(0, MAX_HEADER_VALUE_LENGTH - nonce.length - 1) || "host";
 
   return {name: "website-server", version, instance: `${host}-${nonce}`};
 }

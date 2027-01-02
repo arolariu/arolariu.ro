@@ -110,7 +110,8 @@ function parseRunTimeDocument(payload: unknown): ExpRunTimeResult {
   }
 
   const published = payload["refreshIntervalSeconds"];
-  const refreshIntervalSeconds = typeof published === "number" && Number.isFinite(published) && published > 0 ? published : DEFAULT_REFRESH_INTERVAL_SECONDS;
+  const refreshIntervalSeconds =
+    typeof published === "number" && Number.isFinite(published) && published > 0 ? published : DEFAULT_REFRESH_INTERVAL_SECONDS;
   return {kind: "document", config, refreshIntervalSeconds};
 }
 
@@ -136,7 +137,8 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
   const callFetch: typeof fetch = options.fetchImpl ?? ((input, init) => fetch(input, init));
   const injectTraceHeaders = options.injectTraceHeaders ?? injectTraceContextHeaders;
   const sleep = options.sleep ?? sleepFor;
-  const getBearerToken = options.getBearerToken ?? (async (signal?: AbortSignal) => (settings.useAzureAuth ? acquireAzureToken(signal) : ""));
+  const getBearerToken =
+    options.getBearerToken ?? (async (signal?: AbortSignal) => (settings.useAzureAuth ? acquireAzureToken(signal) : ""));
   const baseUrl = settings.baseUrl.replace(/\/$/u, "");
 
   async function buildHeaders(signal?: AbortSignal): Promise<Record<string, string>> {
@@ -196,11 +198,14 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
       addSpanEvent("exp.config.fetch.start", {key});
 
       const headers = await buildHeaders();
-      const response = await callFetch(`${baseUrl}/api/v1/config?name=${encodeURIComponent(key)}&label=${encodeURIComponent(settings.label)}`, {
-        cache: "no-store",
-        headers,
-        signal: AbortSignal.timeout(settings.configFetchTimeoutMs),
-      });
+      const response = await callFetch(
+        `${baseUrl}/api/v1/config?name=${encodeURIComponent(key)}&label=${encodeURIComponent(settings.label)}`,
+        {
+          cache: "no-store",
+          headers,
+          signal: AbortSignal.timeout(settings.configFetchTimeoutMs),
+        },
+      );
 
       if (!response.ok) {
         addSpanEvent("exp.config.fetch.error", {key, status: response.status});

@@ -24,7 +24,10 @@ export type ExpClientIdentity = Readonly<{
 const MAX_HEADER_VALUE_LENGTH = 64;
 
 function sanitize(value: string): string {
-  return value.replaceAll(/[^\u0020-\u007E]/gu, "").trim().slice(0, MAX_HEADER_VALUE_LENGTH);
+  return value
+    .replaceAll(/[^\u0020-\u007E]/gu, "")
+    .trim()
+    .slice(0, MAX_HEADER_VALUE_LENGTH);
 }
 
 /**

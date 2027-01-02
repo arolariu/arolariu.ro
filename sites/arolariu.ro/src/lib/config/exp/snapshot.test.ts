@@ -108,7 +108,9 @@ describe("validateRunTimeConfig", () => {
   it("rejects an absent key and names it", () => {
     const {"Auth:JWT:Issuer": _omitted, ...rest} = baseConfig;
 
-    expect(validateRunTimeConfig(rest, "DEVELOPMENT")).toBe("Missing private runtime configuration: Auth:JWT:Issuer. Configure the DEVELOPMENT label in exp.");
+    expect(validateRunTimeConfig(rest, "DEVELOPMENT")).toBe(
+      "Missing private runtime configuration: Auth:JWT:Issuer. Configure the DEVELOPMENT label in exp.",
+    );
   });
 });
 
