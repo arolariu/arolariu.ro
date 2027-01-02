@@ -1,0 +1,17 @@
+{
+  "contractVersion": "1",
+  "version": "f2a040a3b93c",
+  "refreshIntervalSeconds": 300,
+  "fetchedAt": "2027-01-02T01:22:34.820787+00:00",
+  "target": "website",
+  "config": {
+    "Auth:Clerk:PublishableKey": "pk_test_placeholder",
+    "Auth:JWT:Issuer": "https://localhost:5000",
+    "Auth:JWT:Audience": "https://localhost:3000",
+    "Endpoints:Service:Api": "https://localhost:5000",
+    "Endpoints:Storage:Blob": "http://127.0.0.1:10000",
+    "Site:Environment": "Development",
+    "Site:Name": "dev.arolariu.ro",
+    "Site:Url": "http://localhost:3000"
+  }
+}

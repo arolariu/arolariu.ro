@@ -1,0 +1,10 @@
+{
+  "contractVersion": "1",
+  "version": "e190e5cbc57a",
+  "refreshIntervalSeconds": 300,
+  "fetchedAt": "2027-01-02T01:22:34.828633+00:00",
+  "target": "api",
+  "config": {
+    "Endpoints:Observability:Telemetry": "https://telemetry.invalid"
+  }
+}
