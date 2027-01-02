@@ -61,13 +61,13 @@ public static class WebApplicationBuilderExtensions
     var configuration = builder.Configuration;
     var services = builder.Services;
 
-    services.AddDbContext<AuthDbContext>(options =>
+    services.AddDbContext<AuthDbContext>((serviceProvider, options) =>
     {
-      using ServiceProvider optionsManager = builder.Services.BuildServiceProvider();
-      string connectionString = new string(optionsManager
-                    .GetRequiredService<IOptionsManager>()
-                    .GetApplicationOptions()
-                    .SqlConnectionString);
+      // Resolved from the application container on every context, so a connection string that exp changes is used by the next context.
+      string connectionString = serviceProvider
+        .GetRequiredService<IOptionsManager>()
+        .GetApplicationOptions()
+        .SqlConnectionString;
 
       options.UseSqlServer(connectionString, sqlServerOptions => sqlServerOptions.EnableRetryOnFailure(
           maxRetryCount: 5,
@@ -113,91 +113,84 @@ public static class WebApplicationBuilderExtensions
       options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
     });
 
-    // Build the service provider ONCE so the JWT resolver closures can resolve
-    // IOptionsManager without constructing a new DI container per token validation.
-    var resolverProvider = builder.Services.BuildServiceProvider();
-
     services.AddAuthentication(authOptions =>
     {
       authOptions.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
       authOptions.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
       authOptions.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
-    }).AddJwtBearer(jwtOptions =>
-    {
-      // Use dynamic delegates so JWT validation always reads the latest
-      // configuration from the refreshed AzureOptions snapshot. The ConfigRefreshHostedService
-      // swaps AzureOptions atomically, so these callbacks pick up changes automatically.
-      // Delegates avoid mutating the shared TokenValidationParameters instance,
-      // which would be a data-race under concurrent token validations.
-      jwtOptions.TokenValidationParameters = new()
+    }).AddJwtBearer();
+
+    // The validators read the application container's IOptionsManager, whose options monitor the exp refresh service
+    // swaps, so a rotated secret, issuer, or audience applies to the next token without a restart. Building a second
+    // container here would give the callbacks their own options cache that the refresh never reaches.
+    // Delegates avoid mutating the shared TokenValidationParameters instance, which would be a data-race under
+    // concurrent token validations.
+    services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+      .Configure<IOptionsManager, ILoggerFactory>((jwtOptions, optionsManager, loggerFactory) =>
       {
-        ValidateIssuer = true,
-        ValidateAudience = true,
-        ValidateLifetime = true,
-        ValidateIssuerSigningKey = true,
+        var jwtLogger = loggerFactory.CreateLogger("arolariu.Backend.Core.Auth");
 
-        IssuerSigningKeyResolver = (token, securityToken, kid, validationParameters) =>
+        jwtOptions.TokenValidationParameters = new()
         {
-          var optionsManager = resolverProvider.GetRequiredService<IOptionsManager>();
-          var secret = optionsManager.GetApplicationOptions().JwtSecret;
+          ValidateIssuer = true,
+          ValidateAudience = true,
+          ValidateLifetime = true,
+          ValidateIssuerSigningKey = true,
 
-          if (string.IsNullOrWhiteSpace(secret))
+          IssuerSigningKeyResolver = (token, securityToken, kid, validationParameters) =>
           {
-            var jwtLogger = resolverProvider.GetRequiredService<ILoggerFactory>().CreateLogger("arolariu.Backend.Core.Auth");
-            jwtLogger.LogJwtSecretMissing();
-            AuthMetrics.RecordJwtFailure("missing_secret");
-            return [];
-          }
+            var secret = optionsManager.GetApplicationOptions().JwtSecret;
 
-          return [new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret))];
-        },
+            if (string.IsNullOrWhiteSpace(secret))
+            {
+              jwtLogger.LogJwtSecretMissing();
+              AuthMetrics.RecordJwtFailure("missing_secret");
+              return [];
+            }
 
-        IssuerValidator = (issuer, securityToken, validationParameters) =>
-        {
-          var optionsManager = resolverProvider.GetRequiredService<IOptionsManager>();
-          var expectedIssuer = optionsManager.GetApplicationOptions().JwtIssuer;
+            return [new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret))];
+          },
 
-          if (string.IsNullOrWhiteSpace(expectedIssuer))
+          IssuerValidator = (issuer, securityToken, validationParameters) =>
           {
-            expectedIssuer = "arolariu.ro";
-            var jwtLogger = resolverProvider.GetRequiredService<ILoggerFactory>().CreateLogger("arolariu.Backend.Core.Auth");
-            jwtLogger.LogJwtIssuerFallback(expectedIssuer);
-          }
+            var expectedIssuer = optionsManager.GetApplicationOptions().JwtIssuer;
 
-          if (string.Equals(issuer, expectedIssuer, StringComparison.Ordinal))
+            if (string.IsNullOrWhiteSpace(expectedIssuer))
+            {
+              expectedIssuer = "arolariu.ro";
+              jwtLogger.LogJwtIssuerFallback(expectedIssuer);
+            }
+
+            if (string.Equals(issuer, expectedIssuer, StringComparison.Ordinal))
+            {
+              return issuer;
+            }
+
+            jwtLogger.LogJwtIssuerValidationFailed(issuer, expectedIssuer);
+            AuthMetrics.RecordJwtFailure("invalid_issuer");
+            throw new SecurityTokenInvalidIssuerException($"Invalid issuer: '{issuer}'.");
+          },
+
+          AudienceValidator = (audiences, securityToken, validationParameters) =>
           {
-            return issuer;
-          }
+            var expectedAudience = optionsManager.GetApplicationOptions().JwtAudience;
 
-          var failLogger = resolverProvider.GetRequiredService<ILoggerFactory>().CreateLogger("arolariu.Backend.Core.Auth");
-          failLogger.LogJwtIssuerValidationFailed(issuer, expectedIssuer);
-          AuthMetrics.RecordJwtFailure("invalid_issuer");
-          throw new SecurityTokenInvalidIssuerException($"Invalid issuer: '{issuer}'.");
-        },
+            if (string.IsNullOrWhiteSpace(expectedAudience))
+            {
+              expectedAudience = "arolariu.ro";
+              jwtLogger.LogJwtAudienceFallback(expectedAudience);
+            }
 
-        AudienceValidator = (audiences, securityToken, validationParameters) =>
-        {
-          var optionsManager = resolverProvider.GetRequiredService<IOptionsManager>();
-          var expectedAudience = optionsManager.GetApplicationOptions().JwtAudience;
-
-          if (string.IsNullOrWhiteSpace(expectedAudience))
-          {
-            expectedAudience = "arolariu.ro";
-            var jwtLogger = resolverProvider.GetRequiredService<ILoggerFactory>().CreateLogger("arolariu.Backend.Core.Auth");
-            jwtLogger.LogJwtAudienceFallback(expectedAudience);
-          }
-
-          var isValid = audiences?.Contains(expectedAudience, StringComparer.Ordinal) is true;
-          if (!isValid)
-          {
-            var failLogger = resolverProvider.GetRequiredService<ILoggerFactory>().CreateLogger("arolariu.Backend.Core.Auth");
-            failLogger.LogJwtAudienceValidationFailed(expectedAudience);
-            AuthMetrics.RecordJwtFailure("invalid_audience");
-          }
-          return isValid;
-        },
-      };
-    });
+            var isValid = audiences?.Contains(expectedAudience, StringComparer.Ordinal) is true;
+            if (!isValid)
+            {
+              jwtLogger.LogJwtAudienceValidationFailed(expectedAudience);
+              AuthMetrics.RecordJwtFailure("invalid_audience");
+            }
+            return isValid;
+          },
+        };
+      });
     services.AddAuthorization();
   }
 }
