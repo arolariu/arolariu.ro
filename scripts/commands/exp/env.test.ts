@@ -13,6 +13,7 @@ import {HttpClient, HttpClientError, HttpClientResponse} from "effect/http";
 import {TestClock} from "effect/testing";
 import {afterEach, describe, expect, it, vi} from "vitest";
 
+import packageJson from "../../../package.json" with {type: "json"};
 import {effectTest, makeTestLayer, type TestHarness} from "../../platform/testing.ts";
 import {
   defaultExpLabel,
@@ -131,9 +132,35 @@ describe("fetchWebsiteBuildEnvironment", () => {
           yield* fetchWebsiteBuildEnvironment("DEVELOPMENT");
 
           // Assert
-          expect(harness.httpCalls().map((request) => ({method: request.method, url: request.url, headers: request.headers}))).toEqual([
-            {method: "GET", url: `${LOCAL_EXP}${BUILD_TIME_PATH}&label=DEVELOPMENT`, headers: {"x-exp-target": "website"}},
-          ]);
+          const [call, ...others] = harness.httpCalls();
+          expect(others).toEqual([]);
+          expect({method: call?.method, url: call?.url}).toEqual({method: "GET", url: `${LOCAL_EXP}${BUILD_TIME_PATH}&label=DEVELOPMENT`});
+          expect(call?.headers["x-exp-target"]).toBe("website");
+          expect(call?.headers["authorization"]).toBeUndefined();
+        }),
+      harness.layer,
+    );
+  }
+
+  {
+    const harness = expHarness(JSON.stringify({config: publicConfig}), {expUrl: LOCAL_EXP});
+    effectTest(
+      "identifies_the_launcher_to_exp_with_a_fresh_request_id_per_request",
+      () =>
+        Effect.gen(function* () {
+          // Act
+          yield* fetchWebsiteBuildEnvironment("DEVELOPMENT");
+          yield* fetchWebsiteBuildEnvironment("DEVELOPMENT");
+
+          // Assert
+          const [first, second] = harness.httpCalls();
+          expect(first?.headers["x-exp-client"]).toBe("website-build");
+          expect(first?.headers["x-exp-version"]).toBe(packageJson.version);
+          expect(first?.headers["x-exp-instance"]).toMatch(/^local-[0-9a-f]{8}$/u);
+          expect(first?.headers["user-agent"]).toBe(`website-build/${packageJson.version}`);
+          expect(first?.headers["x-request-id"]).toMatch(/^[0-9a-f]{32}$/u);
+          expect(second?.headers["x-request-id"]).toMatch(/^[0-9a-f]{32}$/u);
+          expect(second?.headers["x-request-id"]).not.toBe(first?.headers["x-request-id"]);
         }),
       harness.layer,
     );

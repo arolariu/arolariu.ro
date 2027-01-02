@@ -11,6 +11,7 @@ internal sealed record LocalIdentityOptions(
   string Secret,
   string SwaggerOrigin)
 {
+  private static readonly ExpClientIdentity Identity = ExpClientIdentity.ForLocalIdentities();
   internal static void RequireLoopbackBinding(string? urls)
   {
     if (string.IsNullOrWhiteSpace(urls))
@@ -54,6 +55,7 @@ internal sealed record LocalIdentityOptions(
       HttpMethod.Get,
       $"/api/v1/config?name={Uri.EscapeDataString(key)}");
     request.Headers.Add("X-Exp-Target", "api");
+    Identity.ApplyTo(request.Headers);
 
     using HttpResponseMessage response = await exp
       .SendAsync(request, cancellationToken)

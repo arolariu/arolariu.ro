@@ -43,6 +43,27 @@ public sealed class LocalIdentityOptionsTests
       handler.Requests.Select(request => System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["name"]).ToArray());
   }
 
+  /// <summary>Verifies every request names the client, its version and instance, and carries a fresh request id.</summary>
+  [TestMethod]
+  public async Task LoadAsync_SendsIdentityHeadersAndAFreshRequestId()
+  {
+    using var handler = new StubExpHandler(StubExpHandler.ValidJwtValues);
+    using var exp = new HttpClient(handler, disposeHandler: false) { BaseAddress = ExpUrl };
+
+    _ = await LocalIdentityOptions.LoadAsync(exp, "http://localhost:5000", CancellationToken.None);
+
+    Assert.HasCount(3, handler.Requests);
+    foreach (HttpRequestMessage request in handler.Requests)
+    {
+      Assert.AreEqual("local-identities", request.Headers.GetValues("X-Exp-Client").Single());
+      Assert.IsFalse(string.IsNullOrWhiteSpace(request.Headers.GetValues("X-Exp-Version").Single()));
+      Assert.IsFalse(string.IsNullOrWhiteSpace(request.Headers.GetValues("X-Exp-Instance").Single()));
+      StringAssert.StartsWith(request.Headers.UserAgent.ToString(), "local-identities/");
+      StringAssert.Matches(request.Headers.GetValues("X-Request-Id").Single(), new System.Text.RegularExpressions.Regex("^[0-9a-f]{32}$"));
+    }
+    Assert.HasCount(3, handler.Requests.Select(request => request.Headers.GetValues("X-Request-Id").Single()).Distinct().ToArray());
+  }
+
   /// <summary>Verifies a blank value is rejected and the offending key is named.</summary>
   [TestMethod]
   [DataRow("Auth:JWT:Issuer", "")]

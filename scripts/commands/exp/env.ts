@@ -18,6 +18,7 @@ import {Environment} from "../../platform/Environment.ts";
 import {readBoundedText} from "../../platform/Http.ts";
 import {Sink} from "../../platform/Output.ts";
 import {ExpBuildConfigurationInvalid, ExpUnavailable} from "./errors.ts";
+import {expIdentityHeaders, resolveLauncherIdentity} from "./identity.ts";
 
 /** App Configuration label an exp document is read from. */
 export type ExpLabel = "DEVELOPMENT" | "PRODUCTION";
@@ -203,7 +204,11 @@ export function fetchWebsiteBuildEnvironment(
     const token = new URL(baseUrl).origin === AZURE_EXP_ORIGIN ? yield* acquireBearerToken(environment.isCI) : undefined;
 
     const url = `${baseUrl}${BUILD_TIME_PATH}&label=${label}`;
-    const request = HttpClientRequest.get(url, {headers: {"X-Exp-Target": "website"}});
+    const nonce = yield* Effect.sync(() => globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 8));
+    const requestId = yield* Effect.sync(() => globalThis.crypto.randomUUID().replaceAll("-", ""));
+    const request = HttpClientRequest.get(url, {
+      headers: {"X-Exp-Target": "website", ...expIdentityHeaders(resolveLauncherIdentity(environment.variables, nonce), requestId)},
+    });
     // A transport failure or a timeout may pass on the next attempt.
     const unavailable = (error: {readonly message: string}): ExpUnavailable =>
       new ExpUnavailable({message: `exp request to ${url} failed: ${error.message}`, retryable: true});
