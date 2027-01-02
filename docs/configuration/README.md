@@ -53,7 +53,9 @@ Every key is either **run-time** or **build-time**, and exp publishes which. The
 - **API build-time key:** `Endpoints:Observability:Telemetry`, because tracing, metering, and logging exporters are wired once at startup.
   It must be present in exp, but an empty value is accepted and simply runs the API without an exporter; every run-time key needs a real
   value.
-- **Website build-time keys baked by the launcher:** `Site:Environment`, `Site:Name`, `Site:Url`, `Auth:Clerk:PublishableKey`.
+- **Website build-time keys baked by the launcher:** `Site:Environment`, `Site:Name`, `Site:Url`, `Auth:Clerk:PublishableKey`. The document
+  also lists `Auth:JWT:Issuer`, `Auth:JWT:Audience`, `Endpoints:Service:Api`, and `Endpoints:Storage:Blob`; the launcher ignores them and
+  the running website reads them live, so an edit to one of them needs no rebuild and the **Applies** column reports it as live.
 
 > **Run-time values update in place. Build-time values need a restart (API) or a rebuild (website).**
 
@@ -104,7 +106,7 @@ that, and a forged `X-Exp-Client` gets exactly the answer the same request witho
 characters), tracks at most 32 names (overflow is `other`) and 64 client records, and shows them in three places: one structured log line
 per request (no values; the stage is `run-time`, `build-time`, `config`, or `other`), `/api/health` (`connectedClients`,
 `configResponsesByClient`), and the **Connected clients** table on `/admin`. The log line covers every request, including rejected ones,
-which is how a refused caller is diagnosed; the health counters and the table record only requests exp served (status below 400), so an
+which is how a refused caller is diagnosed; the health counters and the table record only requests exp served (answered `2xx`), so an
 unauthenticated caller cannot fill them. Each exp process shows only what it saw.
 
 ### Outcomes
@@ -191,6 +193,11 @@ snapshot by an exp that is mid-refresh. Any instance that started earlier, or th
 3, or a restart once exp has published the edit.
 
 To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` (see [Running it](#running-it)).
+
+The local Swagger identity service (`local-identities`) is the exception to "live": it reads `Auth:JWT:Secret`, `Auth:JWT:Issuer`, and
+`Auth:JWT:Audience` from exp once, when it starts, and keeps minting persona tokens with them. After you change any of the three locally,
+restart that resource (from the Aspire dashboard, or with `aspire resource <name> restart`, the name as listed by `aspire describe`), or the
+API will reject the persona tokens it mints until you do.
 
 ## Adding a key
 

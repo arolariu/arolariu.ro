@@ -1,6 +1,7 @@
 namespace arolariu.Backend.Common.Configuration.Exp;
 
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -92,8 +93,7 @@ public static class LiveClientExtensions
 /// Reads are lock-free while the fingerprint is unchanged. A change takes a lock so that requests arriving together share
 /// one rebuild. The replaced client is disposed after a grace period so requests that already hold it can finish, and not
 /// before every lease on it has been released, so a long unit of work never loses its client mid-way. Shutdown disposes the
-/// current client and every replaced client still inside its grace period, leased or not; a replaced client whose grace already
-/// ended is disposed when its last lease is released, so a lease that is never released keeps it for the life of the process.
+/// current client and every replaced client, leased or not, so a lease that is never released cannot outlive the host.
 /// </para>
 /// <para>
 /// A failed rebuild keeps serving the previous client and is retried after a backoff rather than on every read. The log
@@ -120,6 +120,9 @@ internal sealed class LiveClient<T>(
   private readonly Lock _gate = new();
   private readonly CancellationTokenSource _shutdown = new();
   private volatile Entry? _entry;
+
+  // Replaced clients not yet disposed, so shutdown can reach one that a lease kept alive past its grace period.
+  private readonly ConcurrentDictionary<Entry, byte> _replaced = new();
   private string? _failedFingerprint;
   private DateTimeOffset _retryAfter;
   private int _disposed;
@@ -235,11 +238,17 @@ internal sealed class LiveClient<T>(
   {
     if (entry.Release())
     {
-      DisposeClient(entry.Client);
+      DisposeReplaced(entry);
     }
   }
 
-  /// <summary>Disposes the current client and every replaced client still waiting out its grace period.</summary>
+  private void DisposeReplaced(Entry entry)
+  {
+    _replaced.TryRemove(entry, out _);
+    DisposeClient(entry.Client);
+  }
+
+  /// <summary>Disposes the current client and every replaced client, whether it is waiting out its grace period or still leased.</summary>
   public void Dispose()
   {
     if (Interlocked.Exchange(ref _disposed, 1) == 1)
@@ -256,6 +265,15 @@ internal sealed class LiveClient<T>(
       if (_entry is { } current && current.Retire(force: true))
       {
         DisposeClient(current.Client);
+      }
+
+      // A replaced client whose grace ended while a lease held it is no longer waiting on a timer, so it is disposed here.
+      foreach (var replaced in _replaced.Keys)
+      {
+        if (replaced.Retire(force: true))
+        {
+          DisposeReplaced(replaced);
+        }
       }
     }
   }
@@ -303,6 +321,7 @@ internal sealed class LiveClient<T>(
       if (previous is not null)
       {
         logger.LogLiveClientRebuilt(typeof(T).Name);
+        _replaced.TryAdd(previous, 0);
         _ = RetireAsync(previous);
       }
 
@@ -326,7 +345,7 @@ internal sealed class LiveClient<T>(
 
     if (entry.Retire(force: shuttingDown))
     {
-      DisposeClient(entry.Client);
+      DisposeReplaced(entry);
     }
   }
 

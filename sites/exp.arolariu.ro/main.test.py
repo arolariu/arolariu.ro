@@ -295,6 +295,27 @@ class TestClientAttribution:
         assert body["configResponsesByClient"] == {"website-build": 1}
         assert [entry["name"] for entry in body["connectedClients"]] == ["website-build"]
 
+    def test_redirects_never_use_up_the_client_name_table(self, client: TestClient, monkeypatch) -> None:
+        # A trailing slash is redirected by the router before any authorization runs, so it is answered for anyone.
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CALLER_API_IDS", "api-1")
+        monkeypatch.setenv("EXP_CALLER_WEBSITE_IDS", "website-1")
+        for index in range(40):
+            redirected = client.get(
+                "/api/v1/build-time/",
+                params={"for": "website"},
+                headers={"X-Exp-Client": f"probe-{index:02d}"},
+                follow_redirects=False,
+            )
+            assert 300 <= redirected.status_code < 400
+
+        monkeypatch.setenv("INFRA", "local")
+        _get_build_time(client, _CLIENT_HEADERS)
+
+        body = client.get("/api/health").json()
+        assert body["configResponsesByClient"] == {"website-build": 1}
+        assert [entry["name"] for entry in body["connectedClients"]] == ["website-build"]
+
     def test_forged_client_header_does_not_change_the_response_or_status(self, client: TestClient) -> None:
         plain = _get_build_time(client)
         forged = _get_build_time(client, {"X-Exp-Client": "evil-client", "X-Exp-Version": "666", "X-Exp-Instance": "x"})

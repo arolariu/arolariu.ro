@@ -278,6 +278,18 @@ describe("createExpClient.fetchConfigPayload", () => {
     await expect(client.fetchConfigPayload("Some:Key")).rejects.toThrow("Invalid config response payload for key 'Some:Key'.");
   });
 
+  it("does not let a body that is not JSON put its text into the failure, which a span records", async () => {
+    // JSON.parse quotes the start of the text it could not parse, so that message must never escape.
+    const {fetchImpl} = recordingFetch(() => new Response("sentinel-secret-value is not json", {status: 200}));
+    const client = createExpClient({settings, identity, fetchImpl});
+
+    const failure: unknown = await client.fetchConfigPayload("Some:Key").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("Invalid config response payload for key 'Some:Key'.");
+    expect((failure as Error).cause).toBeUndefined();
+  });
+
   it("gives up on a key whose token never arrives once the authentication deadline passes", async () => {
     const {fetchImpl, calls} = recordingFetch(() => jsonResponse({}));
     const getBearerToken = (signal?: AbortSignal): Promise<string> =>

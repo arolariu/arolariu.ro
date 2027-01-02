@@ -153,6 +153,14 @@ _STARTUP_ONLY_RUNTIME_KEYS: Final[dict[str, tuple[str, ...]]] = {
     "Auth:Clerk:SecretKey": ("website",),
 }
 
+# The website's build-time document lists more keys than a build uses. The launcher (`BUILD_TIME_KEYS` in
+# scripts/commands/exp/env.ts) bakes only these four into the bundle; the running server reads every other key of that
+# document live from its run-time snapshot. Only these need a rebuild, so only these are reported as such. A target
+# without an entry reads its whole build-time document once at startup (the API). Keep this in step with the launcher.
+_BAKED_BUILD_TIME_KEYS: Final[dict[str, tuple[str, ...]]] = {
+    "website": ("Auth:Clerk:PublishableKey", "Site:Environment", "Site:Name", "Site:Url"),
+}
+
 _TARGET_INDEXES: Final[dict[str, TargetConfigIndex]] = {
     "api": _build_index(
         target="api",
@@ -390,14 +398,15 @@ def get_config_registry() -> dict[str, ConfigValueDefinition]:
 def get_build_time_targets_by_key() -> dict[str, tuple[str, ...]]:
     """Return, per key, the targets that read it when they are built or started rather than live.
 
-    A target listed here gets an edit only after a restart or rebuild: either its build-time document carries the key,
-    or it is one of the few run-time keys a consumer reads once per process (``_STARTUP_ONLY_RUNTIME_KEYS``). Every
-    other consumer of a key picks an edit up live. Keys no one reads at startup are absent.
+    A target listed here gets an edit only after a restart or rebuild: the keys it bakes or reads once at startup from
+    its build-time document (``_BAKED_BUILD_TIME_KEYS``), or one of the few run-time keys a consumer reads once per
+    process (``_STARTUP_ONLY_RUNTIME_KEYS``). Every other consumer of a key picks an edit up live. Keys no one reads at
+    startup are absent.
     """
 
     targets_by_key: dict[str, list[str]] = {}
     for target, index in _TARGET_INDEXES.items():
-        for key in index.build_time_keys:
+        for key in _BAKED_BUILD_TIME_KEYS.get(target, index.build_time_keys):
             targets_by_key.setdefault(key, []).append(target)
 
     for key, targets in _STARTUP_ONLY_RUNTIME_KEYS.items():

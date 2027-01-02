@@ -219,7 +219,7 @@ Easy Auth principal ID; in local/proxy mode they fall back to labels such as `lo
 `configResponsesByClient` and `connectedClients` attribute traffic to the **self-asserted** identity a client sends in `X-Exp-Client`,
 `X-Exp-Version`, and `X-Exp-Instance` (see [How configuration works](../../docs/configuration/README.md#headers)). The name must match
 `^[a-z][a-z0-9-]{1,39}$` or it is recorded as `unknown` (so is the reserved name `other`, which only ever means overflow); at most 32 names
-are tracked (further names are counted as `other`) and at most 64 client records are kept. Only requests exp served (status below 400) are
+are tracked (further names are counted as `other`) and at most 64 client records are kept. Only requests exp served (answered `2xx`) are
 recorded and counted, so rejected or anonymous requests can neither fill the registry nor use up the 32 names; they still appear in the
 `config_request` log line. The identity is attribution only: it never changes what a caller may read, and unlike the caller keys above it is
 not authenticated. `/api/health` is excluded from Easy Auth, so `connectedClients` is publicly readable: it carries labels and counts only

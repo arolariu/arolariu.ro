@@ -144,6 +144,16 @@ class TestCatalogApiStageSplit:
         assert targets["Auth:Clerk:SecretKey"] == ("website",)
         assert targets["Auth:Clerk:PublishableKey"] == ("website",)
 
+    def test_build_time_targets_by_key_omits_keys_the_running_website_reads_live(self):
+        # The website's build-time document also lists these, but the launcher bakes only four values; the running
+        # server reads the rest from its live snapshot, so an edit needs no rebuild.
+        targets = catalog.get_build_time_targets_by_key()
+
+        for key in ("Auth:JWT:Issuer", "Auth:JWT:Audience", "Endpoints:Service:Api", "Endpoints:Storage:Blob"):
+            assert key not in targets
+        for key in ("Auth:Clerk:PublishableKey", "Site:Environment", "Site:Name", "Site:Url"):
+            assert targets[key] == ("website",)
+
 
 class TestConfigRegistry:
     def test_shared_auth_secret_is_registered_for_both_targets(self):

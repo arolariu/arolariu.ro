@@ -323,6 +323,27 @@ public sealed class LiveClientTests
     Assert.IsTrue(SpinWait.SpinUntil(() => leased.IsDisposed, TimeSpan.FromSeconds(15)), "releasing the last lease disposes the retired client");
   }
 
+  /// <summary>A replaced client whose grace already ended while a unit of work still leased it is disposed at shutdown, not left to the process exit.</summary>
+  [TestMethod]
+  public void Dispose_ReplacedClientStillLeasedAfterItsGrace_DisposesIt()
+  {
+    using var harness = new OptionsHarness();
+    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0), grace: TimeSpan.FromMilliseconds(200));
+    var lease = live.Acquire();
+    var leased = lease.Client;
+    ChangeNoSql(harness, "nosql-2");
+    var unleased = live.Current;
+    ChangeNoSql(harness, "nosql-3");
+    _ = live.Current;
+    Assert.IsTrue(SpinWait.SpinUntil(() => unleased.IsDisposed, TimeSpan.FromSeconds(15)), "the grace period must have ended for both replaced clients");
+    Assert.IsFalse(leased.IsDisposed, "the lease keeps the replaced client past its grace");
+
+    live.Dispose();
+
+    Assert.IsTrue(leased.IsDisposed, "shutdown disposes a replaced client that is still leased");
+    lease.Dispose();
+  }
+
   /// <summary>Several units of work can lease the same client; it is disposed only after the last one lets go, and a double release counts once.</summary>
   [TestMethod]
   public void Acquire_TwoLeases_DisposeOnlyAfterTheLastIsReleased()

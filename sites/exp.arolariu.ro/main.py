@@ -102,7 +102,8 @@ def _record_config_request(request: Request, request_id: str, status_code: int) 
 
     Only names and labels are logged, never configuration values. The identity is sanitized and bounded by
     ``runtime.clients``, so a hostile header cannot forge a log line or grow memory. The registry, counters, and the
-    bounded name table only see requests that were served: the identity is self-asserted, so counting rejected requests
+    bounded name table only see requests that were served (answered with a document): the identity is self-asserted, so
+    counting rejected or redirected requests (the router redirects a trailing slash before any authorization runs)
     would let an anonymous caller evict real instances or fold real clients into ``other``. Rejected requests are
     still logged under their sanitized name, which is how they are diagnosed.
     """
@@ -114,7 +115,7 @@ def _record_config_request(request: Request, request_id: str, status_code: int) 
     target = resolve_request_target(request)
     segment = request.url.path.rstrip("/").rsplit("/", 1)[-1]
     stage = segment if segment in _CONFIG_STAGES else "other"
-    served = status_code < 400
+    served = status_code < 300
     if served:
         record_client_request(identity, target=target, stage=stage)
     logger.info(

@@ -221,7 +221,14 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
         throw new Error(`Failed to fetch config '${key}' (status=${response.status}).`);
       }
 
-      const payload: unknown = await response.json();
+      // JSON.parse quotes the start of the text it could not parse, so a body that is not JSON is reported without it;
+      // an abort while reading (the deadline) is not a parse failure and passes through.
+      const payload: unknown = await response.json().catch((error: unknown): never => {
+        if (!isRecord(error) || error["name"] !== "SyntaxError") throw error;
+        addSpanEvent("exp.config.fetch.invalid", {key});
+        logWithTrace("error", "Invalid config response payload from exp", {key}, "server");
+        throw new Error(`Invalid config response payload for key '${key}'.`);
+      });
       if (!isConfigValueResponse(payload)) {
         addSpanEvent("exp.config.fetch.invalid", {key});
         logWithTrace("error", "Invalid config response payload from exp", {key}, "server");
