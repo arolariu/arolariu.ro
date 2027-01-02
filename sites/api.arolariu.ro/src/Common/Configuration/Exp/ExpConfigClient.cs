@@ -11,6 +11,8 @@ using System.Threading.Tasks;
 
 using arolariu.Backend.Common.Telemetry.Tracing;
 
+using global::Azure.Identity;
+
 using Microsoft.Extensions.Logging;
 
 /// <summary>Reads configuration documents from exp and reports whether exp is reachable.</summary>
@@ -80,6 +82,11 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
       activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
       return false;
     }
+    catch (Exception ex) when (ex is AuthenticationFailedException or CredentialUnavailableException)
+    {
+      activity?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
+      return false;
+    }
     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
     {
       activity?.SetStatus(ActivityStatusCode.Error, "timeout");
@@ -128,6 +135,10 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
     catch (HttpRequestException ex)
     {
       return Transport(stage, ex.Message, activity);
+    }
+    catch (Exception ex) when (ex is AuthenticationFailedException or CredentialUnavailableException)
+    {
+      return Transport(stage, ex.GetType().Name, activity);
     }
     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
     {

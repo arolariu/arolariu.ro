@@ -75,6 +75,20 @@ public sealed class ExpKeysTests
     Assert.AreEqual("ocr-key", options.CognitiveServicesKey);
   }
 
+  /// <summary>A refresh works on a copy, so the instance consumers already hold is never mutated mid-use.</summary>
+  [TestMethod]
+  public void Clone_CopiesEveryPropertyIntoANewInstance()
+  {
+    var source = Current();
+
+    var copy = ExpKeys.Clone(source);
+
+    Assert.AreNotSame(source, copy);
+    Assert.AreEqual(0, ExpKeys.Diff(copy, ExpTestData.StartupValues().ToDictionary(pair => pair.Key, pair => pair.Value)).Count);
+    Assert.AreEqual("old-secret", copy.JwtSecret);
+    Assert.AreEqual("telemetry", copy.ApplicationInsightsEndpoint);
+  }
+
   /// <summary>Startup binds every option, using the empty string the options declare for a key exp did not supply.</summary>
   [TestMethod]
   public void ToConfigurationEntries_AbsentKeysBecomeEmptyStrings()

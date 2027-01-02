@@ -1,6 +1,7 @@
 namespace arolariu.Backend.Common.Configuration.Exp;
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,6 +18,11 @@ internal sealed record ExpRetryPolicy(int MaxAttempts, TimeSpan BaseDelay, doubl
 /// <summary>Retries one exp document read with exponential, jittered backoff.</summary>
 internal static class ExpRetry
 {
+  /// <summary>Returns a random sample in [0, 1) that spreads retry and poll timing.</summary>
+  /// <returns>The sample.</returns>
+  [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Jitter only spreads timing across callers; it is not a security decision.")]
+  internal static double NextJitter() => Random.Shared.NextDouble();
+
   /// <summary>
   /// Runs <paramref name="attempt"/> until it ends in anything other than <see cref="ExpReadOutcome.Unavailable"/>
   /// or the policy's attempts are used up.

@@ -150,5 +150,33 @@ public static partial class Log
     Message = "exp {Stage} request failed before a response arrived: {Reason}.")]
   public static partial void LogExpTransportFailure(this ILogger logger, string stage, string reason);
 
+  /// <summary>Logs the names of run-time keys a refresh changed in the live options. Names only, never values.</summary>
+  [LoggerMessage(
+    EventId = 410_310,
+    Level = LogLevel.Information,
+    Message = "exp run-time configuration changed; applied keys: {Keys}.")]
+  public static partial void LogExpRefreshApplied(this ILogger logger, string keys);
+
+  /// <summary>Logs build-time keys whose value in exp differs from what this process started with. Names only, never values.</summary>
+  [LoggerMessage(
+    EventId = 410_311,
+    Level = LogLevel.Warning,
+    Message = "exp build-time configuration changed for keys {Keys}; restart the API to apply it.")]
+  public static partial void LogExpRestartRequired(this ILogger logger, string keys);
+
+  /// <summary>Logs a refresh cycle that kept the last known good configuration because exp did not supply a usable document.</summary>
+  [LoggerMessage(
+    EventId = 410_312,
+    Level = LogLevel.Warning,
+    Message = "exp refresh failed ({Outcome}); keeping the last known good configuration. Consecutive failures: {Failures}.")]
+  public static partial void LogExpRefreshFailed(this ILogger logger, string outcome, int failures);
+
+  /// <summary>Logs an unexpected exception inside a refresh cycle, which is contained so the host keeps running.</summary>
+  [LoggerMessage(
+    EventId = 410_313,
+    Level = LogLevel.Error,
+    Message = "Unexpected failure during an exp refresh cycle; keeping the last known good configuration.")]
+  public static partial void LogExpRefreshCrashed(this ILogger logger, Exception exception);
+
   #endregion
 }

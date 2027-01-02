@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 
 using arolariu.Backend.Common.Configuration.Exp;
 
+using global::Azure.Identity;
+
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -143,6 +145,19 @@ public sealed class ExpConfigClientTests
   public async Task GetRunTimeAsync_ConnectionRefused_ReturnsUnavailable()
   {
     using var handler = new StubExpHandler(_ => throw new HttpRequestException("refused"));
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var document = await client.GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.Unavailable, document.Outcome);
+  }
+
+  /// <summary>A token that cannot be acquired (for example a managed identity that is not ready yet) is an outage, not a crash.</summary>
+  [TestMethod]
+  public async Task GetRunTimeAsync_CredentialUnavailable_ReturnsUnavailable()
+  {
+    using var handler = new StubExpHandler(_ => throw new CredentialUnavailableException("managed identity not ready"));
     using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
     var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
 
