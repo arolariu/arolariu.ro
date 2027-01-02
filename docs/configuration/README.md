@@ -219,7 +219,7 @@ those three keys; that consumer exists only in local development.
 
 - Aspire (`npm run dev -- --engine rancher`) starts the App Configuration emulator, then exp, which seeds the emulator from the gitignored
   `sites/exp.arolariu.ro/config.local.json` (it adds only the keys the emulator lacks, so admin edits survive restarts). Edit values at
-  `http://localhost:5002/admin`. See [infra/Local/readme.md](../../infra/Local/readme.md).
+  `https://127.0.0.1:5002/admin`. See [infra/Local/readme.md](../../infra/Local/readme.md).
 - To watch a change propagate in seconds instead of minutes under Aspire, set `EXP_CONFIG_REFRESH_INTERVAL_SECONDS=30` in the shell before
   `npm run dev`. exp publishes that as `refreshIntervalSeconds`, and the clients honor it within their 30 second to one hour bounds.
   Selfhost takes the value from `infra/Local/Storage/docker-compose.yml` instead.

@@ -89,7 +89,7 @@ only if it does not exist yet (this .NET call fails instead of replacing an exis
 race a process that creates the file in between):
 `[System.IO.File]::Copy("$PWD/sites/exp.arolariu.ro/config.local.example.json", "$PWD/sites/exp.arolariu.ro/config.local.json", $false)`,
 fill in your values, and run `npm run setup`, which reports a missing or incomplete file; afterwards edit values through the exp admin UI at
-`http://localhost:5002/admin`.
+`https://127.0.0.1:5002/admin`.
 
 > **Pressing F5 in VS Code / Visual Studio 2026** runs the same AppHost — the only difference is the IDE attaches a debugger.
 
@@ -113,7 +113,7 @@ Use these when narrowly iterating on a single service and you don't need cross-s
 | ------- | ---------------------- | ------------------------------------------------------ |
 | Website | https://localhost:3000 | ✅ Native, Turbopack hot reload                        |
 | API     | https://localhost:5000 | ✅ Native; resource restart or IDE-debugger Hot Reload |
-| exp     | http://localhost:5002  | ✅ Native, uvicorn --reload                            |
+| exp     | https://127.0.0.1:5002 | ✅ Native, uvicorn --reload                            |
 | CV      | http://localhost:4173  | ✅ Native, Vite HMR                                    |
 | docs    | http://localhost:3100  | ✅ Native, Docusaurus dev                              |
 | status  | http://localhost:3002  | ✅ Native, SvelteKit (AddViteApp)                      |
@@ -141,7 +141,7 @@ After starting, run these checks:
 
 ```bash
 # Check service health
-curl -k http://localhost:5002/api/health     # exp: should return {"status":"Healthy"}
+curl -k https://127.0.0.1:5002/api/health    # exp: should return {"status":"Healthy"}
 curl -k https://localhost:5000/health         # API: should return {"status":"Healthy"}
 curl -k https://localhost:3000               # Website: should return HTML
 

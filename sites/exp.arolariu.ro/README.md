@@ -949,9 +949,9 @@ noted:
 
 ### Run with Docker Compose
 
-Aspire is the default local mode: `npm run dev -- --engine rancher` (or `--engine podman`) runs exp natively on `http://localhost:5002` with
-`INFRA=local` and the Aspire-owned App Configuration emulator. See the [local-environment runbook](../../infra/Local/readme.md) for the full
-flow, including **Reset local data**, which clears the emulator and lets exp re-seed it.
+Aspire is the default local mode: `npm run dev -- --engine rancher` (or `--engine podman`) runs exp natively on `https://127.0.0.1:5002`
+with `INFRA=local` and the Aspire-owned App Configuration emulator. See the [local-environment runbook](../../infra/Local/readme.md) for the
+full flow, including **Reset local data**, which clears the emulator and lets exp re-seed it.
 
 Aspire seeds the emulator from the gitignored `config.local.json`. Create it once from the committed example and fill in your values;
 afterwards edit values through `/admin`:

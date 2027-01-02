@@ -18,6 +18,8 @@ internal static class ExpResources
       .WithPip()
       .WithVirtualEnvironment(".venv")
       .WithHttpEndpoint(port: Constants.ExpPort, env: "PORT", isProxied: false)
+      // uvicorn binds one address; naming the IPv4 loopback spares .NET clients a ~2 s refused connect to ::1 before they fall back.
+      .WithEndpoint("http", endpoint => endpoint.TargetHost = "127.0.0.1")
       .WithEnvironment("INFRA", "local")
       .WithEnvironment("EXP_ENVIRONMENT", "Development")
       .WithEnvironment("EXP_APPCONFIG_CONNECTION_STRING", appConfigConnectionString)

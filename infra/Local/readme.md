@@ -53,10 +53,11 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   workspace; the apps do not run their own installers.
 - **Cosmos emulator data**: a pinned emulator image and compatible named volume retain data across runs. Bootstrap records completed
   initialization instead of clearing data every time; see [persistent data and explicit reset](#persistent-data-and-explicit-reset).
-- **Direct service URLs**: api → `https://localhost:5000`, website → `https://localhost:3000`, exp → `http://localhost:5002`, cv →
-  `http://localhost:4173`, docs → `http://localhost:3100`, status → `http://localhost:3002`. Aspire supplies HTTPS to the API and website;
-  exp, and therefore the `EXP_PROXY_URL` injected into them, is plain HTTP. Use the resource URL shown by the current dashboard. Selfhost
-  URLs below belong to its separate Compose setup.
+- **Direct service URLs**: api → `https://localhost:5000`, website → `https://localhost:3000`, exp → `https://127.0.0.1:5002`, cv →
+  `http://localhost:4173`, docs → `http://localhost:3100`, status → `http://localhost:3002`. Aspire supplies HTTPS to the API, website, and
+  exp. exp binds only the IPv4 loopback, so the AppHost names `127.0.0.1` (a certificate name the development certificate covers) in the
+  `EXP_PROXY_URL` it injects; `localhost` would make .NET clients wait about two seconds on the closed IPv6 loopback before falling back.
+  Use the resource URL shown by the current dashboard. Selfhost URLs below belong to its separate Compose setup.
 - **Aspire dashboard**: live OTel traces / metrics / logs at `https://localhost:17080`.
 
 In Aspire mode, the `infra/Local/{Storage,Backend,Frontend}/docker-compose.yml` files are NOT used — Aspire spawns its own containers
