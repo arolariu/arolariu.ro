@@ -10,6 +10,7 @@ from azure.appconfiguration import ConfigurationSetting
 from azure.core.exceptions import ResourceExistsError
 from fastapi.testclient import TestClient
 
+from runtime.clients import reset_clients
 from runtime.metrics import reset_metrics
 from telemetry.bootstrap import reset_telemetry_state
 
@@ -55,6 +56,7 @@ def base_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reset environment defaults so each test starts in deterministic local mode."""
 
     reset_metrics()
+    reset_clients()
     reset_telemetry_state()
     monkeypatch.setenv("INFRA", "local")
     monkeypatch.setenv("EXP_OTEL_ENABLED", "false")
