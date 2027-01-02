@@ -36,6 +36,13 @@ describe("resolveLauncherIdentity", () => {
     expect(identity.instance).toMatch(/^[\u0020-\u007E]+$/u);
     expect(identity.instance.length).toBeLessThanOrEqual(64);
   });
+
+  it("keeps the nonce when a long machine name is shortened, so two launches on one machine stay distinguishable", () => {
+    const identity = resolveLauncherIdentity({COMPUTERNAME: "m".repeat(100)}, "1a2b3c4d");
+
+    expect(identity.instance).toHaveLength(64);
+    expect(identity.instance.endsWith("-1a2b3c4d")).toBe(true);
+  });
 });
 
 describe("expIdentityHeaders", () => {

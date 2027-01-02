@@ -26,6 +26,7 @@ VERSION_HEADER: Final[str] = "X-Exp-Version"
 INSTANCE_HEADER: Final[str] = "X-Exp-Instance"
 
 _NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
+_VALUE_DISALLOWED: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9._+:-]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,10 +69,13 @@ def _header(headers: Mapping[str, str], name: str) -> str:
 
 
 def _sanitize_value(raw: str) -> str:
-    """Keep printable ASCII only, trim, and bound the length so a hostile value cannot reach a log or the registry."""
+    """Bound a value to a safe alphabet so it can never forge a log field, a header line, or a registry key.
 
-    printable = "".join(character for character in raw if " " <= character <= "~").strip()
-    return printable[:MAX_VALUE_LENGTH] or UNKNOWN_CLIENT
+    Anything outside ``[A-Za-z0-9._+:-]`` (spaces, ``=``, quotes, control and non-ASCII characters) becomes ``_``.
+    """
+
+    cleaned = _VALUE_DISALLOWED.sub("_", raw.strip())
+    return cleaned[:MAX_VALUE_LENGTH] or UNKNOWN_CLIENT
 
 
 def parse_client_identity(headers: Mapping[str, str]) -> ClientIdentity:

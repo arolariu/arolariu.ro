@@ -19,7 +19,7 @@ public sealed class ExpRefreshServiceTests
     OptionsHarness options,
     ExpRefreshState state,
     ListLogger<ExpRefreshService>? logger = null) =>
-    new(client, options.Monitor, options.Cache, state, ExpTestData.StartupValues(), logger ?? new ListLogger<ExpRefreshService>());
+    new(client, options.Monitor, options.Cache, options.Live, state, ExpTestData.StartupValues(), logger ?? new ListLogger<ExpRefreshService>());
 
   /// <summary>A rotated run-time value reaches the live options, and the log names the key, never the value.</summary>
   [TestMethod]
@@ -41,6 +41,25 @@ public sealed class ExpRefreshServiceTests
     Assert.Contains("Auth:JWT:Secret", text, StringComparison.Ordinal);
     Assert.DoesNotContain("rotated-secret", text, StringComparison.Ordinal);
     Assert.DoesNotContain("old-secret", text, StringComparison.Ordinal);
+  }
+
+  /// <summary>
+  /// A rebuild of the options after a refresh (a configuration reload clears the cache entry) still yields the rotated
+  /// value, so a reader can never be served the startup secret again.
+  /// </summary>
+  [TestMethod]
+  public async Task RefreshOnceAsync_AfterRotation_RebuildFromTheFactoryKeepsTheRotatedValue()
+  {
+    using var options = new OptionsHarness();
+    var values = ExpTestData.RunTimeValues();
+    values["Auth:JWT:Secret"] = "rotated-secret";
+    var client = new FakeExpClient { RunTime = ExpTestData.Document(values) };
+    using var service = NewService(client, options, new ExpRefreshState());
+    await service.RefreshOnceAsync(CancellationToken.None).ConfigureAwait(false);
+
+    options.Cache.TryRemove(Microsoft.Extensions.Options.Options.DefaultName);
+
+    Assert.AreEqual("rotated-secret", options.Monitor.CurrentValue.JwtSecret);
   }
 
   /// <summary>An unchanged document does not churn the options instance consumers hold.</summary>
@@ -144,6 +163,28 @@ public sealed class ExpRefreshServiceTests
     await service.RefreshOnceAsync(CancellationToken.None).ConfigureAwait(false);
 
     Assert.AreEqual(0, state.RestartRequiredKeys.Count);
+  }
+
+  /// <summary>When exp cannot answer the build-time read, the run-time values still apply but the cycle is counted as failed, so health shows it.</summary>
+  [TestMethod]
+  public async Task RefreshOnceAsync_BuildTimeUnavailable_AppliesRunTimeButCountsFailure()
+  {
+    using var options = new OptionsHarness();
+    var state = new ExpRefreshState();
+    var values = ExpTestData.RunTimeValues();
+    values["Auth:JWT:Secret"] = "rotated-secret";
+    var client = new FakeExpClient
+    {
+      RunTime = ExpTestData.Document(values),
+      BuildTime = ExpDocument.Failed(ExpReadOutcome.Unavailable, "HTTP 503"),
+    };
+    using var service = NewService(client, options, state);
+
+    await service.RefreshOnceAsync(CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual("rotated-secret", options.Monitor.CurrentValue.JwtSecret);
+    Assert.AreEqual(1, state.ConsecutiveFailures);
+    Assert.IsNull(state.LastSuccessAt);
   }
 
   /// <summary>An unexpected failure inside a cycle is logged and counted, never thrown into the hosted service.</summary>

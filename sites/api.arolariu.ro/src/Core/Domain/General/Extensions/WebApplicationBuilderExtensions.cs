@@ -49,20 +49,16 @@ using Microsoft.Extensions.Options;
 internal static class WebApplicationBuilderExtensions
 {
   /// <summary>
-  /// Wires the SQL, blob-storage, and Cosmos dependency health checks from the values exp supplied at startup.
+  /// Wires the SQL, blob-storage, and Cosmos dependency health checks; each reads the live options on every probe.
   /// </summary>
   /// <param name="services">The service collection to add the health checks to.</param>
-  /// <param name="startupValues">The merged run-time and build-time values <c>AddExpConfiguration</c> read.</param>
   /// <remarks>
   /// The exp reachability check is registered by the exp configuration slice itself, because it shares that slice's
   /// HttpClient (bearer token, dev-certificate trust) and refresh state.
   /// </remarks>
-  private static void AddDependencyHealthChecks(IServiceCollection services, IReadOnlyDictionary<string, string> startupValues)
+  private static void AddDependencyHealthChecks(IServiceCollection services)
   {
-    var cosmosConnStr = startupValues.GetValueOrDefault("Endpoints:Database:NoSQL", string.Empty);
-    var cosmosMatch = System.Text.RegularExpressions.Regex.Match(cosmosConnStr, @"AccountEndpoint=([^;]+)");
-
-    var healthBuilder = services.AddHealthChecks()
+    services.AddHealthChecks()
       .AddSqlServer(
         name: "mssql",
         connectionStringFactory: sp => sp.GetRequiredService<IOptionsMonitor<AzureOptions>>().CurrentValue.SqlConnectionString,
@@ -81,25 +77,8 @@ internal static class WebApplicationBuilderExtensions
         configureOptions: (Action<HealthChecks.AzureStorage.AzureBlobStorageHealthCheckOptions>?)null,
         name: "blob-storage",
         failureStatus: null,
-        tags: ["storage"]);
-
-    if (cosmosMatch.Success)
-    {
-      var cosmosEndpoint = cosmosMatch.Groups[1].Value;
-      if (cosmosEndpoint.Contains("documents.azure.com", StringComparison.OrdinalIgnoreCase))
-      {
-        // Azure Cosmos DB — the check probes the account endpoint over HTTP, so it needs no Cosmos client from the container.
-        healthBuilder.AddCheck("cosmosdb", new CosmosDbHealthCheck(cosmosEndpoint), tags: ["db", "nosql"]);
-      }
-      else
-      {
-        // Local emulator — unauthenticated URL probe is sufficient.
-        healthBuilder.AddUrlGroup(
-          name: "cosmosdb",
-          uri: new Uri(cosmosEndpoint),
-          tags: ["db", "nosql"]);
-      }
-    }
+        tags: ["storage"])
+      .AddCheck<CosmosDbHealthCheck>("cosmosdb", tags: ["db", "nosql"]);
   }
 
   /// <summary>
@@ -145,8 +124,8 @@ internal static class WebApplicationBuilderExtensions
         "All modes reach the exp proxy service; endpoint selection is based on AZURE_CLIENT_ID presence.");
     }
 
-    var startupValues = builder.AddExpConfiguration();
-    AddDependencyHealthChecks(services, startupValues);
+    _ = builder.AddExpConfiguration();
+    AddDependencyHealthChecks(services);
     #endregion
 
     services.AddHttpClient();

@@ -5,7 +5,7 @@
  * Startup installs the document once. After that, a read that finds the snapshot older than the interval exp published
  * starts one background refresh and is still answered from the snapshot, so no request waits on exp and there is no
  * timer to keep alive: a process that nobody asks simply does not poll. A refresh that fails or brings an invalid
- * document leaves the last known values in place, warns once, and is not tried again for 30 seconds.
+ * document leaves the last known values in place, warns, and is not tried again for 30 seconds after the failure.
  *
  * The state lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer
  * (instrumentation, route handlers, server actions); a module-local variable would leave every layer but the one that
@@ -152,11 +152,14 @@ function adopt(state: SnapshotState, result: Awaited<ReturnType<ExpClient["fetch
 }
 
 async function refresh(client: ExpClient, state: SnapshotState, now: number): Promise<void> {
+  const startedAt = Date.now();
+  // The back-off counts from when the failure happened, so a request that hung until its deadline is not retried at once.
+  const failedAt = () => now + (Date.now() - startedAt);
   try {
     const rejection = adopt(state, await client.fetchRunTimeDocument({maxAttempts: 1}), now);
-    if (rejection !== undefined) reject(state, now, rejection);
+    if (rejection !== undefined) reject(state, failedAt(), rejection);
   } catch (error) {
-    reject(state, now, describeConfigurationFailure(error));
+    reject(state, failedAt(), describeConfigurationFailure(error));
   }
 }
 

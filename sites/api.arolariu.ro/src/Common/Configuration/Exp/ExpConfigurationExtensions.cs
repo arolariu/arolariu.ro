@@ -31,13 +31,30 @@ internal sealed record ExpEndpoint(Uri BaseAddress, bool UseAzureAuth)
   /// A bearer token is attached only for the Azure endpoint, so a localhost override never tries Entra ID.
   /// </summary>
   /// <returns>The resolved endpoint.</returns>
-  internal static ExpEndpoint FromEnvironment()
-  {
-    var explicitUrl = Environment.GetEnvironmentVariable("EXP_PROXY_URL");
-    var isAzureEnvironment = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AZURE_CLIENT_ID"));
-    var baseUrl = !string.IsNullOrEmpty(explicitUrl) ? explicitUrl : isAzureEnvironment ? Azure : Docker;
+  internal static ExpEndpoint FromEnvironment() => Resolve(
+    Environment.GetEnvironmentVariable("EXP_PROXY_URL"),
+    isAzureEnvironment: !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AZURE_CLIENT_ID")));
 
-    return new ExpEndpoint(new Uri(baseUrl), string.Equals(baseUrl, Azure, StringComparison.Ordinal));
+  /// <summary>The testable core of <see cref="FromEnvironment"/>.</summary>
+  /// <param name="explicitUrl">The <c>EXP_PROXY_URL</c> override, if any.</param>
+  /// <param name="isAzureEnvironment">Whether <c>AZURE_CLIENT_ID</c> is present.</param>
+  /// <returns>The resolved endpoint.</returns>
+  internal static ExpEndpoint Resolve(string? explicitUrl, bool isAzureEnvironment)
+  {
+    var baseUrl = !string.IsNullOrEmpty(explicitUrl) ? explicitUrl : isAzureEnvironment ? Azure : Docker;
+    var address = new Uri(baseUrl);
+
+    return new ExpEndpoint(address, IsAzureOrigin(address));
+  }
+
+  // The scheme, host, and port decide, not the spelling, so a trailing slash or upper-case host still authenticates and a
+  // look-alike host or plain HTTP never receives a token.
+  private static bool IsAzureOrigin(Uri address)
+  {
+    var azure = new Uri(Azure);
+    return string.Equals(address.Scheme, azure.Scheme, StringComparison.OrdinalIgnoreCase)
+      && string.Equals(address.Host, azure.Host, StringComparison.OrdinalIgnoreCase)
+      && address.Port == azure.Port;
   }
 }
 
@@ -113,10 +130,17 @@ public static class ExpConfigurationExtensions
     builder.Configuration.AddInMemoryCollection(ExpKeys.ToConfigurationEntries(values));
     services.Configure<AzureOptions>(builder.Configuration.GetSection("AzureOptions"));
 
+    // Every build of the options ends by applying the newest published run-time values, so a rebuild (after a refresh or a
+    // configuration reload) never serves the values read at startup.
+    var liveValues = new ExpLiveValues(values);
+    services.AddSingleton(liveValues);
+    services.AddOptions<AzureOptions>().Configure<ExpLiveValues>((options, live) => ExpKeys.Apply(options, live.Current));
+
     services.AddHostedService(provider => new ExpRefreshService(
       provider.GetRequiredService<IExpConfigClient>(),
       provider.GetRequiredService<IOptionsMonitor<AzureOptions>>(),
       provider.GetRequiredService<IOptionsMonitorCache<AzureOptions>>(),
+      provider.GetRequiredService<ExpLiveValues>(),
       provider.GetRequiredService<ExpRefreshState>(),
       values,
       provider.GetRequiredService<ILogger<ExpRefreshService>>()));
@@ -175,8 +199,8 @@ public static class ExpConfigurationExtensions
     {
       ExpReadOutcome.Ok => document,
       ExpReadOutcome.MissingKeys => throw new InvalidOperationException(
-        $"exp at {url} reported required {stage} configuration keys missing from its store: {string.Join(", ", document.MissingKeys)}. " +
-        "Add them to the exp configuration store, then restart the API."),
+        $"exp at {url} reported required {stage} configuration keys missing or blank in its store: {string.Join(", ", document.MissingKeys)}. " +
+        "Add real values for them in the exp configuration store, then restart the API."),
       ExpReadOutcome.Unauthorized => throw new InvalidOperationException(
         $"exp at {url} refused the API ({document.Detail}). Verify the API's managed identity is in EXP_CALLER_API_IDS on the exp " +
         "service and that AZURE_CLIENT_ID is set correctly for Azure deployments."),

@@ -117,7 +117,7 @@ internal sealed class LiveClient<T>(
 
       return entry is not null && string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal)
         ? entry.Client
-        : Rebuild(options, fingerprint);
+        : Rebuild();
     }
   }
 
@@ -129,16 +129,26 @@ internal sealed class LiveClient<T>(
       return;
     }
 
-    // Cancelling makes each pending retirement dispose its client now instead of after the grace period.
-    _shutdown.Cancel();
-    _shutdown.Dispose();
-    (_entry?.Client as IDisposable)?.Dispose();
+    // Taking the gate waits out a rebuild in flight, so the client it is about to publish is disposed here rather than leaked.
+    lock (_gate)
+    {
+      // Cancelling makes each pending retirement dispose its client now instead of after the grace period.
+      _shutdown.Cancel();
+      _shutdown.Dispose();
+      (_entry?.Client as IDisposable)?.Dispose();
+    }
   }
 
-  private T Rebuild(ApplicationOptions options, string fingerprint)
+  private T Rebuild()
   {
     lock (_gate)
     {
+      ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+
+      // The options captured before waiting for the gate may already have been replaced by a caller that got here first.
+      var options = optionsManager.GetApplicationOptions();
+      var fingerprint = fingerprintOf(options);
+
       var previous = _entry;
       if (previous is not null && string.Equals(previous.Fingerprint, fingerprint, StringComparison.Ordinal))
       {

@@ -83,10 +83,11 @@ async function acquireAzureToken(signal?: AbortSignal): Promise<string> {
     ? await credential.getToken(EXP_SERVICE_TOKEN_SCOPE, {abortSignal: signal})
     : await credential.getToken(EXP_SERVICE_TOKEN_SCOPE);
 
-  if (signal && !token?.token) {
+  // An unauthenticated request to exp can only be answered 401, so a missing token is the failure itself.
+  if (!token?.token) {
     throw new Error("Azure credential returned no exp access token.");
   }
-  return token?.token ?? "";
+  return token.token;
 }
 
 function sleepFor(milliseconds: number): Promise<void> {
@@ -197,7 +198,9 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
     return withSpan("http.client.exp.config.fetch", async () => {
       addSpanEvent("exp.config.fetch.start", {key});
 
-      const headers = await buildHeaders();
+      const headers = await buildHeaders(AbortSignal.timeout(settings.authTimeoutMs)).catch((error: unknown): never => {
+        throw new ExpRequestError("authentication", error);
+      });
       const response = await callFetch(
         `${baseUrl}/api/v1/config?name=${encodeURIComponent(key)}&label=${encodeURIComponent(settings.label)}`,
         {

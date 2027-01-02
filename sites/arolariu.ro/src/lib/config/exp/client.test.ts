@@ -275,6 +275,21 @@ describe("createExpClient.fetchConfigPayload", () => {
 
     await expect(client.fetchConfigPayload("Some:Key")).rejects.toThrow("Invalid config response payload for key 'Some:Key'.");
   });
+
+  it("gives up on a key whose token never arrives once the authentication deadline passes", async () => {
+    const {fetchImpl, calls} = recordingFetch(() => jsonResponse({}));
+    const getBearerToken = (signal?: AbortSignal): Promise<string> =>
+      new Promise<string>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), {once: true});
+      });
+    const client = createExpClient({settings: {...settings, authTimeoutMs: 20}, identity, fetchImpl, getBearerToken});
+
+    const failure: unknown = await client.fetchConfigPayload("Some:Key").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ExpRequestError);
+    expect((failure as ExpRequestError).stage).toBe("authentication");
+    expect(calls).toHaveLength(0);
+  });
 });
 
 describe("createExpClient construction", () => {

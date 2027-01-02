@@ -1273,30 +1273,24 @@ describe("configProxy circuit breaker", () => {
     vi.unstubAllEnvs();
   });
 
-  it("returns empty bearer token when Azure credential getToken returns null", async () => {
+  it("refuses to call exp when the Azure credential returns no token", async () => {
     process.env["AZURE_CLIENT_ID"] = "test-managed-identity-id";
     vi.resetModules();
 
     vi.doMock("@/lib/azure/credentials", () => ({
       getAzureCredential: () => ({
-        getToken: vi.fn().mockResolvedValue(null), // null token — exercises line 179
+        getToken: vi.fn().mockResolvedValue(null),
       }),
     }));
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(createJsonResponse(createConfigValuePayload("Endpoints:Service:Api", "https://api.example.com")));
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
     invalidateConfigCache();
 
-    const value = await fetchConfigValue("Endpoints:Service:Api");
-    expect(value).toBe("https://api.example.com");
-
-    // When token is null, no Authorization header should be sent
-    const requestHeaders = (fetchMock.mock.calls[0] as [string, RequestInit])[1].headers as Record<string, string>;
-    expect(requestHeaders["Authorization"]).toBeUndefined();
+    await expect(fetchConfigValue("Endpoints:Service:Api")).rejects.toThrow("The exp request failed during authentication.");
+    expect(fetchMock).not.toHaveBeenCalled();
 
     delete process.env["AZURE_CLIENT_ID"];
   });
@@ -1317,6 +1311,12 @@ describe("configProxy circuit breaker", () => {
 
     process.env["AZURE_CLIENT_ID"] = "test-client-id";
     vi.useFakeTimers();
+    vi.resetModules();
+    vi.doMock("@/lib/azure/credentials", () => ({
+      getAzureCredential: () => ({
+        getToken: vi.fn().mockResolvedValue({token: "mock-azure-bearer-token"}),
+      }),
+    }));
 
     const fetchMock = vi
       .fn()

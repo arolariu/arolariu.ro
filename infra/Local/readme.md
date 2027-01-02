@@ -416,8 +416,8 @@ container restarts and `dev:selfhost:stop`/`start`; editing `config.local.json` 
 The exception is the five infrastructure keys the Storage Compose file overrides (`Endpoints:Service:Api`, `Endpoints:Storage:Blob`,
 `Endpoints:Database:SQL`, `Endpoints:Database:NoSQL`, and `Site:Url`): exp upserts them on every start, so an admin edit to one of them
 reverts on the next restart. Consumers may retain a value until its current refresh interval expires, feature flags included; exp caches its
-own reads for the same interval, so a change can take up to twice that long to reach a page. To see a change in seconds, start exp with
-`EXP_CONFIG_REFRESH_INTERVAL_SECONDS=30`.
+own reads for the same interval, so a change can take up to twice that long to reach a page. To see a change in seconds under Aspire, set
+`EXP_CONFIG_REFRESH_INTERVAL_SECONDS=30` in the shell before `npm run dev`; selfhost reads it from `infra/Local/Storage/docker-compose.yml`.
 
 ## Container runtime engines
 

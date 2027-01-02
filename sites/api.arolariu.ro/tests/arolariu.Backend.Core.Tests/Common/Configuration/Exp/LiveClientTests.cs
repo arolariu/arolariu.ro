@@ -22,13 +22,9 @@ public sealed class LiveClientTests
 
   private static void ChangeNoSql(OptionsHarness harness, string value)
   {
-    var next = ExpKeys.Clone(harness.Monitor.CurrentValue);
-    next.NoSqlConnectionString = value;
-    lock (harness.Cache)
-    {
-      harness.Cache.TryRemove(Options.DefaultName);
-      harness.Cache.TryAdd(Options.DefaultName, next);
-    }
+    var next = new Dictionary<string, string>(harness.Live.Current, StringComparer.Ordinal) { ["Endpoints:Database:NoSQL"] = value };
+    harness.Live.Publish(next);
+    harness.Cache.TryRemove(Options.DefaultName);
   }
 
   private static LiveClient<TestClient> Create(
@@ -200,6 +196,86 @@ public sealed class LiveClientTests
 
     Assert.IsTrue(current.IsDisposed);
     Assert.IsTrue(SpinWait.SpinUntil(() => retiring.IsDisposed, TimeSpan.FromSeconds(10)));
+  }
+
+  /// <summary>A reader that captured the old options before a rebuild must not replace the newer client with one built from them.</summary>
+  [TestMethod]
+  public async Task Current_ReaderHoldingStaleOptions_DoesNotRollTheClientBack()
+  {
+    using var harness = new OptionsHarness();
+    using var entered = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var armed = false;
+    var paused = 0;
+    var built = new List<string>();
+    using var live = new LiveClient<TestClient>(
+      new CloudOptionsManager(harness.Monitor),
+      options =>
+      {
+        if (armed && options.NoSqlConnectionString == "nosql" && Interlocked.Exchange(ref paused, 1) == 0)
+        {
+          entered.Set();
+          release.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        return options.NoSqlConnectionString;
+      },
+      options =>
+      {
+        lock (built)
+        {
+          built.Add(options.NoSqlConnectionString);
+        }
+
+        return new TestClient(options.NoSqlConnectionString, 0);
+      },
+      LongGrace,
+      TimeProvider.System,
+      new ListLogger<LiveClient<TestClient>>());
+    _ = live.Current;
+    armed = true;
+
+    var stale = Task.Run(() => live.Current);
+    Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)), "the stale reader must be holding the old options");
+    ChangeNoSql(harness, "nosql-2");
+    var fresh = live.Current;
+    release.Set();
+    var afterStale = await stale.ConfigureAwait(false);
+
+    Assert.AreEqual("nosql-2", fresh.Value);
+    Assert.AreSame(fresh, afterStale);
+    Assert.AreSame(fresh, live.Current);
+    Assert.HasCount(2, built);
+    Assert.AreEqual("nosql", built[0]);
+    Assert.AreEqual("nosql-2", built[1]);
+  }
+
+  /// <summary>A client being built while the host shuts down is still disposed, never leaked.</summary>
+  [TestMethod]
+  public async Task Dispose_WhileAClientIsBeingBuilt_DisposesThatClientToo()
+  {
+    using var harness = new OptionsHarness();
+    using var entered = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    TestClient? built = null;
+    using var live = Create(harness, options =>
+    {
+      entered.Set();
+      release.Wait(TimeSpan.FromSeconds(30));
+      built = new TestClient(options.NoSqlConnectionString, 0);
+      return built;
+    });
+
+    var reader = Task.Run(() => live.Current);
+    Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
+    var disposer = Task.Run(live.Dispose);
+    await Task.Delay(100).ConfigureAwait(false);
+    release.Set();
+
+    await Task.WhenAll(reader, disposer).ConfigureAwait(false);
+
+    Assert.IsNotNull(built);
+    Assert.IsTrue(built.IsDisposed, "a client that finished building after shutdown began must still be disposed");
   }
 
   /// <summary>The registration is a singleton that reads the registered options manager.</summary>

@@ -81,6 +81,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -178,7 +179,6 @@ describe("refreshSnapshotIfStale", () => {
     expect(during).toBe("jwt-one");
     expect(after).toBe("jwt-two");
     expect(client.calls()).toBe(1);
-    vi.restoreAllMocks();
   });
 
   it("asks exp once for many concurrent callers", async () => {
@@ -201,7 +201,6 @@ describe("refreshSnapshotIfStale", () => {
 
     // Assert
     expect(fetchRunTimeDocument).toHaveBeenCalledTimes(1);
-    vi.restoreAllMocks();
   });
 
   it("makes a single attempt, leaving the next read to try again", async () => {
@@ -213,7 +212,6 @@ describe("refreshSnapshotIfStale", () => {
     await flush();
 
     expect(client.fetchRunTimeDocument).toHaveBeenCalledWith({maxAttempts: 1});
-    vi.restoreAllMocks();
   });
 
   it("does not ask again within the interval after a successful refresh", async () => {
@@ -227,7 +225,6 @@ describe("refreshSnapshotIfStale", () => {
     await flush();
 
     expect(client.calls()).toBe(1);
-    vi.restoreAllMocks();
   });
 
   it("adopts the interval exp publishes, kept within 30 seconds and one hour", async () => {
@@ -242,7 +239,6 @@ describe("refreshSnapshotIfStale", () => {
     refreshSnapshotIfStale(client, T0 + 31 * SECOND);
     await flush();
     expect(client.calls()).toBe(1);
-    vi.restoreAllMocks();
   });
 
   it.each<[string, ExpRunTimeResult | Error]>([
@@ -262,7 +258,6 @@ describe("refreshSnapshotIfStale", () => {
     // Assert
     expect(readSnapshotValue("Auth:JWT:Secret")).toBe("jwt-one");
     expect(logged("warn")).toHaveLength(1);
-    vi.restoreAllMocks();
   });
 
   it("does not retry for 30 seconds after a failure, then tries again", async () => {
@@ -280,7 +275,33 @@ describe("refreshSnapshotIfStale", () => {
     await flush();
     expect(client.calls()).toBe(2);
     expect(readSnapshotValue("Auth:JWT:Secret")).toBe("jwt-two");
-    vi.restoreAllMocks();
+  });
+
+  it("counts the 30 seconds from when a slow refresh failed, not from when it started", async () => {
+    // Arrange
+    const clock = vi.spyOn(Date, "now").mockReturnValue(T0);
+    installSnapshot({...baseConfig}, 300);
+    const fetchRunTimeDocument = vi
+      .fn<ExpClient["fetchRunTimeDocument"]>()
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(T0 + 30 * SECOND);
+        throw new Error("deadline expired");
+      })
+      .mockResolvedValue(document());
+    const client: ExpClient = {fetchRunTimeDocument, fetchConfigPayload: vi.fn()};
+
+    // Act
+    refreshSnapshotIfStale(client, T0 + 301 * SECOND);
+    await flush();
+    refreshSnapshotIfStale(client, T0 + 341 * SECOND);
+    await flush();
+
+    // Assert
+    expect(fetchRunTimeDocument).toHaveBeenCalledTimes(1);
+
+    refreshSnapshotIfStale(client, T0 + 362 * SECOND);
+    await flush();
+    expect(fetchRunTimeDocument).toHaveBeenCalledTimes(2);
   });
 
   it("rejects a refreshed document that lost a required key and keeps the old values", async () => {
@@ -293,7 +314,6 @@ describe("refreshSnapshotIfStale", () => {
 
     expect(readSnapshotValue("Auth:JWT:Secret")).toBe("jwt-one");
     expect(logged("warn")[0]?.fields["reason"]).toContain("Auth:JWT:Issuer");
-    vi.restoreAllMocks();
   });
 
   it("rejects a refreshed document for a different environment", async () => {
@@ -305,7 +325,6 @@ describe("refreshSnapshotIfStale", () => {
     await flush();
 
     expect(readSnapshotValue("Auth:JWT:Secret")).toBe("jwt-one");
-    vi.restoreAllMocks();
   });
 
   it("logs a changed key by name only, never by value", async () => {
@@ -318,7 +337,6 @@ describe("refreshSnapshotIfStale", () => {
 
     expect(logged("info")[0]?.fields["changedKeys"]).toEqual(["Auth:JWT:Secret"]);
     expect(JSON.stringify(vi.mocked(logWithTrace).mock.calls)).not.toContain("jwt-SECRET-two");
-    vi.restoreAllMocks();
   });
 
   it("stays silent when nothing changed", async () => {
@@ -331,7 +349,6 @@ describe("refreshSnapshotIfStale", () => {
 
     expect(logged("info")).toHaveLength(0);
     expect(logged("warn")).toHaveLength(0);
-    vi.restoreAllMocks();
   });
 
   it("says a restart is needed when the Clerk secret changes, names the key, and leaves the environment alone", async () => {
@@ -351,7 +368,6 @@ describe("refreshSnapshotIfStale", () => {
     expect(restart?.fields["keys"]).toEqual(["Auth:Clerk:SecretKey"]);
     expect(process.env["CLERK_SECRET_KEY"]).toBe("clerk-one");
     expect(JSON.stringify(vi.mocked(logWithTrace).mock.calls)).not.toContain("clerk-SECRET-two");
-    vi.restoreAllMocks();
   });
 
   it("does not throw when the client fails synchronously", () => {
@@ -365,7 +381,6 @@ describe("refreshSnapshotIfStale", () => {
     };
 
     expect(() => refreshSnapshotIfStale(client, T0 + 301 * SECOND)).not.toThrow();
-    vi.restoreAllMocks();
   });
 
   it("does nothing before a snapshot is installed", async () => {

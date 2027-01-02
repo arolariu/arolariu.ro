@@ -43,7 +43,11 @@ export function resolveLauncherIdentity(variables: Readonly<Record<string, strin
     ? `gh-${runId}-${variables["GITHUB_RUN_ATTEMPT"]?.trim() || "1"}`
     : variables["COMPUTERNAME"]?.trim() || variables["HOSTNAME"]?.trim() || "local";
 
-  return {name: "website-build", version: sanitize(packageJson.version) || "dev", instance: sanitize(`${origin}-${nonce}`)};
+  const safeNonce = sanitize(nonce);
+  // The origin gives way to the nonce, never the other way round, so two launches on one machine stay distinguishable.
+  const safeOrigin = sanitize(origin).slice(0, MAX_HEADER_VALUE_LENGTH - safeNonce.length - 1) || "local";
+
+  return {name: "website-build", version: sanitize(packageJson.version) || "dev", instance: `${safeOrigin}-${safeNonce}`};
 }
 
 /**

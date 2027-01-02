@@ -60,22 +60,6 @@ internal static class ExpKeys
     return changed;
   }
 
-  /// <summary>Builds a detached copy of <paramref name="source"/> so a refresh never mutates the instance consumers hold.</summary>
-  /// <param name="source">The options to copy.</param>
-  /// <returns>A new instance with every mapped property copied.</returns>
-  internal static AzureOptions Clone(AzureOptions source)
-  {
-    ArgumentNullException.ThrowIfNull(source);
-
-    var copy = new AzureOptions();
-    foreach (var mapping in Table)
-    {
-      mapping.Write(copy, mapping.Read(source));
-    }
-
-    return copy;
-  }
-
   /// <summary>Copies the supplied values onto <paramref name="options"/>, leaving every other property as it was.</summary>
   /// <param name="options">The options instance to update.</param>
   /// <param name="values">Values freshly read from exp.</param>

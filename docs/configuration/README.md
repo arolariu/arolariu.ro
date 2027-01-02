@@ -4,14 +4,15 @@
 `appsettings` value, and no environment-variable fallback for a value exp owns. A client that cannot read a value from exp fails or keeps
 its last known value; it never substitutes one from somewhere else.
 
-The environment supplies only what a client needs to _find_ exp and to say who it is:
+The environment supplies only what a client needs to _find_ exp and to say who it is. These are the variables each client reads; none of
+them holds a value exp owns:
 
-| Client                 | Variables it reads                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------------- |
-| API                    | `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, `INFRA`                                                  |
-| Website server         | `EXP_PROXY_URL`, `INFRA`, `AZURE_CLIENT_ID`, `WEBSITE_INSTANCE_ID`, `SITE_ENV`, `COMMIT_SHA` |
-| Website build launcher | `EXP_PROXY_URL` (and `GITHUB_RUN_ID` / `COMPUTERNAME` for its identity)                      |
-| Local identity service | the exp URL Aspire injects                                                                   |
+| Client                 | Variables it reads                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| API                    | `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, `INFRA` to reach exp (the host also reads platform variables such as `ASPNETCORE_ENVIRONMENT`)          |
+| Website server         | `EXP_PROXY_URL`, `INFRA`, `AZURE_CLIENT_ID`, `WEBSITE_INSTANCE_ID`, `SITE_ENV`, `NEXT_PHASE` (skips the fetch during a build), `COMMIT_SHA` |
+| Website build launcher | `EXP_PROXY_URL`, `SITE_ENV` (the label), and `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `COMPUTERNAME`, `HOSTNAME` for its instance name        |
+| Local identity service | the exp URL Aspire injects                                                                                                                  |
 
 ## Who reads what
 
@@ -85,47 +86,57 @@ Client names are `api`, `website-server`, `website-build`, and `local-identities
 
 **The identity is attribution only.** exp never uses it to decide what a caller may read; the bearer token (Azure) or local trust decides
 that, and a forged `X-Exp-Client` gets exactly the answer the same request without it would. exp sanitizes it (name must match
-`^[a-z][a-z0-9-]{1,39}$`; version and instance are printable ASCII, at most 64 characters), tracks at most 32 names (overflow is `other`)
-and 64 client records, and shows them in three places: one structured log line per request (no values), `/api/health` (`connectedClients`,
+`^[a-z][a-z0-9-]{1,39}$`; version and instance use only letters, digits, and `._+:-` with anything else replaced by `_`, at most 64
+characters), tracks at most 32 names (overflow is `other`) and 64 client records, and shows them in three places: one structured log line
+per request (no values; the stage is `run-time`, `build-time`, `config`, or `other`), `/api/health` (`connectedClients`,
 `configResponsesByClient`), and the **Connected clients** table on `/admin`. Each exp process shows only what it saw.
 
 ### Outcomes
 
-Clients return a typed outcome instead of `null`:
+Clients return a typed outcome instead of `null`. The API returns an `ExpDocument` whose `Outcome` is an `ExpReadOutcome`; the website
+client returns a discriminated result or throws a typed error.
 
-The API returns an `ExpDocument` whose `Outcome` is an `ExpReadOutcome`; the website client returns a discriminated result or throws a typed
-error.
-
-| Situation                                            | API `ExpReadOutcome` | Website                                                                                           |
-| ---------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
-| A valid document                                     | `Ok`                 | `{kind: "document"}`                                                                              |
-| `401` or `403`: the credential is the problem        | `Unauthorized`       | `{kind: "status"}` (the status is kept)                                                           |
-| `404`: the address is wrong, not the service down    | `NotFound`           | `{kind: "status"}`                                                                                |
-| Another `4xx`: the request cannot succeed if retried | `Rejected`           | `{kind: "status"}`; a refused single key is `ExpReadRefusedError`                                 |
-| `500` with `missingRequiredKeys`                     | `MissingKeys`        | `{kind: "status"}`                                                                                |
-| Timeout, network failure, `5xx`, unreadable body     | `Unavailable`        | `ExpRequestError` (stage `authentication` or `http`); an unreadable body is `{kind: "malformed"}` |
+| Situation                                            | API `ExpReadOutcome` | Website                                                           |
+| ---------------------------------------------------- | -------------------- | ----------------------------------------------------------------- |
+| A valid document                                     | `Ok`                 | `{kind: "document"}`                                              |
+| `401` or `403`: the credential is the problem        | `Unauthorized`       | `{kind: "status"}` (the status is kept)                           |
+| `404`: the address is wrong, not the service down    | `NotFound`           | `{kind: "status"}`                                                |
+| Another `4xx`: the request cannot succeed if retried | `Rejected`           | `{kind: "status"}`; a refused single key is `ExpReadRefusedError` |
+| `500` with `missingRequiredKeys`                     | `MissingKeys`        | `{kind: "status"}`                                                |
+| `5xx` other than the above                           | `Unavailable`        | `{kind: "status"}`                                                |
+| `408` or `429`: transient, retry later               | `Unavailable`        | `{kind: "status"}`                                                |
+| Timeout or network failure                           | `Unavailable`        | `ExpRequestError` (stage `authentication` or `http`)              |
+| A body that is not the document                      | `Unavailable`        | `{kind: "malformed"}`                                             |
 
 A run-time document with a required key absent is answered `500` with `missingRequiredKeys` (key names only). The clients treat it as a
-failure, not as a partial document. Only `Unavailable` is retried; the other outcomes are deterministic, so retrying would not change them.
+failure, not as a partial document.
+
+Retries are narrow. At startup the API retries `Unavailable` (three attempts); the website retries only a request whose deadline expired
+(three attempts in the cloud, one locally). A `401`, `403`, `404`, other `4xx`, or `5xx` answer is not retried, because repeating the same
+request would not change it. A background refresh makes a single attempt and leaves the next one to the back-off.
 
 ## Freshness and failure
 
 A value edited in exp reaches a running client in two steps: exp reloads its snapshot every `refreshIntervalSeconds` (default 300), and the
-client polls on the same interval. Typical delay is about 5 minutes and the worst case about 10.
+client then reads it on its own cadence. The API polls on the same interval. The website has no timer: the first read after the interval
+expires starts a background refresh and is still answered with the old value. Typical delay is about 5 minutes and the worst case about 10
+while the service is in use; a website process that nobody calls stays as it was until the next call.
 
-| Situation                       | API                                                                     | Website                                                                             |
-| ------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Edit a run-time value           | Live after exp's refresh and the next poll                              | Same                                                                                |
-| Edit a build-time value         | Logged, `exp` health turns `Degraded`; applied on restart               | Applied on rebuild (the values are baked in)                                        |
-| exp down at process start       | Three attempts (2 s base, 25 % jitter), then the host does not start    | Up to three 30 s attempts in the cloud (one 2 s locally), then startup fails        |
-| exp down while running          | Keeps the last known values, logs each failure, retries with backoff    | Keeps the last known values, warns once, retries after 30 s                         |
-| A refreshed document is invalid | Rejected; last known values kept                                        | Rejected (wrong environment, missing or blank required key); last known values kept |
-| Required key removed in exp     | Rejected as above; `exp` health `Degraded` after three failed refreshes | Rejected as above                                                                   |
+| Situation                              | API                                                                                                     | Website                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit a run-time value                  | Live after exp's refresh and the next poll                                                              | Same, once a read triggers the refresh                                                                                                       |
+| Edit a build-time value                | Logged, `exp` health turns `Degraded`; applied on restart                                               | Applied on rebuild (the values are baked in)                                                                                                 |
+| exp down at process start              | Three attempts (2 s base, 25 % jitter), then the host does not start                                    | A request that times out is retried (three 30 s attempts in the cloud, one 2 s locally); a refused connection or `5xx` fails startup at once |
+| exp down while running                 | Keeps the last known values, logs each failure, retries with backoff                                    | Keeps the last known values, warns on each failed refresh, tries again 30 s later                                                            |
+| A refreshed document is invalid        | Rejected (wrong target, a non-string value, or a missing or blank required key); last known values kept | Rejected (wrong environment, missing or blank required key); last known values kept                                                          |
+| Build-time read fails, run-time OK     | Run-time values are applied; the cycle counts as failed (backoff, health)                               | Not read by the running server                                                                                                               |
+| Required key removed or blanked in exp | Rejected as above; `exp` health `Degraded` after three failed refreshes                                 | Rejected as above                                                                                                                            |
 
 - **API.** `AddExpConfiguration` (`sites/api.arolariu.ro/src/Common/Configuration/Exp/`) reads the run-time and build-time documents at
   startup, binds them to `AzureOptions`, and `ExpRefreshService` re-reads the run-time document on the published interval (kept within 30 s
   and one hour, spread by 10 %). It swaps the options only when a value changed, logs the changed **key names**, and never logs a value. The
-  JWT validators read the live options, so a rotated secret is accepted without a restart.
+  JWT validators read the live options, so a rotated secret is accepted without a restart. Every rebuild of the options (after a refresh or
+  a configuration reload) ends by applying the newest published values, so a reader can never be handed the startup values again.
 - **Website.** `sites/arolariu.ro/src/lib/config/exp/` holds the client, snapshot, cache, and policy modules; `configProxy.ts` is the public
   facade. The snapshot is **stale-while-revalidate**: a read older than the interval is answered from the snapshot while one shared
   background refresh runs. There is no timer, so a process nobody asks does not poll. Keys outside the snapshot (the feature flags) use the
@@ -134,11 +145,14 @@ client polls on the same interval. Typical delay is about 5 minutes and the wors
 ## Rotating the JWT secret
 
 The website signs tokens and the API validates them. Each picks up a rotated `Auth:JWT:Secret` on its own cadence, so for up to about 10
-minutes one side holds the old value and the other the new one. The API does not accept two secrets at once. Rotate it as two steps:
+minutes one side holds the old value and the other the new one. The API does not accept two secrets at once. Rotate it as three steps:
 
 1. Edit `Auth:JWT:Secret` in exp.
-2. Wait at least two refresh intervals (10 minutes by default) before treating the rotation as done. Until then, a token signed with one
-   secret can be rejected by the side that has not refreshed yet, so users may see a failed request and must retry after the window.
+2. Wait at least two refresh intervals (10 minutes by default). The API polls on its own, but the website refreshes only when it is asked:
+   the first read after its snapshot goes stale is still answered with the old secret while the refresh starts.
+3. Make one request to the website (load any page) to start that refresh, and one more to confirm it, before treating the rotation as done.
+   Until then, a token signed with one secret can be rejected by the side that has not refreshed yet, so users may see a failed request and
+   must retry after the window.
 
 To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` (see [Running it](#running-it)).
 
@@ -159,6 +173,7 @@ To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SEC
 - Aspire (`npm run dev -- --engine rancher`) starts the App Configuration emulator, then exp, which seeds the emulator from the gitignored
   `sites/exp.arolariu.ro/config.local.json` (it adds only the keys the emulator lacks, so admin edits survive restarts). Edit values at
   `http://localhost:5002/admin`. See [infra/Local/readme.md](../../infra/Local/readme.md).
-- To watch a change propagate in seconds instead of minutes, start exp with `EXP_CONFIG_REFRESH_INTERVAL_SECONDS=30`. exp publishes that as
-  `refreshIntervalSeconds`, and the clients honor it within their 30 second to one hour bounds.
+- To watch a change propagate in seconds instead of minutes under Aspire, set `EXP_CONFIG_REFRESH_INTERVAL_SECONDS=30` in the shell before
+  `npm run dev`. exp publishes that as `refreshIntervalSeconds`, and the clients honor it within their 30 second to one hour bounds.
+  Selfhost takes the value from `infra/Local/Storage/docker-compose.yml` instead.
 - The exp service itself: [sites/exp.arolariu.ro/README.md](../../sites/exp.arolariu.ro/README.md).

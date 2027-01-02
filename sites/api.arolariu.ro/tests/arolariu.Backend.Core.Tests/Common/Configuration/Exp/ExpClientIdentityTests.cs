@@ -39,6 +39,17 @@ public sealed class ExpClientIdentityTests
     Assert.AreEqual("host-1", string.Join(",", request.Headers.GetValues("X-Exp-Instance")));
   }
 
+  /// <summary>The API announces itself as <c>name/version</c> in User-Agent, like the website does.</summary>
+  [TestMethod]
+  public void ApplyTo_SetsAUserAgentOfNameSlashVersion()
+  {
+    using var request = new HttpRequestMessage();
+
+    new ExpClientIdentity("api", "1.2.3", "host-1").ApplyTo(request.Headers);
+
+    Assert.AreEqual("api/1.2.3", request.Headers.UserAgent.ToString());
+  }
+
   /// <summary>A control character in a value cannot reach a header line.</summary>
   [TestMethod]
   public void ApplyTo_StripsControlCharactersAndBoundsLength()

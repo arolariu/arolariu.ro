@@ -7,10 +7,15 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 
 import {expIdentityHeaders, resolveExpIdentity} from "./identity";
 
+const os = vi.hoisted(() => ({hostname: vi.fn<() => string>()}));
+
+vi.mock("node:os", async (importOriginal) => ({...(await importOriginal<typeof import("node:os")>()), hostname: os.hostname}));
+
 const INSTANCE_KEY = Symbol.for("arolariu.ro.config.expInstanceNonce");
 
 beforeEach(() => {
   Reflect.deleteProperty(globalThis, INSTANCE_KEY);
+  os.hostname.mockReturnValue("test-host");
 });
 
 describe("resolveExpIdentity", () => {
@@ -52,8 +57,13 @@ describe("resolveExpIdentity", () => {
     expect(hostile.version.startsWith("abcforged=1")).toBe(true);
   });
 
-  it("keeps the instance within 64 characters even for a very long host name", () => {
-    expect(resolveExpIdentity({}).instance.length).toBeLessThanOrEqual(64);
+  it("shortens a very long host name to fit 64 characters and keeps the nonce", () => {
+    os.hostname.mockReturnValueOnce("h".repeat(200));
+
+    const {instance} = resolveExpIdentity({});
+
+    expect(instance).toHaveLength(64);
+    expect(instance).toMatch(/^h{55}-[0-9a-f]{8}$/u);
   });
 });
 

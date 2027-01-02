@@ -70,6 +70,80 @@ public sealed class ExpConfigClientTests
     Assert.AreEqual(0, document.Config.Count);
   }
 
+  /// <summary>A document is valid only when every required key is present with a real value; a blank one must not replace a working value.</summary>
+  /// <param name="original">The fixture text to change.</param>
+  /// <param name="replacement">What to put in its place.</param>
+  /// <param name="expectedKey">The key the outcome must name.</param>
+  [TestMethod]
+  [DataRow("\"Auth:JWT:Secret\": \"api-secret\"", "\"Auth:JWT:Secret\": \"\"", "Auth:JWT:Secret")]
+  [DataRow("\"Auth:JWT:Secret\": \"api-secret\"", "\"Auth:JWT:Secret\": \"   \"", "Auth:JWT:Secret")]
+  [DataRow("\"Auth:JWT:Secret\": \"api-secret\"", "\"Auth:JWT:Secret\": null", "Auth:JWT:Secret")]
+  [DataRow("\"Endpoints:AI:OCR:Key\": \"ocr-key\"", "\"Endpoints:AI:OCR:Key\": \"\"", "Endpoints:AI:OCR:Key")]
+  public async Task GetRunTimeAsync_BlankRequiredValue_ReturnsMissingKeysNamingIt(string original, string replacement, string expectedKey)
+  {
+    var body = ExpFixtures.Read("run-time.api").Replace(original, replacement, StringComparison.Ordinal);
+    using var handler = StubExpHandler.Responding(HttpStatusCode.OK, body);
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var document = await client.GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.MissingKeys, document.Outcome);
+    Assert.HasCount(1, document.MissingKeys);
+    Assert.AreEqual(expectedKey, document.MissingKeys[0]);
+    Assert.AreEqual(0, document.Config.Count);
+  }
+
+  /// <summary>An empty <c>config</c> object is a failure naming every required key, never an empty configuration.</summary>
+  [TestMethod]
+  public async Task GetRunTimeAsync_EmptyConfig_ReturnsMissingKeysForEveryRequiredKey()
+  {
+    using var handler = StubExpHandler.Responding(HttpStatusCode.OK, """{"target":"api","config":{}}""");
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var document = await client.GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.MissingKeys, document.Outcome);
+    Assert.AreEqual(9, document.MissingKeys.Count);
+  }
+
+  /// <summary>The build-time document's one key is held to the same rule.</summary>
+  [TestMethod]
+  public async Task GetBuildTimeAsync_BlankTelemetryKey_ReturnsMissingKeys()
+  {
+    var body = ExpFixtures.Read("build-time.api").Replace("https://telemetry.invalid", string.Empty, StringComparison.Ordinal);
+    using var handler = StubExpHandler.Responding(HttpStatusCode.OK, body);
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var document = await client.GetBuildTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.MissingKeys, document.Outcome);
+    Assert.HasCount(1, document.MissingKeys);
+    Assert.AreEqual("Endpoints:Observability:Telemetry", document.MissingKeys[0]);
+  }
+
+  /// <summary>A value that is not a JSON string, or a document meant for another target, is malformed rather than coerced.</summary>
+  /// <param name="original">The fixture text to change.</param>
+  /// <param name="replacement">What to put in its place.</param>
+  [TestMethod]
+  [DataRow("\"Endpoints:AI:OCR:Key\": \"ocr-key\"", "\"Endpoints:AI:OCR:Key\": 5")]
+  [DataRow("\"Endpoints:AI:OCR:Key\": \"ocr-key\"", "\"Endpoints:AI:OCR:Key\": true")]
+  [DataRow("\"target\": \"api\"", "\"target\": \"website\"")]
+  public async Task GetRunTimeAsync_NonStringValueOrWrongTarget_ReturnsUnavailable(string original, string replacement)
+  {
+    var body = ExpFixtures.Read("run-time.api").Replace(original, replacement, StringComparison.Ordinal);
+    using var handler = StubExpHandler.Responding(HttpStatusCode.OK, body);
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var document = await client.GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.Unavailable, document.Outcome);
+    Assert.AreEqual(0, document.Config.Count);
+  }
+
   /// <summary>An unauthorized caller is reported as such so it is not retried.</summary>
   [TestMethod]
   public async Task GetRunTimeAsync_401_ReturnsUnauthorized()
@@ -114,6 +188,22 @@ public sealed class ExpConfigClientTests
   public async Task GetRunTimeAsync_ServerError503_ReturnsUnavailable()
   {
     using var handler = StubExpHandler.Responding(HttpStatusCode.ServiceUnavailable, string.Empty);
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var document = await client.GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.Unavailable, document.Outcome);
+  }
+
+  /// <summary>A request timeout or throttle is transient, so it is an outage rather than a rejection.</summary>
+  /// <param name="status">The 4xx status exp answered with.</param>
+  [TestMethod]
+  [DataRow(HttpStatusCode.RequestTimeout)]
+  [DataRow(HttpStatusCode.TooManyRequests)]
+  public async Task GetRunTimeAsync_TransientClientStatus_ReturnsUnavailable(HttpStatusCode status)
+  {
+    using var handler = StubExpHandler.Responding(status, string.Empty);
     using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
     var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
 

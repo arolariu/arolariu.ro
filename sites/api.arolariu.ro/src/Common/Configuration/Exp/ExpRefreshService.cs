@@ -1,6 +1,7 @@
 namespace arolariu.Backend.Common.Configuration.Exp;
 
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -28,7 +29,8 @@ using Microsoft.Extensions.Options;
 /// </remarks>
 /// <param name="client">Reads the exp documents.</param>
 /// <param name="optionsMonitor">Supplies the options currently in effect.</param>
-/// <param name="optionsCache">The cache through which a refreshed options instance is published.</param>
+/// <param name="optionsCache">The cache whose entry is cleared so the options are rebuilt from the published values.</param>
+/// <param name="liveValues">The values the live options are built from; a changed run-time document is published here.</param>
 /// <param name="state">Where the cycle records its outcome for the health check.</param>
 /// <param name="startupValues">The values read at startup, which build-time documents are compared against.</param>
 /// <param name="logger">The logger for refresh events.</param>
@@ -36,6 +38,7 @@ internal sealed class ExpRefreshService(
   IExpConfigClient client,
   IOptionsMonitor<AzureOptions> optionsMonitor,
   IOptionsMonitorCache<AzureOptions> optionsCache,
+  ExpLiveValues liveValues,
   ExpRefreshState state,
   IReadOnlyDictionary<string, string> startupValues,
   ILogger<ExpRefreshService> logger) : BackgroundService
@@ -108,7 +111,15 @@ internal sealed class ExpRefreshService(
       }
 
       ApplyRunTime(runTime, activity);
-      await ReportBuildTimeChangesAsync(ct).ConfigureAwait(false);
+
+      // The run-time values are already live; an unreadable build-time document only blinds restart detection, but it
+      // still counts as a failed cycle so health, metrics, and the retry backoff show it.
+      var buildTimeOutcome = await ReportBuildTimeChangesAsync(ct).ConfigureAwait(false);
+      if (buildTimeOutcome != ExpReadOutcome.Ok)
+      {
+        RecordFailure($"BuildTime:{buildTimeOutcome}", activity);
+        return;
+      }
 
       state.RecordSuccess(TimeProvider.System.GetUtcNow(), TimeSpan.FromSeconds(runTime.RefreshIntervalSeconds));
       CommonMetrics.ConfigRefreshSuccess.Add(1);
@@ -134,13 +145,16 @@ internal sealed class ExpRefreshService(
       return;
     }
 
-    var refreshed = ExpKeys.Clone(current);
-    ExpKeys.Apply(refreshed, runTime.Config);
-    lock (optionsCache)
+    var published = new Dictionary<string, string>(liveValues.Current, StringComparer.Ordinal);
+    foreach (var (key, value) in runTime.Config)
     {
-      optionsCache.TryRemove(Options.DefaultName);
-      optionsCache.TryAdd(Options.DefaultName, refreshed);
+      published[key] = value;
     }
+
+    // Publish first, then clear: whoever rebuilds the options from now on reads the new values, so no reader can be
+    // handed the old ones again (a remove-then-add of a prebuilt instance left a window for exactly that).
+    liveValues.Publish(published.ToFrozenDictionary(StringComparer.Ordinal));
+    optionsCache.TryRemove(Options.DefaultName);
 
     if (logger.IsEnabled(LogLevel.Information))
     {
@@ -148,13 +162,13 @@ internal sealed class ExpRefreshService(
     }
   }
 
-  private async Task ReportBuildTimeChangesAsync(CancellationToken ct)
+  private async Task<ExpReadOutcome> ReportBuildTimeChangesAsync(CancellationToken ct)
   {
     var buildTime = await client.GetBuildTimeAsync(ExpConfigurationExtensions.Label, ct).ConfigureAwait(false);
     if (buildTime.Outcome != ExpReadOutcome.Ok)
     {
       // The client already logged why; the restart-required set is left as it was.
-      return;
+      return buildTime.Outcome;
     }
 
     var pending = ExpKeys.BuildTime
@@ -170,6 +184,8 @@ internal sealed class ExpRefreshService(
     {
       logger.LogExpRestartRequired(string.Join(", ", pending));
     }
+
+    return ExpReadOutcome.Ok;
   }
 
   private void RecordFailure(string outcome, Activity? activity)

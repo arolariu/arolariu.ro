@@ -34,6 +34,8 @@ from telemetry.health_policy import is_suppressed_path, should_suppress_telemetr
 logger = logging.getLogger(__name__)
 
 _CONFIG_PATH_PREFIX = "/api/v1/"
+# The last path segment is caller-controlled, so only the routes exp serves are recorded by name.
+_CONFIG_STAGES = frozenset({"run-time", "build-time", "config"})
 
 
 @asynccontextmanager
@@ -100,7 +102,8 @@ def _record_config_request(request: Request, request_id: str, status_code: int) 
 
     identity = parse_client_identity(request.headers)
     target = resolve_request_target(request)
-    stage = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+    segment = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+    stage = segment if segment in _CONFIG_STAGES else "other"
     record_client_request(identity, target=target, stage=stage)
     logger.info(
         "config_request request_id=%s client=%s client_version=%s client_instance=%s target=%s stage=%s status=%s",

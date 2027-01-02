@@ -3,6 +3,7 @@ namespace arolariu.Backend.Common.Configuration.Exp;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -112,7 +113,7 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
       using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
       var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
-      var document = Interpret(response.StatusCode, body);
+      var document = Interpret(response.StatusCode, body, stage);
       activity?.SetTag("http.response.status_code", (int)response.StatusCode);
       activity?.SetTag("exp.outcome", document.Outcome.ToString());
 
@@ -162,12 +163,12 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
     return request;
   }
 
-  private static ExpDocument Interpret(HttpStatusCode status, string body)
+  private static ExpDocument Interpret(HttpStatusCode status, string body, string stage)
   {
     var code = (int)status;
     if (code is >= 200 and <= 299)
     {
-      return ParseDocument(body);
+      return ParseDocument(body, stage);
     }
 
     return code switch
@@ -181,13 +182,20 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
     };
   }
 
-  private static ExpDocument ParseDocument(string body)
+  /// <summary>
+  /// Accepts a document only when it is for this API, every value is a string, and every required key carries a real value,
+  /// so a half-empty or blanked document can never replace configuration that works.
+  /// </summary>
+  private static ExpDocument ParseDocument(string body, string stage)
   {
     try
     {
       using var json = JsonDocument.Parse(body);
       var root = json.RootElement;
       if (root.ValueKind != JsonValueKind.Object
+        || !root.TryGetProperty("target", out var target)
+        || target.ValueKind != JsonValueKind.String
+        || !string.Equals(target.GetString(), Target, StringComparison.Ordinal)
         || !root.TryGetProperty("config", out var config)
         || config.ValueKind != JsonValueKind.Object)
       {
@@ -197,12 +205,24 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
       var values = new Dictionary<string, string>(StringComparer.Ordinal);
       foreach (var property in config.EnumerateObject())
       {
-        values[property.Name] = property.Value.ValueKind switch
+        switch (property.Value.ValueKind)
         {
-          JsonValueKind.String => property.Value.GetString() ?? string.Empty,
-          JsonValueKind.Null => string.Empty,
-          _ => property.Value.GetRawText(),
-        };
+          case JsonValueKind.String:
+            values[property.Name] = property.Value.GetString() ?? string.Empty;
+            break;
+          case JsonValueKind.Null:
+            // An explicit null is the same as an absent key; the required-key check below reports it.
+            break;
+          default:
+            return ExpDocument.Failed(ExpReadOutcome.Unavailable, $"the value of '{property.Name}' is not a string");
+        }
+      }
+
+      var required = string.Equals(stage, "build-time", StringComparison.Ordinal) ? ExpKeys.BuildTime : ExpKeys.RunTime;
+      var missing = required.Where(key => !values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)).ToArray();
+      if (missing.Length > 0)
+      {
+        return ExpDocument.Failed(ExpReadOutcome.MissingKeys, "required keys are missing or blank") with { MissingKeys = missing };
       }
 
       var interval = root.TryGetProperty("refreshIntervalSeconds", out var seconds)

@@ -75,12 +75,16 @@ internal sealed class OptionsHarness : IDisposable
 
   internal OptionsHarness()
   {
+    Live = new ExpLiveValues(ExpTestData.StartupValues());
     var services = new ServiceCollection();
-    services.Configure<AzureOptions>(options => ExpKeys.Apply(options, ExpTestData.StartupValues()));
+    services.AddSingleton(Live);
+    services.AddOptions<AzureOptions>().Configure<ExpLiveValues>((options, live) => ExpKeys.Apply(options, live.Current));
     _provider = services.BuildServiceProvider();
     Monitor = _provider.GetRequiredService<IOptionsMonitor<AzureOptions>>();
     Cache = _provider.GetRequiredService<IOptionsMonitorCache<AzureOptions>>();
   }
+
+  internal ExpLiveValues Live { get; }
 
   internal IOptionsMonitor<AzureOptions> Monitor { get; }
 

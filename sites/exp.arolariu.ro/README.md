@@ -815,8 +815,9 @@ startup and label requests fail with `EXP_APPCONFIG_CONNECTION_STRING is require
 
 ## Snapshot lifecycle
 
-This is exp's own snapshot. Each client keeps a second one and polls exp for it, so a change reaches a running API or website within about
-two `refreshIntervalSeconds` (see [Freshness and failure](../../docs/configuration/README.md#freshness-and-failure)).
+This is exp's own snapshot. Each client keeps a second one, and a change reaches a running API (which polls) or website (which refetches
+when its snapshot is stale and a request arrives) within about two `refreshIntervalSeconds` (see
+[Freshness and failure](../../docs/configuration/README.md#freshness-and-failure)).
 
 ```mermaid
 flowchart TD

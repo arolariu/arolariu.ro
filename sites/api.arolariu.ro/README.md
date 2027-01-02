@@ -159,8 +159,9 @@ See:
 ## Configuration
 
 The API has no `appsettings` values, `.env` file, or environment-variable fallback for configuration: the exp service (`exp.arolariu.ro`) is
-its only source. Only `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, and `INFRA` are read from the environment, to find exp and to pick its address and
-credentials. The whole slice lives in [`src/Common/Configuration/Exp/`](src/Common/Configuration/Exp/):
+its only source. For configuration, only `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, and `INFRA` are read from the environment, to find exp and to
+pick its address and credentials (the host still reads platform variables such as `ASPNETCORE_ENVIRONMENT`, `COMMIT_SHA`, and the
+OpenTelemetry exporter settings). The whole slice lives in [`src/Common/Configuration/Exp/`](src/Common/Configuration/Exp/):
 
 | File                                   | Role                                                                                           |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------- |

@@ -32,7 +32,7 @@ internal sealed record ExpClientIdentity(string Name, string Version, string Ins
     return new ExpClientIdentity("api", Sanitize(version), Sanitize($"{Environment.MachineName}-{Environment.ProcessId}"));
   }
 
-  /// <summary>Writes the three identity headers onto a request, replacing any already present.</summary>
+  /// <summary>Writes the three identity headers and a <c>name/version</c> User-Agent onto a request, replacing any already present.</summary>
   /// <param name="headers">The headers of the outgoing request.</param>
   internal void ApplyTo(HttpRequestHeaders headers)
   {
@@ -41,6 +41,7 @@ internal sealed record ExpClientIdentity(string Name, string Version, string Ins
     Set(headers, "X-Exp-Client", Name);
     Set(headers, "X-Exp-Version", Version);
     Set(headers, "X-Exp-Instance", Instance);
+    Set(headers, "User-Agent", $"{Sanitize(Name)}/{Sanitize(Version)}");
   }
 
   private static void Set(HttpRequestHeaders headers, string name, string value)

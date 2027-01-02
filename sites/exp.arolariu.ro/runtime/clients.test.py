@@ -55,6 +55,22 @@ class TestParseClientIdentity:
         assert len(identity.version) == 64
         assert len(identity.instance) == 64
 
+    def test_a_value_cannot_carry_the_separators_of_a_log_field(self):
+        identity = parse_client_identity(
+            {"X-Exp-Client": "api", "X-Exp-Version": "1.0 client=admin", "X-Exp-Instance": 'i"=\\ j'}
+        )
+
+        assert identity.version == "1.0_client_admin"
+        assert identity.instance == "i____j"
+
+    def test_keeps_the_characters_a_version_or_host_label_needs(self):
+        identity = parse_client_identity(
+            {"X-Exp-Client": "api", "X-Exp-Version": "1.2.3-rc.1+build:7", "X-Exp-Instance": "host_1.local-ab12cd34"}
+        )
+
+        assert identity.version == "1.2.3-rc.1+build:7"
+        assert identity.instance == "host_1.local-ab12cd34"
+
 
 class TestEffectiveClientName:
     def test_the_33rd_distinct_name_folds_into_other(self):

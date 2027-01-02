@@ -225,6 +225,23 @@ class TestClientAttribution:
         assert "\x7f" not in line
         assert len(line) < 400
 
+    def test_an_unknown_config_path_is_recorded_as_the_other_stage(
+        self, client: TestClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO)
+
+        client.get("/api/v1/nope%0d%0aforged=1", headers=_CLIENT_HEADERS)
+
+        line = next(
+            record.getMessage() for record in caplog.records if record.getMessage().startswith("config_request")
+        )
+        assert "stage=other" in line
+        assert "forged=1" not in line
+        assert "\r" not in line
+        assert "\n" not in line
+        registry = client.get("/api/health").json()["connectedClients"]
+        assert registry[0]["lastStage"] == "other"
+
     def test_forged_client_header_does_not_change_the_response_or_status(self, client: TestClient) -> None:
         plain = _get_build_time(client)
         forged = _get_build_time(client, {"X-Exp-Client": "evil-client", "X-Exp-Version": "666", "X-Exp-Instance": "x"})
