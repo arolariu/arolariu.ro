@@ -20,151 +20,23 @@
 import "server-only";
 
 import {addSpanEvent, injectTraceContextHeaders, logWithTrace, withSpan} from "@/instrumentation.server";
-// ─────────────────────────────────────────────────────────────────────────────
-// Types & runtime guards (consolidated from configCatalog.types.ts)
-// ─────────────────────────────────────────────────────────────────────────────
+import {
+  getCachedConfigValue,
+  getStaleConfigValue,
+  invalidateConfigValueCache,
+  isConfigValueResponse,
+  setCachedConfigValue,
+  type ConfigValueResponse,
+} from "@/lib/config/exp/cache";
+import {describeConfigurationFailure, ExpReadRefusedError, isExchangeWideStatus, isRecord} from "@/lib/config/exp/failure";
+import {createCircuitBreaker, type CircuitBreaker} from "@/lib/config/exp/policy";
+import {EXP_SERVICE_TOKEN_SCOPE, resolveExpSettings} from "@/lib/config/exp/settings";
 
-/**
- * Typed payload returned by `/api/v1/config?name=<config-key>`.
- */
-type ConfigValueResponse = Readonly<{
-  name: string;
-  value: string;
-  availableForTargets: ReadonlyArray<string>;
-  availableInDocuments: ReadonlyArray<string>;
-  requiredInDocuments: ReadonlyArray<string>;
-  description: string;
-  usage: string;
-  refreshIntervalSeconds: number;
-  fetchedAt: string;
-}>;
+export {getCachedConfigValue, invalidateConfigValueCache, isConfigValueResponse, setCachedConfigValue} from "@/lib/config/exp/cache";
+export {EXP_SERVICE_TOKEN_SCOPE} from "@/lib/config/exp/settings";
 
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Runtime type guard for single-key config payloads.
- * @param value - Unknown payload to validate.
- * @returns True when payload matches the exp config-value response shape.
- */
-export function isConfigValueResponse(value: unknown): value is ConfigValueResponse {
-  if (!value || typeof value !== "object") return false;
-
-  const candidate = value as Partial<ConfigValueResponse>;
-
-  return (
-    typeof candidate.name === "string"
-    && typeof candidate.value === "string"
-    && isStringArray(candidate.availableForTargets)
-    && isStringArray(candidate.availableInDocuments)
-    && isStringArray(candidate.requiredInDocuments)
-    && typeof candidate.description === "string"
-    && typeof candidate.usage === "string"
-    && typeof candidate.refreshIntervalSeconds === "number"
-    && typeof candidate.fetchedAt === "string"
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Server-side in-memory cache (consolidated from configCatalogCache.server.ts)
-// ─────────────────────────────────────────────────────────────────────────────
-
-type ConfigValueCacheEntry = Readonly<{
-  payload: ConfigValueResponse;
-  fetchedAt: number;
-  requestedAt: number;
-}>;
-
-/**
- * The cache lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer (instrumentation,
- * route handlers, server actions, the root layout). A module-local map would let two layers hold different values, or different
- * ages, for the same key, so a layer could serve an older value after another layer had already read a newer one.
- */
-const CONFIG_VALUE_CACHE_KEY = Symbol.for("arolariu.ro.config.valueCache");
-
-function configValueCache(): Map<string, ConfigValueCacheEntry> {
-  const host = globalThis as {[CONFIG_VALUE_CACHE_KEY]?: Map<string, ConfigValueCacheEntry>};
-  const existing = host[CONFIG_VALUE_CACHE_KEY];
-  if (existing !== undefined) return existing;
-  const created = new Map<string, ConfigValueCacheEntry>();
-  Object.defineProperty(globalThis, CONFIG_VALUE_CACHE_KEY, {value: created, configurable: true, writable: true});
-  return created;
-}
-
-/**
- * Returns a cached config value when its server-declared TTL has not elapsed.
- * @param key - Canonical config key name used as the cache key.
- * @returns Cached config payload or null when stale or missing.
- */
-export function getCachedConfigValue(key: string): ConfigValueResponse | null {
-  const cached = configValueCache().get(key);
-  if (!cached) return null;
-
-  const ttlMs = cached.payload.refreshIntervalSeconds * 1000;
-  if (Date.now() - cached.fetchedAt >= ttlMs) return null;
-
-  return cached.payload;
-}
-
-/**
- * Returns a cached config value regardless of TTL (stale-while-revalidate).
- * Used when the circuit breaker is open to serve stale data rather than crash.
- * @param key - Canonical config key name.
- * @returns Cached payload (possibly stale) or null if never fetched.
- */
-function getStaleConfigValue(key: string): ConfigValueResponse | null {
-  return configValueCache().get(key)?.payload ?? null;
-}
-
-/**
- * Stores a resolved config value response in the process-local cache.
- * @param key - Canonical config key name used as the cache key.
- * @param payload - Typed single-key config payload returned by exp.
- * @param requestedAt - When the read that produced `payload` started. A read that started earlier than the cached entry's read
- * never replaces it, so two bundle layers that each hit exp cannot leave the older answer behind the newer one.
- */
-export function setCachedConfigValue(key: string, payload: ConfigValueResponse, requestedAt: number = Date.now()): void {
-  const cache = configValueCache();
-  const existing = cache.get(key);
-  if (existing !== undefined && existing.requestedAt > requestedAt) return;
-
-  cache.set(key, {payload, fetchedAt: Date.now(), requestedAt});
-}
-
-/**
- * Invalidates one cached config value or clears the entire cache.
- * @param key - Optional config key to evict.
- */
-export function invalidateConfigValueCache(key?: string): void {
-  if (key) {
-    configValueCache().delete(key);
-    return;
-  }
-
-  configValueCache().clear();
-}
-
-/** Whether a managed identity client ID is available; local use does not imply cloud hosting. */
-const HAS_AZURE_CLIENT_ID = Boolean(process.env["AZURE_CLIENT_ID"]);
-const INFRASTRUCTURE = process.env["INFRA"]?.trim().toLowerCase();
-const IS_CLOUD_DEPLOYMENT =
-  INFRASTRUCTURE === "azure" || Boolean(process.env["WEBSITE_INSTANCE_ID"]) || (INFRASTRUCTURE !== "local" && HAS_AZURE_CLIENT_ID);
-
-/**
- * Azure AD token scope for the experiments service.
- * Used for Managed Identity bearer-token acquisition in Azure deployments.
- */
-export const EXP_SERVICE_TOKEN_SCOPE = "api://950ac239-5c2c-4759-bd83-911e68f6a8c9/.default" as const;
-
-/** Azure-hosted exp service URL. */
-const AZURE_EXP_URL = "https://exp.arolariu.ro";
-// eslint-disable-next-line sonarjs/no-clear-text-protocols -- local exp uses its Docker-internal HTTP endpoint
-const LOCAL_EXP_URL = "http://exp";
+/** Connection settings. Resolved when the module loads; the facade resolves them per call once the client is a factory. */
+const SETTINGS = resolveExpSettings(process.env);
 
 /**
  * Base URL for the experiments / config service.
@@ -173,10 +45,7 @@ const LOCAL_EXP_URL = "http://exp";
  * Explicit INFRA=local retains local routing even when Azure credentials exist.
  * Bare-metal dev sets EXP_PROXY_URL=http://localhost:5002 to reach bare-metal exp.
  */
-export const EXP_BASE_URL: string = process.env["EXP_PROXY_URL"]?.trim() || (IS_CLOUD_DEPLOYMENT ? AZURE_EXP_URL : LOCAL_EXP_URL);
-
-/** Whether to acquire Azure AD tokens — only when targeting the Azure-hosted exp instance. */
-const USE_AZURE_AUTH = URL.canParse(EXP_BASE_URL) && new URL(EXP_BASE_URL).origin === AZURE_EXP_URL;
+export const EXP_BASE_URL: string = SETTINGS.baseUrl;
 
 const WEBSITE_TARGET = "website" as const;
 
@@ -211,73 +80,18 @@ function readRuntimeConfiguration(): Readonly<Record<string, string>> | null {
  * Cloud: 10 seconds. Bootstrap has a separate cold-start budget.
  * Local: 2 seconds — exp runs beside the website, so a slower answer means it is unhealthy; the read fails.
  */
-const CONFIG_FETCH_TIMEOUT_MS = IS_CLOUD_DEPLOYMENT ? 10_000 : 2000;
-const CONFIG_AUTHENTICATION_TIMEOUT_MS = 30_000;
-const RUNTIME_CONFIG_FETCH_TIMEOUT_MS = IS_CLOUD_DEPLOYMENT ? 30_000 : 2000;
-const RUNTIME_CONFIG_MAX_ATTEMPTS = IS_CLOUD_DEPLOYMENT ? 3 : 1;
+const CONFIG_FETCH_TIMEOUT_MS = SETTINGS.configFetchTimeoutMs;
+const CONFIG_AUTHENTICATION_TIMEOUT_MS = SETTINGS.authTimeoutMs;
+const RUNTIME_CONFIG_FETCH_TIMEOUT_MS = SETTINGS.runtimeFetchTimeoutMs;
+const RUNTIME_CONFIG_MAX_ATTEMPTS = SETTINGS.runtimeMaxAttempts;
 const RUNTIME_CONFIG_RETRY_DELAY_MS = 1000;
-
-const SAFE_FAILURE_IDENTIFIERS = new Set([
-  "Error",
-  "TypeError",
-  "ReferenceError",
-  "AbortError",
-  "TimeoutError",
-  "RestError",
-  "AggregateAuthenticationError",
-  "AuthenticationError",
-  "AuthenticationRequiredError",
-  "CredentialUnavailableError",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "ETIMEDOUT",
-  "ENETUNREACH",
-  "EHOSTUNREACH",
-  "CERT_HAS_EXPIRED",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "ERR_TLS_CERT_ALTNAME_INVALID",
-  "UND_ERR_CONNECT_TIMEOUT",
-  "UND_ERR_HEADERS_TIMEOUT",
-  "UND_ERR_SOCKET",
-  "ERR_MODULE_NOT_FOUND",
-  "MODULE_NOT_FOUND",
-]);
-
-function describeConfigurationFailure(failure: unknown): string {
-  const failures: unknown[] = [failure];
-  const identifiers = new Set<string>();
-  for (let index = 0; index < failures.length && index < 8; index += 1) {
-    const current = failures[index];
-    const {name, code, statusCode, cause, errors} = isRecord(current) ? current : {};
-    [name, code]
-      .filter((value): value is string => typeof value === "string")
-      .filter((value) => SAFE_FAILURE_IDENTIFIERS.has(value))
-      .forEach((value) => identifiers.add(value));
-    if (typeof statusCode === "number" && Number.isSafeInteger(statusCode) && statusCode >= 100 && statusCode <= 599) {
-      identifiers.add(`status=${statusCode}`);
-    }
-    if (cause) failures.push(cause);
-    if (Array.isArray(errors)) failures.push(...errors.slice(0, 5));
-  }
-  return [...identifiers].join(",") || "unknown";
-}
-
-/**
- * Azure App Configuration label derived from `SITE_ENV`.
- *
- * When `SITE_ENV` equals `"PRODUCTION"` the PRODUCTION label is requested;
- * all other values (including absent) resolve to the DEVELOPMENT label.
- */
-const CONFIG_LABEL: string = (process.env["SITE_ENV"] ?? "").trim().toUpperCase() === "PRODUCTION" ? "PRODUCTION" : "DEVELOPMENT";
 
 /**
  * Acquires a Bearer token for the experiments service.
  * Returns an empty string when not targeting the Azure-hosted exp instance.
  */
 async function getBearerToken(signal?: AbortSignal): Promise<string> {
-  if (!USE_AZURE_AUTH) return "";
+  if (!SETTINGS.useAzureAuth) return "";
 
   const {getAzureCredential} = await import("@/lib/azure/credentials");
   const credential = getAzureCredential();
@@ -314,32 +128,7 @@ async function getRequestHeaders(signal?: AbortSignal): Promise<Record<string, s
  * Circuit breaker: once an exp read fails, skip further network calls for 30 seconds so a struggling exp is not
  * hammered. exp is required in every deployment (Aspire starts it first), so the same short cooldown applies locally.
  */
-let expCircuitOpen = false;
-let expCircuitOpenedAt = 0;
-const CIRCUIT_RESET_MS = 30_000;
-
-/** Client errors that describe the whole exchange (credentials, timeout, throttling) rather than one key. */
-const EXCHANGE_WIDE_CLIENT_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 425, 429]);
-
-/**
- * A read that says nothing new about exp's health, so it must not (re)arm the circuit: one refused without a request
- * because the circuit is already open, or one exp answered about only the requested key (for example an unknown name).
- */
-class ExpReadRefusedError extends Error {
-  public constructor(message: string) {
-    super(message);
-    this.name = "ExpReadRefusedError";
-  }
-}
-
-function isExpCircuitOpen(): boolean {
-  if (!expCircuitOpen) return false;
-  if (Date.now() - expCircuitOpenedAt > CIRCUIT_RESET_MS) {
-    expCircuitOpen = false;
-    return false;
-  }
-  return true;
-}
+const expCircuit: CircuitBreaker = createCircuitBreaker(30_000);
 
 /** Reads already on the wire, so concurrent callers of one key share a single request. */
 const inflightConfigPayloads = new Map<string, Promise<ConfigValueResponse>>();
@@ -362,7 +151,7 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
   const pending = inflightConfigPayloads.get(key);
   if (pending) return pending;
 
-  if (isExpCircuitOpen()) {
+  if (expCircuit.isOpen()) {
     // Return stale cache entry if one exists (ignore TTL when circuit is open)
     const staleEntry = getStaleConfigValue(key);
     if (staleEntry) {
@@ -386,7 +175,7 @@ function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
 
     const headers = await getRequestHeaders();
     const response = await fetch(
-      `${EXP_BASE_URL}/api/v1/config?name=${encodeURIComponent(key)}&label=${encodeURIComponent(CONFIG_LABEL)}`,
+      `${EXP_BASE_URL}/api/v1/config?name=${encodeURIComponent(key)}&label=${encodeURIComponent(SETTINGS.label)}`,
       {
         cache: "no-store",
         headers,
@@ -397,7 +186,7 @@ function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
     if (!response.ok) {
       addSpanEvent("exp.config.fetch.error", {key, status: response.status});
       logWithTrace("error", "exp returned non-OK status for config key", {key, status: response.status}, "server");
-      if (response.status >= 400 && response.status < 500 && !EXCHANGE_WIDE_CLIENT_STATUSES.has(response.status)) {
+      if (response.status >= 400 && response.status < 500 && !isExchangeWideStatus(response.status)) {
         throw new ExpReadRefusedError(`Failed to fetch config '${key}' (status=${response.status}).`);
       }
       throw new Error(`Failed to fetch config '${key}' (status=${response.status}).`);
@@ -433,8 +222,7 @@ export async function fetchConfigValue(key: string): Promise<string> {
     // A refused call is not a fresh failure: re-arming the cooldown here would keep the circuit open for as long as
     // callers keep asking. A per-key rejection is not an exp outage either.
     if (!(error instanceof ExpReadRefusedError)) {
-      expCircuitOpen = true;
-      expCircuitOpenedAt = Date.now();
+      expCircuit.trip();
       logWithTrace("warn", `Failed to fetch config key "${key}" from exp — circuit breaker tripped`, {key, error: String(error)}, "server");
     }
     throw error;
