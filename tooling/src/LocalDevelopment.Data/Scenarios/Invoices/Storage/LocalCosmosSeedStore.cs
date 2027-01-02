@@ -9,22 +9,6 @@ using Microsoft.Azure.Cosmos;
 using Newtonsoft.Json;
 using static LocalDevelopment.Data.LocalDataContract;
 
-internal interface ILocalCosmosSeedStore
-{
-  Task<SeedInitializationState> ReadOrCreateInitializationAsync(
-    string manifestVersion,
-    DateOnly proposedAnchorUtc,
-    CancellationToken cancellationToken);
-
-  Task WriteMissingAsync(
-    MaterializedSeedScenario scenario,
-    CancellationToken cancellationToken);
-
-  Task CompleteInitializationAsync(
-    SeedInitializationState state,
-    CancellationToken cancellationToken);
-}
-
 /// <summary>
 /// Initializes local invoice data without deleting or overwriting existing documents.
 /// </summary>

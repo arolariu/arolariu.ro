@@ -8,19 +8,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
 /// <summary>
-/// Describes whether the local Swagger persona bridge is enabled.
-/// </summary>
-/// <param name="Enabled">Whether the persona selector may be served.</param>
-/// <param name="IdentityEndpoint">The loopback identity endpoint when enabled.</param>
-internal sealed record LocalDevelopmentSwaggerOptions(
-  bool Enabled,
-  Uri? IdentityEndpoint)
-{
-  internal static LocalDevelopmentSwaggerOptions Disabled { get; } =
-    new(false, IdentityEndpoint: null);
-}
-
-/// <summary>
 /// Resolves and renders the development-only Swagger persona bridge.
 /// </summary>
 internal static class LocalDevelopmentSwagger

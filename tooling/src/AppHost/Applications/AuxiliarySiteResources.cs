@@ -2,14 +2,6 @@ namespace AppHost.Applications;
 
 using AppHost.Repository;
 using Aspire.Hosting;
-using Aspire.Hosting.ApplicationModel;
-using Aspire.Hosting.JavaScript;
-
-/// <summary>Contains independent sites sharing the workspace installer.</summary>
-internal sealed record AuxiliarySites(
-  IResourceBuilder<ViteAppResource> Cv,
-  IResourceBuilder<JavaScriptAppResource> Docs,
-  IResourceBuilder<ViteAppResource> Status);
 
 /// <summary>Registers small auxiliary sites without API or local-scenario dependencies.</summary>
 internal static class AuxiliarySiteResources

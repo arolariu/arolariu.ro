@@ -10,7 +10,6 @@ using arolariu.Backend.Common.Configuration.Exp;
 using arolariu.Backend.Common.Options;
 
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -435,41 +434,4 @@ public sealed class LiveClientTests
     Assert.AreSame(first, second);
     Assert.AreEqual("nosql-registered", first.Current.Value);
   }
-}
-
-/// <summary>A disposable stand-in for an SDK client.</summary>
-internal sealed class TestClient(string value, int serial) : IDisposable
-{
-  private int _disposed;
-
-  internal string Value { get; } = value;
-
-  internal int Serial { get; } = serial;
-
-  internal bool IsDisposed => Volatile.Read(ref _disposed) == 1;
-
-  public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
-}
-
-/// <summary>A client whose Dispose can throw, with a message that must never reach a log.</summary>
-/// <param name="throwsOnDispose">Whether disposing this client throws.</param>
-internal sealed class ThrowingClient(bool throwsOnDispose) : IDisposable
-{
-  public void Dispose()
-  {
-    if (throwsOnDispose)
-    {
-      throw new InvalidOperationException("secret-in-the-message");
-    }
-  }
-}
-
-/// <summary>A clock the test moves by hand; timers still run on real time.</summary>
-internal sealed class ManualTimeProvider : TimeProvider
-{
-  private DateTimeOffset _now = new(2027, 1, 2, 0, 0, 0, TimeSpan.Zero);
-
-  public override DateTimeOffset GetUtcNow() => _now;
-
-  internal void Advance(TimeSpan by) => _now += by;
 }

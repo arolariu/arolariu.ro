@@ -194,6 +194,8 @@ sites/cv.arolariu.ro and sites/status.arolariu.ro remain standalone sites.
 ### C#
 
 - Public APIs have XML documentation.
+- One top-level type per file, named after the type: `IInvoiceService` lives in `IInvoiceService.cs` and its implementation in
+  `InvoiceService.cs`. A generic type uses its bare name, and the `partial` files of one type share it.
 - Library/service async code uses `.ConfigureAwait(false)`.
 - Never use `.Result` or `.Wait()`.
 - Treat warnings as errors and fix diagnostics at the source.

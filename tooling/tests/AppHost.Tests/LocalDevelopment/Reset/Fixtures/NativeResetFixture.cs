@@ -287,22 +287,3 @@ internal sealed class NativeResetFixture : IAsyncDisposable
     }
   }
 }
-
-/// <summary>Represents only the external dashboard confirmation boundary for this isolated test host.</summary>
-public class FixtureInteraction : DispatchProxy
-{
-  internal bool Approved { get; set; }
-  internal int Prompts { get; private set; }
-
-  /// <inheritdoc />
-  protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-  {
-    if (targetMethod?.Name == "get_IsAvailable") { return true; }
-    if (targetMethod?.Name == nameof(IInteractionService.PromptConfirmationAsync))
-    {
-      Prompts++;
-      return Task.FromResult(InteractionResult.Ok(Approved));
-    }
-    throw new NotSupportedException("The isolated reset fixture supports confirmation only.");
-  }
-}
