@@ -9,8 +9,9 @@ using Microsoft.Extensions.Options;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The exp configuration service is the only source of these values. <c>ConfigRefreshHostedService</c> reads them from
-/// exp at startup and refreshes them on a timer, publishing each update through <see cref="IOptionsMonitor{TOptions}"/>;
+/// The exp configuration service is the only source of these values. <c>ExpRefreshService</c> keeps them current: the host
+/// reads them from exp at startup and re-reads the run-time document on the interval exp advertises, publishing each
+/// change through <see cref="IOptionsMonitor{TOptions}"/>;
 /// no Key Vault or Azure App Configuration is read by the API, and the exp snapshot is registered after the default
 /// configuration providers, so an appsettings entry or an <c>AzureOptions__*</c> environment variable cannot replace a value
 /// exp supplies. The monitor's current value is therefore always the last snapshot exp supplied. What does come from the

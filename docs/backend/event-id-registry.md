@@ -7,7 +7,7 @@ without copying a volatile event-by-event inventory.
 
 | Area                           | Source owner                                        | Identifier families                        |
 | ------------------------------ | --------------------------------------------------- | ------------------------------------------ |
-| Common configuration/telemetry | `sites/api.arolariu.ro/src/Common/Log.cs`           | `0`–`2`, `410_1xx`, `410_2xx`              |
+| Common configuration/telemetry | `sites/api.arolariu.ro/src/Common/Log.cs`           | `0`–`2`, `410_3xx`                         |
 | Core host/middleware/health    | `sites/api.arolariu.ro/src/Core/Log.cs`             | `500_1xx`–`500_3xx`                        |
 | Core.Auth                      | `sites/api.arolariu.ro/src/Core.Auth/Log.cs`        | `600_1xx`–`600_3xx`                        |
 | Invoices                       | `sites/api.arolariu.ro/src/Invoices/Modules/Log.cs` | `100_xxx`–`600_xxx`, `900_xxx` (see below) |

@@ -63,16 +63,20 @@ public sealed class BearerTokenHandler(TokenCredential credential, string scope)
 ```
 
 ```csharp
-// sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs
-/// <param name="proxyClient">The config proxy client used to fetch individual config values.</param>
+// sites/api.arolariu.ro/src/Common/Configuration/Exp/ExpRefreshService.cs
+/// <param name="client">The exp client used to read the run-time and build-time documents.</param>
 /// <param name="optionsMonitor">The options monitor for reading the current <see cref="AzureOptions"/> snapshot.</param>
 /// <param name="optionsCache">The options cache used to atomically swap refreshed option snapshots.</param>
+/// <param name="state">The shared refresh state that the exp health check reads.</param>
+/// <param name="startupValues">The values the process started with, which build-time drift is compared against.</param>
 /// <param name="logger">The logger for recording refresh events and errors.</param>
-public sealed class ConfigRefreshHostedService(
-    IConfigProxyClient proxyClient,
-    IOptionsMonitor<AzureOptions> optionsMonitor,
-    IOptionsMonitorCache<AzureOptions> optionsCache,
-    ILogger<ConfigRefreshHostedService> logger) : BackgroundService
+internal sealed class ExpRefreshService(
+  IExpConfigClient client,
+  IOptionsMonitor<AzureOptions> optionsMonitor,
+  IOptionsMonitorCache<AzureOptions> optionsCache,
+  ExpRefreshState state,
+  IReadOnlyDictionary<string, string> startupValues,
+  ILogger<ExpRefreshService> logger) : BackgroundService
 ```
 
 Both examples document primary constructor parameters with `<param>` tags on the class itself, because there is no separate constructor
@@ -88,10 +92,11 @@ for brevity — primary constructors have no statement body to validate in befor
 // sites/api.arolariu.ro/src/Common/Azure/BearerTokenHandler.cs
 private readonly TokenRequestContext _tokenContext = new([scope]);
 
-// sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs
-private static readonly string[] ConfigKeys = [
-  "Auth:JWT:Secret",
-  "Auth:JWT:Issuer",
+// sites/api.arolariu.ro/src/Common/Configuration/Exp/ExpKeys.cs
+private static readonly Mapping[] Table =
+[
+  new("Auth:JWT:Secret", nameof(ApplicationOptions.JwtSecret), o => o.JwtSecret, (o, v) => o.JwtSecret = v),
+  new("Auth:JWT:Issuer", nameof(ApplicationOptions.JwtIssuer), o => o.JwtIssuer, (o, v) => o.JwtIssuer = v),
   // ...
 ];
 
@@ -271,8 +276,9 @@ escalate per the instruction's escalation rule instead of copying this pattern.
 - `sites/api.arolariu.ro/src/Invoices/Services/Foundation/InvoiceStorage/InvoiceStorageFoundationService.cs` — validating constructor,
   null-forgiving rationale
 - `sites/api.arolariu.ro/src/Common/Azure/BearerTokenHandler.cs` — primary constructor with class-level `<param>` docs
-- `sites/api.arolariu.ro/src/Common/Configuration/ConfigRefreshHostedService.cs` — primary constructor, collection expression, scoped
-  `#pragma`
+- `sites/api.arolariu.ro/src/Common/Configuration/Exp/ExpRefreshService.cs` — primary constructor with class-level `<param>` docs,
+  `BackgroundService` with a contained refresh cycle
+- `sites/api.arolariu.ro/src/Common/Configuration/Exp/ExpKeys.cs` — collection-expression table driving the exp-key mapping
 - `sites/api.arolariu.ro/src/Invoices/DDD/Entities/Merchants/Merchant.cs` — collection-expression default for a persisted collection
 - `sites/api.arolariu.ro/src/Common/Http/RequestCancellation.cs` — rationale-heavy `<remarks>` and cancellation-source ownership
 - `sites/api.arolariu.ro/src/Invoices/Services/Management/InvoiceManagementService.Exceptions.cs` — `TryCatchAsync`/classification mechanics

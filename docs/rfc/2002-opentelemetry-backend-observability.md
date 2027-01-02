@@ -164,16 +164,16 @@ DB SDK distributed tracing with `CosmosClientTelemetryOptions.DisableDistributed
 public static partial class Log
 {
   [LoggerMessage(
-    EventId = 410_103,
+    EventId = 410_310,
     Level = LogLevel.Information,
-    Message = "Config and features refreshed from proxy.")]
-  public static partial void LogRefreshSucceeded(this ILogger logger);
+    Message = "exp run-time configuration changed; applied keys: {Keys}.")]
+  public static partial void LogExpRefreshApplied(this ILogger logger, string keys);
 
   [LoggerMessage(
-    EventId = 410_201,
+    EventId = 410_301,
     Level = LogLevel.Warning,
-    Message = "exp returned HTTP {StatusCode} for config key '{Key}'.")]
-  public static partial void LogConfigKeyHttpError(this ILogger logger, int statusCode, string key);
+    Message = "exp {Stage} document read failed: {Outcome} (HTTP {StatusCode}).")]
+  public static partial void LogExpReadFailed(this ILogger logger, string stage, string outcome, int statusCode);
 }
 ```
 
@@ -320,9 +320,10 @@ public static void AddGeneralDomainConfiguration(this WebApplicationBuilder buil
 pattern):
 
 ```csharp
-// Resolved at startup for every INFRA mode via the exp config proxy:
+// Resolved at startup for every INFRA mode via the exp configuration service:
 // exp key "Endpoints:Observability:Telemetry" → AzureOptions:ApplicationInsightsEndpoint
-// (CloudOptionsManager; refreshed by ConfigRefreshHostedService). exp reads Azure App
+// (CloudOptionsManager). It is a build-time key: ExpRefreshService never applies it to a running process, it only logs
+// "restart required" and reports Degraded health if exp's value later differs. exp reads Azure App
 // Configuration (+ Key Vault references) when INFRA=azure, otherwise the local App Configuration emulator
 // seeded from config.local.json.
 using var serviceProvider = builder.Services.BuildServiceProvider();
@@ -421,56 +422,45 @@ the safe shared exception mapper.
 
 ### 3.3 High-Performance Logging
 
-Excerpt from `Common/Configuration/ConfigProxyClient.cs`; the `LogConfigKeyHttpError` definition is shown in
+Excerpt from `Common/Configuration/Exp/ExpConfigClient.cs`; the `LogExpReadFailed` definition is shown in
 [2.2.2](#222-logging-infrastructure).
 
 ```csharp
-public sealed class ConfigProxyClient(HttpClient httpClient, ILogger<ConfigProxyClient> logger) : IConfigProxyClient
+internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identity, ILogger<ExpConfigClient> logger) : IExpConfigClient
 {
-  public async Task<ConfigValueResponse?> GetConfigValueAsync(string name, string? label = null, CancellationToken ct = default)
+  private async Task<ExpDocument> ReadAsync(string stage, string label, CancellationToken ct)
   {
     using var activity = ActivityGenerators.CommonPackageTracing.StartActivity("exp.config.fetch");
-    activity?.SetTag("config.key", name);
+    activity?.SetTag("exp.stage", stage);
     activity?.SetTag("peer.service", "exp");
-    activity?
-      .SetLayerContext("Broker", nameof(ConfigProxyClient))
-      .SetOperationType("Config.Read");
-    // ... correlation identifier, remaining tags, and log scope elided
+    activity?.SetLayerContext("Broker", nameof(ExpConfigClient)).SetOperationType("Config.Read");
+    // ... target, label, and correlation tags elided
 
     try
     {
-      var uri = $"/api/v1/config?name={Uri.EscapeDataString(name)}";
-      // ... optional label query parameter elided
+      using var request = NewRequest($"/api/v1/{stage}?for={Target}&label={Uri.EscapeDataString(label)}", requestId);
+      using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+      var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
-      var requestUri = new Uri(uri, UriKind.Relative);
-      using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
-      // ... X-Request-Id header elided
-
-      using var response = await httpClient.SendAsync(request, ct).ConfigureAwait(false);
-
+      var document = Interpret(response.StatusCode, body);
       activity?.SetTag("http.response.status_code", (int)response.StatusCode);
+      activity?.SetTag("exp.outcome", document.Outcome.ToString());
 
-      if (!response.IsSuccessStatusCode)
+      if (document.Outcome != ExpReadOutcome.Ok)
       {
-        activity?.SetStatus(ActivityStatusCode.Error, $"HTTP {(int)response.StatusCode}");
+        activity?.SetStatus(ActivityStatusCode.Error, document.Outcome.ToString());
 
-        // Zero-allocation structured log (EventId 410_201), correlated with the active trace
-        logger.LogConfigKeyHttpError((int)response.StatusCode, name);
-        return null;
+        // Zero-allocation structured log (EventId 410_301), correlated with the active trace
+        logger.LogExpReadFailed(stage, document.Outcome.ToString(), (int)response.StatusCode);
       }
 
-      var result = await response.Content.ReadFromJsonAsync<ConfigValueResponse>(cancellationToken: ct).ConfigureAwait(false);
-      activity?.SetTag("config.resolved", result is not null);
-      return result;
+      return document;
     }
     catch (HttpRequestException ex)
     {
-      activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-      // ... exception span event elided
-      logger.LogConfigKeyNetworkError(ex, name);
-      return null;
+      return Transport(stage, ex.Message, activity);
     }
-    // ... timeout and JSON error handlers elided
+    // ... credential, timeout, and malformed-body handlers elided
   }
 }
 ```
@@ -634,10 +624,10 @@ public async Task CreateInvoice_ShouldCreateActivitySpan()
 
    ```csharp
    // Before
-   logger.LogWarning($"exp returned HTTP {(int)response.StatusCode} for config key '{name}'.");
+   logger.LogWarning($"exp document read failed with HTTP {(int)response.StatusCode}.");
 
    // After
-   logger.LogConfigKeyHttpError((int)response.StatusCode, name);
+   logger.LogExpReadFailed(stage, document.Outcome.ToString(), (int)response.StatusCode);
    ```
 
 2. **Add activity tracing**:
