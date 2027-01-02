@@ -3,11 +3,25 @@
  * @module sites/arolariu.ro/src/lib/config/exp/policy.test
  */
 
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 
 import {createCircuitBreaker, jitteredDelayMs} from "./policy";
 
 describe("createCircuitBreaker", () => {
+  it("follows the current Date.now when no clock is injected, even when it is replaced after creation", () => {
+    // Arrange: the breaker exists before the clock is replaced, as a module-level breaker does under fake timers.
+    const breaker = createCircuitBreaker(30_000);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    breaker.trip();
+
+    // Act
+    now.mockReturnValue(1000 + 30_001);
+
+    // Assert
+    expect(breaker.isOpen()).toBe(false);
+    now.mockRestore();
+  });
+
   it("starts closed", () => {
     expect(createCircuitBreaker(30_000, () => 0).isOpen()).toBe(false);
   });

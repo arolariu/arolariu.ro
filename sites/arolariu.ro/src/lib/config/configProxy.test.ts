@@ -240,6 +240,36 @@ describe("configProxy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("getExpBaseUrl_ReadsEnvironmentOnEachCall", async () => {
+    // Arrange
+    vi.stubEnv("EXP_PROXY_URL", "http://first.test");
+    const {getExpBaseUrl} = await import("./configProxy");
+    const first = getExpBaseUrl();
+
+    // Act
+    vi.stubEnv("EXP_PROXY_URL", "http://second.test");
+    const second = getExpBaseUrl();
+
+    // Assert
+    expect(first).toBe("http://first.test");
+    expect(second).toBe("http://second.test");
+  });
+
+  it("reads the exp base URL from the environment of each request, not of the import", async () => {
+    // Arrange
+    const fetchMock = vi.fn().mockResolvedValue(createJsonResponse(createConfigValuePayload("Site:Name", "dev.arolariu.ro")));
+    vi.stubGlobal("fetch", fetchMock);
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    // Act
+    vi.stubEnv("EXP_PROXY_URL", "http://changed-after-import.test");
+    await fetchConfigValue("Site:Name");
+
+    // Assert
+    expect((fetchMock.mock.calls[0] as [string])[0]).toContain("http://changed-after-import.test/api/v1/config");
+  });
+
   it("uses http://exp when AZURE_CLIENT_ID is not set", async () => {
     const fetchMock = vi
       .fn()
@@ -376,16 +406,113 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
     expect(laterFetch).not.toHaveBeenCalled();
   });
 
-  it("keeps serving the startup value after exp rotates it, until the process restarts", async () => {
+  it("fetchConfigValue_SnapshotOlderThanInterval_ServesCurrentValueAndRefreshesInBackground", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
-    const {initializeRuntimeEnvironmentConfiguration, fetchApiJwtSecret} = await import("./configProxy");
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
     await initializeRuntimeEnvironmentConfiguration();
-
     const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Auth:JWT:Secret": "rotated-jwt"})));
     vi.stubGlobal("fetch", rotated);
 
-    await expect(fetchApiJwtSecret()).resolves.toBe("private-jwt");
-    expect(rotated).not.toHaveBeenCalled();
+    // Act
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    const servedMeanwhile = await fetchConfigValue("Auth:JWT:Secret");
+
+    // Assert
+    expect(servedMeanwhile).toBe("private-jwt");
+    await vi.waitFor(() => expect(rotated).toHaveBeenCalledTimes(1));
+    expect(rotated.mock.calls[0]?.[0]).toContain("/api/v1/run-time?for=website&label=DEVELOPMENT");
+    vi.useRealTimers();
+  });
+
+  it("fetchConfigValue_AfterRefresh_ReturnsTheRotatedValue", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Endpoints:Service:Api": "https://api.rotated.test"})));
+    vi.stubGlobal("fetch", rotated);
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchConfigValue("Endpoints:Service:Api");
+    await vi.waitFor(() => expect(rotated).toHaveBeenCalledTimes(1));
+
+    // Act: no restart happened between the two reads.
+    const afterRefresh = await vi.waitFor(async () => {
+      const value = await fetchConfigValue("Endpoints:Service:Api");
+      expect(value).toBe("https://api.rotated.test");
+      return value;
+    });
+
+    // Assert
+    expect(afterRefresh).toBe("https://api.rotated.test");
+    expect(rotated).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("fetchApiJwtSecret_AfterRotationInExp_ReturnsNewSecret", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchApiJwtSecret} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Auth:JWT:Secret": "rotated-jwt"})));
+    vi.stubGlobal("fetch", rotated);
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchApiJwtSecret();
+
+    // Act
+    await vi.waitFor(async () => expect(await fetchApiJwtSecret()).toBe("rotated-jwt"));
+
+    // Assert
+    expect(rotated).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("does not ask exp again while the snapshot is within its interval", async () => {
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const later = vi.fn();
+    vi.stubGlobal("fetch", later);
+
+    vi.setSystemTime(new Date("2027-01-02T00:04:59Z"));
+    await expect(fetchConfigValue("Auth:JWT:Secret")).resolves.toBe("private-jwt");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+
+    expect(later).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("leaves the process environment alone when a refresh rotates the Clerk secret", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Auth:Clerk:SecretKey": "rotated-clerk"})));
+    vi.stubGlobal("fetch", rotated);
+
+    // Act
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchConfigValue("Auth:JWT:Secret");
+    await vi.waitFor(() => expect(rotated).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+
+    // Assert: Clerk read its secret at import, so only a restart can apply the new one.
+    expect(process.env["CLERK_SECRET_KEY"]).toBe("private-clerk");
+    vi.useRealTimers();
   });
 
   it("local_expUnreachable_throwsInsteadOfFallingBackToDotenv", async () => {

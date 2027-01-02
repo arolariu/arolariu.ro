@@ -19,7 +19,7 @@ export type CircuitBreaker = Readonly<{
  * @param now - Clock in milliseconds; injectable for tests.
  * @returns A closed circuit breaker.
  */
-export function createCircuitBreaker(resetMs: number, now: () => number = Date.now): CircuitBreaker {
+export function createCircuitBreaker(resetMs: number, now: () => number = () => Date.now()): CircuitBreaker {
   let open = false;
   let openedAt = 0;
 

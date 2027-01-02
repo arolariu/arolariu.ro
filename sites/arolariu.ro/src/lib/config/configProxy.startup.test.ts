@@ -58,6 +58,12 @@ function stalledBodyResponse(options?: RequestInit): Promise<Response> {
   return Promise.resolve(new Response(body, {headers: {"content-type": "application/json"}}));
 }
 
+/** Three 30-second deadlines plus two retry waits of 1 s and 2 s, each spread by at most a quarter either way. */
+function expectThreeDeadlinesWithJitteredWaits(elapsedMs: number): void {
+  expect(elapsedMs).toBeGreaterThanOrEqual(90_000 + 750 + 1500);
+  expect(elapsedMs).toBeLessThanOrEqual(90_000 + 1250 + 2500);
+}
+
 describe("runtime configuration startup deadlines", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -142,7 +148,7 @@ describe("runtime configuration startup deadlines", () => {
     expect(String(error)).toContain("stage=http");
     expect(String(error)).toContain("failure=TimeoutError");
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(Date.now() - startedAt).toBe(92_000);
+    expectThreeDeadlinesWithJitteredWaits(Date.now() - startedAt);
     for (const [key, value] of Object.entries(privateEnvironment)) expect(process.env[key]).toBe(value);
   });
 
@@ -180,7 +186,7 @@ describe("runtime configuration startup deadlines", () => {
     expect(String(error)).toContain("failure=TimeoutError");
     expect(String(error)).not.toContain("Invalid website runtime configuration");
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(Date.now() - startedAt).toBe(92_000);
+    expectThreeDeadlinesWithJitteredWaits(Date.now() - startedAt);
     for (const [key, value] of Object.entries(privateEnvironment)) expect(process.env[key]).toBe(value);
   });
 

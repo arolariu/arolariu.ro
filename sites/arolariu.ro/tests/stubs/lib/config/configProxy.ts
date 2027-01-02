@@ -25,6 +25,7 @@ export const invalidateConfigCache = vi.fn();
 export const EXP_SERVICE_TOKEN_SCOPE = "api://test-scope/.default" as const;
 
 // Fetch functions (tests must set mockResolvedValue)
+export const getExpBaseUrl = vi.fn(() => "http://exp");
 export const fetchConfigValue = vi.fn();
 export const fetchConfigValues = vi.fn();
 export const fetchApiUrl = vi.fn();

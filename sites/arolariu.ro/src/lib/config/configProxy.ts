@@ -1,17 +1,20 @@
 /**
- * @fileoverview Server-side-only config proxy client with per-key TTL caching
- * and typed config value helpers.
+ * @fileoverview Server-side-only facade over the exp configuration client: single-key reads with a per-key cache, the
+ * startup read of the run-time document, and typed config value helpers.
  *
- * Cloud deployments use `https://exp.arolariu.ro`; local deployments use
- * `http://exp`. EXP_PROXY_URL overrides the endpoint. Explicit INFRA=local
- * preserves local routing even when an Azure identity is configured.
+ * Cloud deployments use `https://exp.arolariu.ro`; local deployments use `http://exp`. EXP_PROXY_URL overrides the
+ * endpoint. Explicit INFRA=local preserves local routing even when an Azure identity is configured.
  *
- * Startup fetches `/api/v1/run-time?for=website`; keys outside the initialized
- * snapshot use `/api/v1/config?name=<config-key>`. exp is the only source: no
- * dotenv or process-environment value ever substitutes for an exp value.
+ * Startup fetches `/api/v1/run-time?for=website` once and installs it as a snapshot. The snapshot is live: a read that
+ * finds it older than the interval exp published starts one background refresh and is still answered from the snapshot,
+ * so a run-time value rotated in exp reaches this process within about two intervals without a restart. Keys outside the
+ * snapshot use `/api/v1/config?name=<config-key>`. exp is the only source: no dotenv or process-environment value ever
+ * substitutes for an exp value.
  *
- * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchResendApiKey`) return the
- * initialized exp value, or the exp proxy value when initialization has not supplied one.
+ * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchResendApiKey`) return the snapshot value, or the exp
+ * single-key value when initialization has not supplied one.
+ *
+ * Connection settings and the client identity are resolved when a request is made, never when this module loads.
  *
  * @module sites/arolariu.ro/src/lib/config/configProxy
  */
@@ -19,24 +22,30 @@
 // eslint-disable-next-line n/no-extraneous-import -- server-only is a Next.js build-time marker
 import "server-only";
 
-import {addSpanEvent, injectTraceContextHeaders, logWithTrace, withSpan} from "@/instrumentation.server";
+import {logWithTrace} from "@/instrumentation.server";
 import {
   getCachedConfigValue,
   getStaleConfigValue,
   invalidateConfigValueCache,
-  isConfigValueResponse,
   setCachedConfigValue,
   type ConfigValueResponse,
 } from "@/lib/config/exp/cache";
-import {describeConfigurationFailure, ExpReadRefusedError, isExchangeWideStatus, isRecord} from "@/lib/config/exp/failure";
+import {createExpClient, ExpRequestError, type ExpClient} from "@/lib/config/exp/client";
+import {describeConfigurationFailure, ExpReadRefusedError} from "@/lib/config/exp/failure";
+import {resolveExpIdentity, type ExpClientIdentity} from "@/lib/config/exp/identity";
 import {createCircuitBreaker, type CircuitBreaker} from "@/lib/config/exp/policy";
-import {EXP_SERVICE_TOKEN_SCOPE, resolveExpSettings} from "@/lib/config/exp/settings";
+import {resolveExpSettings} from "@/lib/config/exp/settings";
+import {
+  installSnapshot,
+  mirrorRuntimeEnvironment,
+  readSnapshotValue,
+  refreshSnapshotIfStale,
+  RUNTIME_REQUIRED_KEYS,
+  validateRunTimeConfig,
+} from "@/lib/config/exp/snapshot";
 
 export {getCachedConfigValue, invalidateConfigValueCache, isConfigValueResponse, setCachedConfigValue} from "@/lib/config/exp/cache";
 export {EXP_SERVICE_TOKEN_SCOPE} from "@/lib/config/exp/settings";
-
-/** Connection settings. Resolved when the module loads; the facade resolves them per call once the client is a factory. */
-const SETTINGS = resolveExpSettings(process.env);
 
 /**
  * Base URL for the experiments / config service.
@@ -44,84 +53,19 @@ const SETTINGS = resolveExpSettings(process.env);
  * Priority: EXP_PROXY_URL > cloud deployment detection > Docker default.
  * Explicit INFRA=local retains local routing even when Azure credentials exist.
  * Bare-metal dev sets EXP_PROXY_URL=http://localhost:5002 to reach bare-metal exp.
+ *
+ * @returns The base URL for the environment as it is now.
  */
-export const EXP_BASE_URL: string = SETTINGS.baseUrl;
-
-const WEBSITE_TARGET = "website" as const;
-
-/** The private keys the startup document must carry. Each is kept in the snapshot, which the typed readers serve. */
-const RUNTIME_REQUIRED_KEYS = [
-  "Auth:Clerk:SecretKey",
-  "Auth:JWT:Secret",
-  "Auth:JWT:Issuer",
-  "Auth:JWT:Audience",
-  "Communication:Email:ApiKey",
-  "Endpoints:Service:Api",
-  "Endpoints:Storage:Blob",
-] as const;
-
-/** Clerk's SDK reads its secret from the process environment, so this is the only snapshot value mirrored there. */
-const RUNTIME_ENVIRONMENT_BRIDGE = {"Auth:Clerk:SecretKey": "CLERK_SECRET_KEY"} as const;
-
-/**
- * The startup snapshot lives on `globalThis` because Next.js/Turbopack can instantiate this module once per bundle layer
- * (instrumentation, route handlers, server actions); a module-local variable would leave every layer but the one that ran
- * the startup fetch without the snapshot.
- */
-const RUNTIME_SNAPSHOT_KEY = Symbol.for("arolariu.ro.config.runtimeSnapshot");
-
-function readRuntimeConfiguration(): Readonly<Record<string, string>> | null {
-  type RuntimeSnapshotHost = {[RUNTIME_SNAPSHOT_KEY]?: Readonly<Record<string, string>>};
-  return (globalThis as RuntimeSnapshotHost)[RUNTIME_SNAPSHOT_KEY] ?? null;
+export function getExpBaseUrl(): string {
+  return resolveExpSettings(process.env).baseUrl;
 }
 
-/**
- * Timeout for individual exp config reads.
- * Cloud: 10 seconds. Bootstrap has a separate cold-start budget.
- * Local: 2 seconds — exp runs beside the website, so a slower answer means it is unhealthy; the read fails.
- */
-const CONFIG_FETCH_TIMEOUT_MS = SETTINGS.configFetchTimeoutMs;
-const CONFIG_AUTHENTICATION_TIMEOUT_MS = SETTINGS.authTimeoutMs;
-const RUNTIME_CONFIG_FETCH_TIMEOUT_MS = SETTINGS.runtimeFetchTimeoutMs;
-const RUNTIME_CONFIG_MAX_ATTEMPTS = SETTINGS.runtimeMaxAttempts;
-const RUNTIME_CONFIG_RETRY_DELAY_MS = 1000;
+/** The identity is fixed for the life of the process, so it is resolved once. */
+let expIdentity: ExpClientIdentity | null = null;
 
-/**
- * Acquires a Bearer token for the experiments service.
- * Returns an empty string when not targeting the Azure-hosted exp instance.
- */
-async function getBearerToken(signal?: AbortSignal): Promise<string> {
-  if (!SETTINGS.useAzureAuth) return "";
-
-  const {getAzureCredential} = await import("@/lib/azure/credentials");
-  const credential = getAzureCredential();
-  const token = signal
-    ? await credential.getToken(EXP_SERVICE_TOKEN_SCOPE, {abortSignal: signal})
-    : await credential.getToken(EXP_SERVICE_TOKEN_SCOPE);
-
-  if (signal && !token?.token) {
-    throw new Error("Azure credential returned no exp access token.");
-  }
-  return token?.token ?? "";
-}
-
-/**
- * Builds request headers for exp proxy requests.
- */
-async function getRequestHeaders(signal?: AbortSignal): Promise<Record<string, string>> {
-  const baseHeaders = new Headers({"X-Exp-Target": WEBSITE_TARGET});
-  const injectedHeaders = injectTraceContextHeaders(baseHeaders);
-  const headers = injectedHeaders instanceof Headers ? injectedHeaders : new Headers(baseHeaders);
-
-  if (!(injectedHeaders instanceof Headers)) {
-    for (const [key, value] of new Headers(injectedHeaders).entries()) {
-      headers.set(key, value);
-    }
-  }
-
-  const bearerToken = await getBearerToken(signal);
-  if (bearerToken) headers.set("Authorization", `Bearer ${bearerToken}`);
-  return Object.fromEntries(headers.entries());
+function createClient(): ExpClient {
+  expIdentity ??= resolveExpIdentity(process.env);
+  return createExpClient({settings: resolveExpSettings(process.env), identity: expIdentity});
 }
 
 /**
@@ -132,6 +76,14 @@ const expCircuit: CircuitBreaker = createCircuitBreaker(30_000);
 
 /** Reads already on the wire, so concurrent callers of one key share a single request. */
 const inflightConfigPayloads = new Map<string, Promise<ConfigValueResponse>>();
+
+async function readAndCachePayload(key: string): Promise<ConfigValueResponse> {
+  const requestedAt = Date.now();
+  const payload = await createClient().fetchConfigPayload(key);
+  setCachedConfigValue(key, payload, requestedAt);
+  logWithTrace("debug", "Config fetched from exp and cached", {key}, "server");
+  return payload;
+}
 
 /**
  * Fetches one typed config payload from exp, honoring the process-local cache.
@@ -161,59 +113,27 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
     throw new ExpReadRefusedError(`exp circuit breaker open — skipping fetch for '${key}'`);
   }
 
-  const request = requestConfigPayload(key).finally(() => {
+  const request = readAndCachePayload(key).finally(() => {
     inflightConfigPayloads.delete(key);
   });
   inflightConfigPayloads.set(key, request);
   return request;
 }
 
-function requestConfigPayload(key: string): Promise<ConfigValueResponse> {
-  const requestedAt = Date.now();
-  return withSpan("http.client.exp.config.fetch", async () => {
-    addSpanEvent("exp.config.fetch.start", {key});
-
-    const headers = await getRequestHeaders();
-    const response = await fetch(
-      `${EXP_BASE_URL}/api/v1/config?name=${encodeURIComponent(key)}&label=${encodeURIComponent(SETTINGS.label)}`,
-      {
-        cache: "no-store",
-        headers,
-        signal: AbortSignal.timeout(CONFIG_FETCH_TIMEOUT_MS),
-      },
-    );
-
-    if (!response.ok) {
-      addSpanEvent("exp.config.fetch.error", {key, status: response.status});
-      logWithTrace("error", "exp returned non-OK status for config key", {key, status: response.status}, "server");
-      if (response.status >= 400 && response.status < 500 && !isExchangeWideStatus(response.status)) {
-        throw new ExpReadRefusedError(`Failed to fetch config '${key}' (status=${response.status}).`);
-      }
-      throw new Error(`Failed to fetch config '${key}' (status=${response.status}).`);
-    }
-
-    const payload: unknown = await response.json();
-    if (!isConfigValueResponse(payload)) {
-      addSpanEvent("exp.config.fetch.invalid", {key});
-      logWithTrace("error", "Invalid config response payload from exp", {key}, "server");
-      throw new Error(`Invalid config response payload for key '${key}'.`);
-    }
-
-    setCachedConfigValue(key, payload, requestedAt);
-    addSpanEvent("exp.config.fetch.complete", {key, cached: true});
-    logWithTrace("debug", "Config fetched from exp and cached", {key}, "server");
-    return payload;
-  });
-}
-
 /**
  * Fetches a single config value from exp.
  * Server-only — guarded by the `server-only` package import.
+ *
+ * @remarks
+ * A key in the run-time snapshot is answered from it, and an old snapshot starts a background refresh; any other key is
+ * read from exp and cached for the TTL exp declares.
  */
 export async function fetchConfigValue(key: string): Promise<string> {
-  const runtimeConfiguration = readRuntimeConfiguration();
-  const initializedValue = runtimeConfiguration && Object.hasOwn(runtimeConfiguration, key) ? runtimeConfiguration[key] : undefined;
-  if (initializedValue !== undefined) return initializedValue;
+  const snapshotValue = readSnapshotValue(key);
+  if (snapshotValue !== undefined) {
+    refreshSnapshotIfStale(createClient());
+    return snapshotValue;
+  }
 
   try {
     const payload = await getConfigPayload(key);
@@ -243,56 +163,15 @@ export function invalidateConfigCache(key?: string): void {
   invalidateConfigValueCache(key);
 }
 
-/** Outcome of one runtime configuration request whose response body was consumed within its deadline. */
-type RuntimeConfigurationFetchResult =
-  | {readonly kind: "status"; readonly status: number}
-  | {readonly kind: "malformed"}
-  | {readonly kind: "document"; readonly payload: unknown};
-
-async function fetchRuntimeConfigurationDocument(
-  endpoint: string,
-  headers: Record<string, string>,
-): Promise<RuntimeConfigurationFetchResult> {
-  for (let attempt = 1; ; attempt += 1) {
-    const signal = AbortSignal.timeout(RUNTIME_CONFIG_FETCH_TIMEOUT_MS);
-    try {
-      const response = await fetch(endpoint, {cache: "no-store", headers, signal});
-      if (!response.ok) return {kind: "status", status: response.status};
-
-      // The deadline also covers the body: a read aborted by the signal is retried like a stalled response.
-      return await response.json().then(
-        (payload: unknown): RuntimeConfigurationFetchResult => ({kind: "document", payload}),
-        (error: unknown): RuntimeConfigurationFetchResult => {
-          if (signal.aborted) throw error;
-          return {kind: "malformed"};
-        },
-      );
-    } catch (error) {
-      if (!signal.aborted || !isRecord(error) || error["name"] !== "TimeoutError" || attempt >= RUNTIME_CONFIG_MAX_ATTEMPTS) throw error;
-
-      logWithTrace(
-        "warn",
-        "Runtime configuration HTTP deadline expired; retrying before startup fails",
-        {attempt, maxAttempts: RUNTIME_CONFIG_MAX_ATTEMPTS, timeoutMs: RUNTIME_CONFIG_FETCH_TIMEOUT_MS},
-        "server",
-      );
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, RUNTIME_CONFIG_RETRY_DELAY_MS);
-      });
-    }
-  }
-}
-
 /**
  * Initializes private environment configuration before Next.js serves requests.
  *
  * @remarks
- * Called by the existing Node.js instrumentation hook. Fetches the complete exp
- * runtime document and retains it for server-side reads. The snapshot is taken once per process and nothing
- * refreshes it, so a runtime value rotated in exp is picked up only after the website restarts. Only the Clerk
- * secret is mirrored into `process.env`, because the Clerk SDK reads it there; every other value is read through
- * the typed helpers. Cloud HTTP deadlines,
- * which cover both the response headers and body, allow up to three attempts
+ * Called by the existing Node.js instrumentation hook. Fetches the complete exp run-time document and retains it as the
+ * snapshot that the typed readers serve; after startup, the snapshot refreshes itself in the background. Only the Clerk
+ * secret is mirrored into `process.env`, because the Clerk SDK reads it there once; every other value is read through the
+ * typed helpers, so a rotated value applies without a restart while a rotated Clerk secret is logged as needing one.
+ * Cloud HTTP deadlines, which cover both the response headers and body, allow up to three attempts
  * with fresh 30-second budgets before startup fails. Local deployments use one
  * two-second attempt.
  * An unreachable exp, an exceeded deadline, or an invalid document stops initialization in every
@@ -310,25 +189,15 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
   }
   if (process.env["NEXT_PHASE"] === "phase-production-build") return;
 
-  const endpointUrl = `${EXP_BASE_URL.replace(/\/$/u, "")}/api/v1/run-time`;
-  if (!URL.canParse(endpointUrl)) {
-    throw new Error("EXP_PROXY_URL must be a valid URL.");
-  }
-  const endpoint = new URL(endpointUrl);
-  endpoint.searchParams.set("for", WEBSITE_TARGET);
-  endpoint.searchParams.set("label", environment);
-
-  let stage: "authentication" | "http" = "authentication";
   const startedAt = Date.now();
-  const result = await getRequestHeaders(AbortSignal.timeout(CONFIG_AUTHENTICATION_TIMEOUT_MS))
-    .then((headers) => {
-      stage = "http";
-      return fetchRuntimeConfigurationDocument(endpoint.href, headers);
-    })
+  const result = await createClient()
+    .fetchRunTimeDocument()
     .catch((error: unknown): never => {
+      if (!(error instanceof ExpRequestError)) throw error;
+
       const identityEndpointConfigured = Boolean(process.env["IDENTITY_ENDPOINT"] || process.env["MSI_ENDPOINT"]);
       throw new Error(
-        `Unable to fetch private runtime configuration from exp (stage=${stage}; `
+        `Unable to fetch private runtime configuration from exp (stage=${error.stage}; `
           + `failure=${describeConfigurationFailure(error)}; elapsedMs=${Date.now() - startedAt}; `
           + `identityEndpointConfigured=${identityEndpointConfigured}).`,
       );
@@ -337,35 +206,16 @@ export async function initializeRuntimeEnvironmentConfiguration(): Promise<void>
     throw new Error(`Failed to fetch private runtime configuration from exp (status=${result.status}).`);
   }
   if (result.kind === "malformed") {
-    throw new Error("Invalid website runtime configuration document from exp.");
+    throw result.invalidKey === undefined
+      ? new Error("Invalid website runtime configuration document from exp.")
+      : new TypeError(`Invalid runtime configuration value: ${result.invalidKey}.`);
   }
 
-  const {payload} = result;
-  if (!isRecord(payload) || payload["target"] !== "website" || !isRecord(payload["config"])) {
-    throw new Error("Invalid website runtime configuration document from exp.");
-  }
+  const invalid = validateRunTimeConfig(result.config, environment);
+  if (invalid !== undefined) throw new Error(invalid);
 
-  const entries = Object.entries(payload["config"]).map(([key, value]) => {
-    if (typeof value !== "string") {
-      throw new TypeError(`Invalid runtime configuration value: ${key}.`);
-    }
-    return [key, value] as const;
-  });
-  const config: Readonly<Record<string, string>> = Object.fromEntries(entries);
-  if (config["Site:Environment"]?.trim().toUpperCase() !== environment) {
-    throw new Error(`Runtime configuration environment does not match ${environment}. Check the exp configuration label.`);
-  }
-  for (const key of RUNTIME_REQUIRED_KEYS) {
-    const value = config[key];
-    if (value === undefined || (key !== "Communication:Email:ApiKey" && !value.trim())) {
-      throw new Error(`Missing private runtime configuration: ${key}. Configure the ${environment} label in exp.`);
-    }
-  }
-  for (const [key, variable] of Object.entries(RUNTIME_ENVIRONMENT_BRIDGE)) {
-    const value = config[key];
-    if (value !== undefined) process.env[variable] = value;
-  }
-  Object.defineProperty(globalThis, RUNTIME_SNAPSHOT_KEY, {value: config, configurable: true, writable: true});
+  mirrorRuntimeEnvironment(result.config);
+  installSnapshot(result.config, result.refreshIntervalSeconds);
   logWithTrace(
     "info",
     "Private runtime environment configuration initialized",
@@ -391,7 +241,7 @@ const EXP_KEY_RESEND_API_KEY = "Communication:Email:ApiKey" as const;
  * Returns the backend REST API base URL.
  *
  * @remarks
- * Returns the value from the initialized runtime document, or from the exp proxy when
+ * Returns the value from the live runtime snapshot, or from the exp proxy when
  * initialization has not supplied one. No environment variable substitutes for it.
  *
  * @returns Base URL string (e.g. `"https://api.arolariu.ro"`); rejects when exp cannot supply it, so an outage is never mistaken for an empty value.
@@ -404,8 +254,10 @@ export async function fetchApiUrl(): Promise<string> {
  * Returns the HS256 JWT signing secret used to mint BFF tokens.
  *
  * @remarks
- * Returns the value from the initialized runtime document, or from the exp proxy when
+ * Returns the value from the live runtime snapshot, or from the exp proxy when
  * initialization has not supplied one. No environment variable substitutes for it.
+ * A secret rotated in exp reaches this process within about two refresh intervals, and the
+ * API picks it up on its own cadence, so rotate in two steps (see docs/configuration/README.md).
  *
  * **Security**: The returned value is a cryptographic secret.  Never log,
  * serialise, or forward it to the browser.
@@ -420,7 +272,7 @@ export async function fetchApiJwtSecret(): Promise<string> {
  * Returns the Resend transactional-email API key.
  *
  * @remarks
- * Returns the value from the initialized runtime document, or from the exp proxy when
+ * Returns the value from the live runtime snapshot, or from the exp proxy when
  * initialization has not supplied one. An explicitly empty exp value disables delivery.
  * No environment variable substitutes for it.
  *
