@@ -56,11 +56,13 @@ internal sealed class ExpRefreshState
   }
 
   /// <summary>Records a refresh that did not produce a usable document.</summary>
-  internal void RecordFailure()
+  /// <param name="interval">The refresh interval exp published, when a document was read before the cycle failed.</param>
+  internal void RecordFailure(TimeSpan? interval = null)
   {
     lock (_gate)
     {
       _consecutiveFailures++;
+      _interval = interval ?? _interval;
     }
   }
 

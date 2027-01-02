@@ -7,7 +7,7 @@ import {generateGuid} from "@/lib/utils.generic";
 import {jwtVerify} from "jose";
 import {describe, expect, it} from "vitest";
 import {buildInvoice} from "../../../../../../tests/helpers/builders/domain";
-import {apiUrl, auth, currentUser, fetchAtHttp, jwtSecret} from "../../../../../../tests/setup/server-http";
+import {apiUrl, auth, currentUser, fetchAtHttp, jwtAudience, jwtIssuer, jwtSecret} from "../../../../../../tests/setup/server-http";
 import {fetchInvoice} from "./fetchInvoice";
 
 describe("fetchInvoice", () => {
@@ -37,7 +37,8 @@ describe("fetchInvoice", () => {
     const {payload} = await jwtVerify(bearer?.slice(7) ?? "", new TextEncoder().encode(jwtSecret));
     expect(payload).toMatchObject({
       role: "user",
-      aud: "https://api.arolariu.ro",
+      iss: jwtIssuer,
+      aud: jwtAudience,
       sub: emailAddress,
       userIdentifier: generateGuid(emailAddress),
     });

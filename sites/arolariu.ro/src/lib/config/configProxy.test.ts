@@ -473,6 +473,39 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
     vi.useRealTimers();
   });
 
+  it("fetchApiJwtIssuer_AfterRotationInExp_ReturnsNewIssuerAndAudience", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchApiJwtIssuer, fetchApiJwtAudience} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const before = await Promise.all([fetchApiJwtIssuer(), fetchApiJwtAudience()]);
+    const rotated = vi
+      .fn()
+      .mockResolvedValue(
+        createJsonResponse(
+          runtimeDocument({"Auth:JWT:Issuer": "https://rotated-issuer.test", "Auth:JWT:Audience": "https://rotated-audience.test"}),
+        ),
+      );
+    vi.stubGlobal("fetch", rotated);
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchApiJwtIssuer();
+
+    // Act
+    const after = await vi.waitFor(async () => {
+      const next = await Promise.all([fetchApiJwtIssuer(), fetchApiJwtAudience()]);
+      expect(next[0]).toBe("https://rotated-issuer.test");
+      return next;
+    });
+
+    // Assert
+    expect(before).toEqual(["https://issuer.example.test", "test-audience"]);
+    expect(after).toEqual(["https://rotated-issuer.test", "https://rotated-audience.test"]);
+    expect(rotated).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it("does not ask exp again while the snapshot is within its interval", async () => {
     vi.useFakeTimers({toFake: ["Date"]});
     vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
@@ -1002,6 +1035,27 @@ describe("configProxy typed helpers", () => {
   });
 
   // ─────────────────────────────────────────────────────────────────────────
+  // fetchApiJwtIssuer / fetchApiJwtAudience
+  // ─────────────────────────────────────────────────────────────────────────
+
+  describe("fetchApiJwtIssuer and fetchApiJwtAudience", () => {
+    it.each([
+      ["fetchApiJwtIssuer", "Auth:JWT:Issuer", "https://issuer-from-exp.example.com"],
+      ["fetchApiJwtAudience", "Auth:JWT:Audience", "https://audience-from-exp.example.com"],
+    ] as const)("%s reads %s from exp and never from the environment", async (helper, key, value) => {
+      const fetchMock = vi.fn().mockResolvedValueOnce(createJsonResponse(createConfigValuePayload(key, value)));
+      vi.stubGlobal("fetch", fetchMock);
+      process.env["API_JWT_ISSUER"] = "https://env-issuer.example.com";
+
+      const proxy = await import("./configProxy");
+      proxy.invalidateConfigCache();
+
+      expect(await proxy[helper]()).toBe(value);
+      expect((fetchMock.mock.calls[0] as [string])[0]).toContain(`name=${encodeURIComponent(key)}`);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────
   // fetchResendApiKey
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -1132,6 +1186,29 @@ describe("configProxy circuit breaker", () => {
 
     await expect(fetchConfigValue("Auth:JWT:Secret")).rejects.toThrow("exp circuit breaker open");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a failed single-key read by allow-listed error identifiers, never by the error message", async () => {
+    // Arrange: a JSON syntax error quotes the start of the body it could not parse.
+    const unreadable = {
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected token 's', \"sk-live-SECRET\" is not valid JSON");
+      },
+    } as unknown as Response;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(unreadable));
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    const {logWithTrace} = await import("@/instrumentation.server");
+    invalidateConfigCache();
+
+    // Act
+    await expect(fetchConfigValue("Some:Key")).rejects.toThrow();
+
+    // Assert
+    const warnings = vi.mocked(logWithTrace).mock.calls.filter((call) => call[0] === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(JSON.stringify(warnings)).not.toContain("sk-live-SECRET");
   });
 
   it("does not trip the circuit when exp rejects only one key with a client error", async () => {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Iterator
 from unittest.mock import patch
 
@@ -133,6 +134,23 @@ class TestRequestCorrelation:
         assert response.status_code == 200
         assert response.headers.get("X-Request-Id") == upstream_request_id
 
+    @pytest.mark.parametrize("hostile", ["abc forged=1 client=admin", "x" * 200, "tab\there", "semi;colon"])
+    def test_an_unsafe_upstream_request_id_is_replaced_and_never_logged(
+        self, client: TestClient, caplog: pytest.LogCaptureFixture, hostile: str
+    ) -> None:
+        caplog.set_level(logging.INFO)
+
+        response = _get_build_time(client, {"X-Request-Id": hostile})
+
+        echoed = response.headers["X-Request-Id"]
+        assert echoed != hostile
+        assert uuid.UUID(echoed)
+        assert hostile not in caplog.text
+        line = next(
+            record.getMessage() for record in caplog.records if record.getMessage().startswith("config_request")
+        )
+        assert f"request_id={echoed} " in line
+
 
 _WEBSITE_CONFIG = {
     "Auth:Clerk:PublishableKey": "pk_test_placeholder",
@@ -225,7 +243,7 @@ class TestClientAttribution:
         assert "\x7f" not in line
         assert len(line) < 400
 
-    def test_an_unknown_config_path_is_recorded_as_the_other_stage(
+    def test_an_unknown_config_path_is_logged_as_the_other_stage_but_not_registered(
         self, client: TestClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         caplog.set_level(logging.INFO)
@@ -236,11 +254,32 @@ class TestClientAttribution:
             record.getMessage() for record in caplog.records if record.getMessage().startswith("config_request")
         )
         assert "stage=other" in line
+        assert "status=404" in line
         assert "forged=1" not in line
         assert "\r" not in line
         assert "\n" not in line
-        registry = client.get("/api/health").json()["connectedClients"]
-        assert registry[0]["lastStage"] == "other"
+        body = client.get("/api/health").json()
+        assert body["connectedClients"] == []
+        assert body["configResponsesByClient"] == {}
+
+    def test_a_rejected_request_is_logged_but_never_registered(
+        self, client: TestClient, caplog: pytest.LogCaptureFixture, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CALLER_API_IDS", "api-1")
+        monkeypatch.setenv("EXP_CALLER_WEBSITE_IDS", "website-1")
+        caplog.set_level(logging.INFO)
+
+        response = _get_build_time(client, {"X-Exp-Client": "anonymous-probe"})
+
+        assert response.status_code == 401
+        assert any(
+            "client=anonymous-probe" in record.getMessage() and "status=401" in record.getMessage()
+            for record in caplog.records
+        )
+        body = client.get("/api/health").json()
+        assert body["connectedClients"] == []
+        assert body["configResponsesByClient"] == {}
 
     def test_forged_client_header_does_not_change_the_response_or_status(self, client: TestClient) -> None:
         plain = _get_build_time(client)

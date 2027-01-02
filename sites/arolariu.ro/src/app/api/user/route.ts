@@ -15,7 +15,7 @@ import {
   setSpanAttributes,
   withSpan,
 } from "@/instrumentation.server";
-import {fetchApiJwtSecret} from "@/lib/config/configProxy";
+import {fetchApiJwtAudience, fetchApiJwtIssuer, fetchApiJwtSecret} from "@/lib/config/configProxy";
 import {EMPTY_GUID, generateGuid} from "@/lib/utils.generic";
 import {createJwtToken} from "@/lib/utils.server";
 import type {UserInformation} from "@/types";
@@ -55,8 +55,8 @@ const requestDurationHistogram = createHistogram("api.user.duration", "Request d
  * 4. **Error Fallback**: Returns guest credentials on any error (graceful degradation)
  *
  * **JWT Token Structure**:
- * - **Issuer (iss)**: `https://auth.arolariu.ro` (authentication authority)
- * - **Audience (aud)**: `https://api.arolariu.ro` (intended recipient)
+ * - **Issuer (iss)**: the `Auth:JWT:Issuer` value served by exp (authentication authority)
+ * - **Audience (aud)**: the `Auth:JWT:Audience` value served by exp (intended recipient)
  * - **Subject (sub)**: User email, phone, or Clerk ID (authenticated) / "guest" (unauthenticated)
  * - **Expiration (exp)**: Current timestamp + 300 seconds (5 minutes)
  * - **Custom Claims**: `userIdentifier` (GUID), `role` ("user" or "guest")
@@ -153,9 +153,11 @@ export async function GET(): Promise<NextResponse<Readonly<UserInformation>>> {
         const {isAuthenticated, userId} = await auth();
         addSpanEvent("auth.check.complete", {authenticated: Boolean(isAuthenticated)});
 
-        // Fetch JWT secret once before branching (avoids redundant config proxy call)
-        const jwtSecret = await fetchApiJwtSecret();
+        // Fetch the signing secret, issuer and audience once before branching (avoids redundant config proxy calls)
+        const [jwtSecret, jwtIssuer, jwtAudience] = await Promise.all([fetchApiJwtSecret(), fetchApiJwtIssuer(), fetchApiJwtAudience()]);
         if (!jwtSecret) throw new Error("API JWT secret is empty or unavailable — cannot issue token.");
+        if (!jwtIssuer.trim() || !jwtAudience.trim())
+          throw new Error("API JWT issuer or audience is empty or unavailable — cannot issue token.");
 
         // Authenticated user with Clerk
         // eslint-disable-next-line unicorn/prefer-ternary -- no need.
@@ -179,8 +181,8 @@ export async function GET(): Promise<NextResponse<Readonly<UserInformation>>> {
             const expirationTime = currentTimestamp + 300; // 5 minute expiration
 
             const jwtPayload = {
-              iss: "https://auth.arolariu.ro",
-              aud: "https://api.arolariu.ro",
+              iss: jwtIssuer,
+              aud: jwtAudience,
               iat: currentTimestamp,
               nbf: currentTimestamp,
               exp: expirationTime,
@@ -250,8 +252,8 @@ export async function GET(): Promise<NextResponse<Readonly<UserInformation>>> {
             const expirationTime = currentTimestamp + 300; // 5 minute expiration
 
             const jwtPayload = {
-              iss: "https://auth.arolariu.ro",
-              aud: "https://api.arolariu.ro",
+              iss: jwtIssuer,
+              aud: jwtAudience,
               iat: currentTimestamp,
               nbf: currentTimestamp,
               exp: expirationTime,

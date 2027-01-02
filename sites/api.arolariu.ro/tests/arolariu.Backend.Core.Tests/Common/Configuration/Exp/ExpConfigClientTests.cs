@@ -108,11 +108,26 @@ public sealed class ExpConfigClientTests
     Assert.AreEqual(9, document.MissingKeys.Count);
   }
 
-  /// <summary>The build-time document's one key is held to the same rule.</summary>
+  /// <summary>The telemetry endpoint must be present, but a blank value is a legitimate way to run without an exporter.</summary>
   [TestMethod]
-  public async Task GetBuildTimeAsync_BlankTelemetryKey_ReturnsMissingKeys()
+  public async Task GetBuildTimeAsync_BlankTelemetryKey_IsAccepted()
   {
     var body = ExpFixtures.Read("build-time.api").Replace("https://telemetry.invalid", string.Empty, StringComparison.Ordinal);
+    using var handler = StubExpHandler.Responding(HttpStatusCode.OK, body);
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var document = await client.GetBuildTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.Ok, document.Outcome);
+    Assert.AreEqual(string.Empty, document.Config["Endpoints:Observability:Telemetry"]);
+  }
+
+  /// <summary>A telemetry key that exp did not supply at all is still reported as missing.</summary>
+  [TestMethod]
+  public async Task GetBuildTimeAsync_NullTelemetryKey_ReturnsMissingKeys()
+  {
+    var body = ExpFixtures.Read("build-time.api").Replace("\"https://telemetry.invalid\"", "null", StringComparison.Ordinal);
     using var handler = StubExpHandler.Responding(HttpStatusCode.OK, body);
     using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
     var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);

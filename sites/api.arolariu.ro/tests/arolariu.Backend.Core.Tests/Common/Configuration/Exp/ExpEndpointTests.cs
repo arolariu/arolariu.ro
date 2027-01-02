@@ -38,6 +38,21 @@ public sealed class ExpEndpointTests
     Assert.IsFalse(endpoint.UseAzureAuth);
   }
 
+  /// <summary>The displayed address keeps the scheme, host, port, and path, and drops credentials, a query, and a fragment.</summary>
+  /// <param name="address">The <c>EXP_PROXY_URL</c> override.</param>
+  /// <param name="expected">The address as it may appear in a message.</param>
+  [TestMethod]
+  [DataRow("http://exp", "http://exp/")]
+  [DataRow("https://exp.arolariu.ro:443", "https://exp.arolariu.ro/")]
+  [DataRow("http://localhost:5002/base/", "http://localhost:5002/base/")]
+  [DataRow("https://user:pass@exp.example.test:8443/base/?token=abc#frag", "https://exp.example.test:8443/base/")]
+  public void Display_AnyAddress_NeverCarriesCredentialsQueryOrFragment(string address, string expected)
+  {
+    var endpoint = ExpEndpoint.Resolve(address, isAzureEnvironment: false);
+
+    Assert.AreEqual(expected, endpoint.Display);
+  }
+
   /// <summary>With no override the endpoint follows the environment: Azure when a managed identity is present, otherwise the Docker name.</summary>
   [TestMethod]
   public void Resolve_NoOverride_FollowsTheEnvironment()

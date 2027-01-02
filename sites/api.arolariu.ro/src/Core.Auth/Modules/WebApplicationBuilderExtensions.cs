@@ -166,9 +166,9 @@ public static class WebApplicationBuilderExtensions
               return issuer;
             }
 
-            jwtLogger.LogJwtIssuerValidationFailed(issuer, expectedIssuer);
+            jwtLogger.LogJwtIssuerValidationFailed();
             AuthMetrics.RecordJwtFailure("invalid_issuer");
-            throw new SecurityTokenInvalidIssuerException($"Invalid issuer: '{issuer}'.");
+            throw new SecurityTokenInvalidIssuerException("The token's issuer is not the configured issuer.");
           },
 
           AudienceValidator = (audiences, securityToken, validationParameters) =>
@@ -184,7 +184,7 @@ public static class WebApplicationBuilderExtensions
             var isValid = audiences?.Contains(expectedAudience, StringComparer.Ordinal) is true;
             if (!isValid)
             {
-              jwtLogger.LogJwtAudienceValidationFailed(expectedAudience);
+              jwtLogger.LogJwtAudienceValidationFailed();
               AuthMetrics.RecordJwtFailure("invalid_audience");
             }
             return isValid;

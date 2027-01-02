@@ -183,8 +183,8 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
   }
 
   /// <summary>
-  /// Accepts a document only when it is for this API, every value is a string, and every required key carries a real value,
-  /// so a half-empty or blanked document can never replace configuration that works.
+  /// Accepts a document only when it is for this API, every value is a string, and every required key is supplied with a real
+  /// value (the telemetry endpoint may be blank), so a half-empty or blanked document can never replace configuration that works.
   /// </summary>
   private static ExpDocument ParseDocument(string body, string stage)
   {
@@ -219,7 +219,9 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
       }
 
       var required = string.Equals(stage, "build-time", StringComparison.Ordinal) ? ExpKeys.BuildTime : ExpKeys.RunTime;
-      var missing = required.Where(key => !values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)).ToArray();
+      var missing = required
+        .Where(key => !values.TryGetValue(key, out var value) || (string.IsNullOrWhiteSpace(value) && !ExpKeys.MayBeBlank.Contains(key)))
+        .ToArray();
       if (missing.Length > 0)
       {
         return ExpDocument.Failed(ExpReadOutcome.MissingKeys, "required keys are missing or blank") with { MissingKeys = missing };

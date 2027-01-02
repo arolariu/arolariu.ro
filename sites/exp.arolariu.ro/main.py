@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -36,6 +37,8 @@ logger = logging.getLogger(__name__)
 _CONFIG_PATH_PREFIX = "/api/v1/"
 # The last path segment is caller-controlled, so only the routes exp serves are recorded by name.
 _CONFIG_STAGES = frozenset({"run-time", "build-time", "config"})
+# A caller-supplied request ID is echoed in a header and logged, so only a short token of safe characters is kept.
+_SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 
 
 @asynccontextmanager
@@ -81,20 +84,26 @@ def _attach_cache_headers(request_path: str, response: Response) -> None:
 
 
 def _resolve_request_id(request: Request) -> tuple[str, str]:
-    """Return the effective request ID and its provenance."""
+    """Return the effective request ID and its provenance.
+
+    An upstream ID is kept only when it is short and made of safe characters, because it is echoed in a response header
+    and written to every log line; anything else is replaced so a caller cannot forge log fields.
+    """
 
     request_id = request.headers.get("X-Request-Id", "").strip()
-    if request_id:
+    if _SAFE_REQUEST_ID.fullmatch(request_id):
         return request_id, "upstream"
 
     return str(uuid.uuid4()), "generated"
 
 
 def _record_config_request(request: Request, request_id: str, status_code: int) -> None:
-    """Attribute one configuration request to its self-asserted client in the registry and the log.
+    """Attribute one configuration request to its self-asserted client in the log and, when served, the registry.
 
     Only names and labels are logged, never configuration values. The identity is sanitized and bounded by
-    ``runtime.clients``, so a hostile header cannot forge a log line or grow memory.
+    ``runtime.clients``, so a hostile header cannot forge a log line or grow memory. The registry and counters only
+    record requests that were served: the identity is self-asserted, so recording rejected requests would let an
+    anonymous caller evict real instances. Rejected requests are still logged, which is how they are diagnosed.
     """
 
     if not request.url.path.startswith(_CONFIG_PATH_PREFIX):
@@ -104,7 +113,8 @@ def _record_config_request(request: Request, request_id: str, status_code: int) 
     target = resolve_request_target(request)
     segment = request.url.path.rstrip("/").rsplit("/", 1)[-1]
     stage = segment if segment in _CONFIG_STAGES else "other"
-    record_client_request(identity, target=target, stage=stage)
+    if status_code < 400:
+        record_client_request(identity, target=target, stage=stage)
     logger.info(
         "config_request request_id=%s client=%s client_version=%s client_instance=%s target=%s stage=%s status=%s",
         request_id,

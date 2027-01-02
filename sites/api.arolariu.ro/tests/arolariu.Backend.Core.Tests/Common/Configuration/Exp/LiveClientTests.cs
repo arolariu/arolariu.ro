@@ -79,15 +79,41 @@ public sealed class LiveClientTests
   public void Current_RebuildRetiresOldInstanceOnlyAfterGrace()
   {
     using var harness = new OptionsHarness();
-    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0), grace: TimeSpan.FromMilliseconds(200));
+    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0), grace: TimeSpan.FromSeconds(2));
     var old = live.Current;
 
     ChangeNoSql(harness, "nosql-2");
     var replacement = live.Current;
 
     Assert.IsFalse(old.IsDisposed, "the old client must outlive the rebuild so in-flight requests can finish");
-    Assert.IsTrue(SpinWait.SpinUntil(() => old.IsDisposed, TimeSpan.FromSeconds(10)), "the old client is disposed once the grace period passes");
+    Assert.IsTrue(SpinWait.SpinUntil(() => old.IsDisposed, TimeSpan.FromSeconds(15)), "the old client is disposed once the grace period passes");
     Assert.IsFalse(replacement.IsDisposed);
+  }
+
+  /// <summary>A replaced client whose Dispose throws is logged by type only and never leaves an unobserved exception behind.</summary>
+  [TestMethod]
+  public void Current_RetiredClientDisposeThrows_LogsTheExceptionTypeOnly()
+  {
+    using var harness = new OptionsHarness();
+    var logger = new ListLogger<LiveClient<ThrowingClient>>();
+    var built = 0;
+    using var live = new LiveClient<ThrowingClient>(
+      new CloudOptionsManager(harness.Monitor),
+      options => options.NoSqlConnectionString,
+      options => new ThrowingClient(throwsOnDispose: Interlocked.Increment(ref built) == 1),
+      TimeSpan.FromMilliseconds(10),
+      TimeProvider.System,
+      logger);
+    _ = live.Current;
+
+    ChangeNoSql(harness, "nosql-2");
+    _ = live.Current;
+
+    Assert.IsTrue(SpinWait.SpinUntil(() => logger.Messages.Any(message => message.Contains("could not be disposed", StringComparison.Ordinal)), TimeSpan.FromSeconds(15)));
+    var text = string.Join("\n", logger.Messages);
+    Assert.Contains(nameof(ThrowingClient), text, StringComparison.Ordinal);
+    Assert.Contains(nameof(InvalidOperationException), text, StringComparison.Ordinal);
+    Assert.DoesNotContain("secret-in-the-message", text, StringComparison.Ordinal);
   }
 
   /// <summary>A failed rebuild keeps serving the old client and logs the client type without any value.</summary>
@@ -309,6 +335,19 @@ internal sealed class TestClient(string value, int serial) : IDisposable
   internal bool IsDisposed => Volatile.Read(ref _disposed) == 1;
 
   public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
+}
+
+/// <summary>A client whose Dispose can throw, with a message that must never reach a log.</summary>
+/// <param name="throwsOnDispose">Whether disposing this client throws.</param>
+internal sealed class ThrowingClient(bool throwsOnDispose) : IDisposable
+{
+  public void Dispose()
+  {
+    if (throwsOnDispose)
+    {
+      throw new InvalidOperationException("secret-in-the-message");
+    }
+  }
 }
 
 /// <summary>A clock the test moves by hand; timers still run on real time.</summary>

@@ -91,6 +91,20 @@ public sealed class CosmosDbHealthCheckTests
     Assert.AreEqual(HealthStatus.Unhealthy, result.Status);
   }
 
+  /// <summary>Azure production configures the bare endpoint URI (managed identity, no account key); it is probed, not rejected.</summary>
+  [TestMethod]
+  public async Task CheckHealthAsync_BareEndpointUri_ProbesThatEndpoint()
+  {
+    using var harness = new OptionsHarness();
+    Switch(harness, "https://prod-account.documents.azure.com:443/");
+    using var handler = StubExpHandler.Responding(HttpStatusCode.OK, "{}");
+
+    var result = await Probe(harness, handler).ConfigureAwait(false);
+
+    Assert.AreEqual(HealthStatus.Healthy, result.Status);
+    Assert.AreEqual("prod-account.documents.azure.com", handler.Requests[0].Uri?.Host);
+  }
+
   /// <summary>A connection string with no account endpoint cannot be probed and is not silently ignored.</summary>
   [TestMethod]
   public async Task CheckHealthAsync_NoAccountEndpointInTheConnectionString_IsUnhealthy()

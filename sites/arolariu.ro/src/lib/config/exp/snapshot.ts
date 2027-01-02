@@ -38,6 +38,8 @@ export const RESTART_REQUIRED_KEYS = Object.keys(RUNTIME_ENVIRONMENT_BRIDGE) as 
 const MIN_INTERVAL_SECONDS = 30;
 const MAX_INTERVAL_SECONDS = 3600;
 const FAILURE_BACKOFF_MS = 30_000;
+/** One token acquisition plus one request, each bounded at 30 s in the cloud, with slack; a refresh still pending after this is abandoned. */
+const REFRESH_DEADLINE_MS = 90_000;
 
 type SnapshotState = {
   values: Readonly<Record<string, string>>;
@@ -151,12 +153,30 @@ function adopt(state: SnapshotState, result: Awaited<ReturnType<ExpClient["fetch
   return undefined;
 }
 
-async function refresh(client: ExpClient, state: SnapshotState, now: number): Promise<void> {
+/**
+ * Waits for `work`, but no longer than `ms`. The abandoned work is not cancelled (a credential that ignores its abort
+ * signal cannot be); it only stops holding the single refresh slot.
+ */
+async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  const {promise: expired, reject} = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    reject(new Error(`exp did not answer within ${ms / 1000} seconds`));
+  }, ms);
+  timer.unref();
+  try {
+    return await Promise.race([work, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refresh(createClient: () => ExpClient, state: SnapshotState, now: number): Promise<void> {
   const startedAt = Date.now();
   // The back-off counts from when the failure happened, so a request that hung until its deadline is not retried at once.
   const failedAt = () => now + (Date.now() - startedAt);
   try {
-    const rejection = adopt(state, await client.fetchRunTimeDocument({maxAttempts: 1}), now);
+    const result = await withDeadline(createClient().fetchRunTimeDocument({maxAttempts: 1}), REFRESH_DEADLINE_MS);
+    const rejection = adopt(state, result, now);
     if (rejection !== undefined) reject(state, failedAt(), rejection);
   } catch (error) {
     reject(state, failedAt(), describeConfigurationFailure(error));
@@ -167,15 +187,16 @@ async function refresh(client: ExpClient, state: SnapshotState, now: number): Pr
  * Starts a background refresh when the snapshot is older than its interval. Never waits, never throws, and starts at
  * most one refresh at a time however many callers ask.
  *
- * @param client - The client to read the document with.
+ * @param client - The client to read the document with, or a factory for it. A factory is called only when a refresh
+ *   actually starts, so a read that finds a fresh snapshot does not pay to build a client.
  * @param now - The current time in milliseconds; injectable for tests.
  */
-export function refreshSnapshotIfStale(client: ExpClient, now: number = Date.now()): void {
+export function refreshSnapshotIfStale(client: ExpClient | (() => ExpClient), now: number = Date.now()): void {
   const state = readState();
   if (state === undefined || state.refreshing || now - state.fetchedAt < state.refreshIntervalMs || now < state.retryNotBefore) return;
 
   state.refreshing = true;
-  refresh(client, state, now)
+  refresh(typeof client === "function" ? client : () => client, state, now)
     .finally(() => {
       state.refreshing = false;
     })

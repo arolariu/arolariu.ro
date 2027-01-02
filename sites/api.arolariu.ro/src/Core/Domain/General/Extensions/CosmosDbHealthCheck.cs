@@ -19,6 +19,7 @@ using Microsoft.Extensions.Options;
 /// The endpoint is read from the live options on every probe, so after a connection string changes in exp the check
 /// follows the account the API is actually using. Uses a shared HttpClient to avoid socket exhaustion from repeated checks.
 /// An Azure account that answers with an error is degraded; the local emulator must answer successfully to be healthy.
+/// The endpoint is the <c>AccountEndpoint</c> of a full connection string (emulator) or the bare endpoint URI (Azure).
 /// </remarks>
 internal sealed partial class CosmosDbHealthCheck : IHealthCheck
 {
@@ -56,10 +57,15 @@ internal sealed partial class CosmosDbHealthCheck : IHealthCheck
       HealthCheckContext context,
       CancellationToken cancellationToken = default)
   {
-    var match = AccountEndpointPattern().Match(_options.CurrentValue.NoSqlConnectionString);
-    if (!match.Success || !Uri.TryCreate(match.Groups[1].Value, UriKind.Absolute, out var endpoint))
+    var connectionString = _options.CurrentValue.NoSqlConnectionString;
+    var match = AccountEndpointPattern().Match(connectionString);
+
+    // The emulator uses a full connection string; Azure production configures the bare endpoint URI (managed identity).
+    var candidate = match.Success ? match.Groups[1].Value : connectionString;
+    if (!Uri.TryCreate(candidate, UriKind.Absolute, out var endpoint)
+      || (endpoint.Scheme != Uri.UriSchemeHttps && endpoint.Scheme != Uri.UriSchemeHttp))
     {
-      return HealthCheckResult.Unhealthy("CosmosDB connection string has no usable AccountEndpoint.");
+      return HealthCheckResult.Unhealthy("CosmosDB connection string has no usable endpoint.");
     }
 
     try

@@ -113,15 +113,17 @@ internal sealed class ExpRefreshService(
       ApplyRunTime(runTime, activity);
 
       // The run-time values are already live; an unreadable build-time document only blinds restart detection, but it
-      // still counts as a failed cycle so health, metrics, and the retry backoff show it.
+      // still counts as a failed cycle so health, metrics, and the retry backoff show it. The interval exp published
+      // in the run-time document is valid either way, so it is adopted.
+      var interval = TimeSpan.FromSeconds(runTime.RefreshIntervalSeconds);
       var buildTimeOutcome = await ReportBuildTimeChangesAsync(ct).ConfigureAwait(false);
       if (buildTimeOutcome != ExpReadOutcome.Ok)
       {
-        RecordFailure($"BuildTime:{buildTimeOutcome}", activity);
+        RecordFailure($"BuildTime:{buildTimeOutcome}", activity, interval);
         return;
       }
 
-      state.RecordSuccess(TimeProvider.System.GetUtcNow(), TimeSpan.FromSeconds(runTime.RefreshIntervalSeconds));
+      state.RecordSuccess(TimeProvider.System.GetUtcNow(), interval);
       CommonMetrics.ConfigRefreshSuccess.Add(1);
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -188,9 +190,9 @@ internal sealed class ExpRefreshService(
     return ExpReadOutcome.Ok;
   }
 
-  private void RecordFailure(string outcome, Activity? activity)
+  private void RecordFailure(string outcome, Activity? activity, TimeSpan? interval = null)
   {
-    state.RecordFailure();
+    state.RecordFailure(interval);
     CommonMetrics.ConfigRefreshFailure.Add(1);
     activity?.SetStatus(ActivityStatusCode.Error, outcome);
     logger.LogExpRefreshFailed(outcome, state.ConsecutiveFailures);

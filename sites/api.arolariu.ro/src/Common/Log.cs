@@ -113,5 +113,12 @@ public static partial class Log
     Message = "{Client} could not be rebuilt after a configuration change ({Reason}); the previous client keeps serving and the rebuild is retried later.")]
   public static partial void LogLiveClientRebuildFailed(this ILogger logger, string client, string reason);
 
+  /// <summary>Logs a replaced client whose disposal threw, so the failure is observed instead of lost. Names the client and exception types only.</summary>
+  [LoggerMessage(
+    EventId = 410_322,
+    Level = LogLevel.Warning,
+    Message = "A replaced {Client} could not be disposed ({Reason}).")]
+  public static partial void LogLiveClientDisposeFailed(this ILogger logger, string client, string reason);
+
   #endregion
 }

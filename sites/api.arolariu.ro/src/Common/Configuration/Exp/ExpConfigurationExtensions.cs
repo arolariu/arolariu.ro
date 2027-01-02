@@ -26,6 +26,12 @@ internal sealed record ExpEndpoint(Uri BaseAddress, bool UseAzureAuth)
   private const string Docker = "http://exp";
 
   /// <summary>
+  /// Gets the address as it may be shown in a message or log: scheme, host, port, and path only, so credentials, a query,
+  /// or a fragment accidentally supplied in <c>EXP_PROXY_URL</c> can never be echoed.
+  /// </summary>
+  internal string Display => BaseAddress.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
+
+  /// <summary>
   /// Picks the endpoint: <c>EXP_PROXY_URL</c> when set (bare-metal development against containerised infrastructure);
   /// otherwise the Azure endpoint when <c>AZURE_CLIENT_ID</c> is present; otherwise the Docker service name.
   /// A bearer token is attached only for the Azure endpoint, so a localhost override never tries Entra ID.
@@ -110,7 +116,7 @@ public static class ExpConfigurationExtensions
 
     // The host has not started and no SynchronizationContext exists, so this is the one place blocking is safe.
     var (values, intervalSeconds) = LoadStartupValuesAsync(endpoint, identity, delay, nextJitter).GetAwaiter().GetResult();
-    Console.WriteLine($"[exp] Loaded {values.Count} config keys from {endpoint.BaseAddress}.");
+    Console.WriteLine($"[exp] Loaded {values.Count} config keys from {endpoint.Display}.");
 
     var state = new ExpRefreshState();
     state.RecordSuccess(TimeProvider.System.GetUtcNow(), TimeSpan.FromSeconds(intervalSeconds));
@@ -168,7 +174,7 @@ public static class ExpConfigurationExtensions
 
     async Task Announce(TimeSpan wait, CancellationToken ct)
     {
-      Console.WriteLine($"[exp] exp at {endpoint.BaseAddress} is not ready; retrying in {wait.TotalSeconds:0.#}s...");
+      Console.WriteLine($"[exp] exp at {endpoint.Display} is not ready; retrying in {wait.TotalSeconds:0.#}s...");
       await delay(wait, ct).ConfigureAwait(false);
     }
 
@@ -194,7 +200,7 @@ public static class ExpConfigurationExtensions
 
   private static ExpDocument Require(ExpDocument document, string stage, ExpEndpoint endpoint, ExpRetryPolicy policy)
   {
-    var url = endpoint.BaseAddress;
+    var url = endpoint.Display;
     return document.Outcome switch
     {
       ExpReadOutcome.Ok => document,
@@ -213,9 +219,11 @@ public static class ExpConfigurationExtensions
     };
   }
 
-  private static HttpMessageHandler CreateHandler(ExpEndpoint endpoint)
+  internal static HttpMessageHandler CreateHandler(ExpEndpoint endpoint)
   {
-    HttpMessageHandler handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) };
+    // A redirect is never followed: exp answers where it is asked, so a Location header is a misconfiguration (or worse),
+    // and following it would replay the caller-identity headers at another host.
+    HttpMessageHandler handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2), AllowAutoRedirect = false };
     if (endpoint.UseAzureAuth)
     {
       handler = new BearerTokenHandler(AzureCredentialFactory.CreateCredential(), ExpScope) { InnerHandler = handler };

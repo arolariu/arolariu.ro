@@ -30,4 +30,6 @@ export const fetchConfigValue = vi.fn();
 export const fetchConfigValues = vi.fn();
 export const fetchApiUrl = vi.fn();
 export const fetchApiJwtSecret = vi.fn();
+export const fetchApiJwtIssuer = vi.fn();
+export const fetchApiJwtAudience = vi.fn();
 export const fetchResendApiKey = vi.fn();

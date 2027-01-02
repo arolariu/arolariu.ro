@@ -391,4 +391,68 @@ describe("refreshSnapshotIfStale", () => {
 
     expect(client.calls()).toBe(0);
   });
+
+  it("builds the client only when a refresh will actually start", async () => {
+    // Arrange
+    vi.spyOn(Date, "now").mockReturnValue(T0);
+    installSnapshot({...baseConfig}, 300);
+    const client = clientReturning(document());
+    const createClient = vi.fn(() => client);
+
+    // Act
+    refreshSnapshotIfStale(createClient, T0 + 299 * SECOND);
+    await flush();
+    const builtWhileFresh = createClient.mock.calls.length;
+    refreshSnapshotIfStale(createClient, T0 + 301 * SECOND);
+    await flush();
+
+    // Assert
+    expect(builtWhileFresh).toBe(0);
+    expect(createClient).toHaveBeenCalledTimes(1);
+    expect(client.calls()).toBe(1);
+  });
+
+  it("contains a failure to build the client and waits out the back-off", async () => {
+    // Arrange
+    vi.spyOn(Date, "now").mockReturnValue(T0);
+    installSnapshot({...baseConfig}, 300);
+    const createClient = vi.fn((): ExpClient => {
+      throw new Error("identity unavailable");
+    });
+
+    // Act
+    expect(() => refreshSnapshotIfStale(createClient, T0 + 301 * SECOND)).not.toThrow();
+    await flush();
+    refreshSnapshotIfStale(createClient, T0 + 310 * SECOND);
+    await flush();
+
+    // Assert
+    expect(createClient).toHaveBeenCalledTimes(1);
+    expect(logged("warn")).toHaveLength(1);
+  });
+
+  it("gives up on a refresh that never answers, so a later read can try again", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
+    vi.spyOn(Date, "now").mockReturnValue(T0);
+    installSnapshot({...baseConfig}, 300);
+    const fetchRunTimeDocument = vi.fn(() => new Promise<ExpRunTimeResult>(() => undefined));
+    const client: ExpClient = {fetchRunTimeDocument, fetchConfigPayload: vi.fn()};
+
+    try {
+      // Act
+      refreshSnapshotIfStale(client, T0 + 301 * SECOND);
+      refreshSnapshotIfStale(client, T0 + 302 * SECOND);
+      const askedWhileHung = fetchRunTimeDocument.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(120 * SECOND);
+      refreshSnapshotIfStale(client, T0 + 400 * SECOND);
+
+      // Assert
+      expect(askedWhileHung).toBe(1);
+      expect(fetchRunTimeDocument).toHaveBeenCalledTimes(2);
+      expect(logged("warn")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -7,7 +7,9 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using arolariu.Backend.Common.Configuration.Exp;
+using arolariu.Backend.Common.Options;
 
+using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>Verifies one refresh cycle: what it applies, what it keeps, and what it only reports.</summary>
@@ -60,6 +62,43 @@ public sealed class ExpRefreshServiceTests
     options.Cache.TryRemove(Microsoft.Extensions.Options.Options.DefaultName);
 
     Assert.AreEqual("rotated-secret", options.Monitor.CurrentValue.JwtSecret);
+  }
+
+  /// <summary>The rotated values are published before the options cache is cleared, so a reader that rebuilds in between cannot re-cache the old ones.</summary>
+  [TestMethod]
+  public async Task RefreshOnceAsync_ChangedRuntimeValue_PublishesBeforeClearingTheCache()
+  {
+    using var options = new OptionsHarness();
+    var cache = new SpyCache(options.Cache, options.Live);
+    var client = new FakeExpClient
+    {
+      RunTime = ExpTestData.Document(new Dictionary<string, string>(ExpTestData.RunTimeValues()) { ["Auth:JWT:Secret"] = "rotated-secret" }),
+    };
+    using var service = new ExpRefreshService(
+      client, options.Monitor, cache, options.Live, new ExpRefreshState(), ExpTestData.StartupValues(), new ListLogger<ExpRefreshService>());
+
+    await service.RefreshOnceAsync(CancellationToken.None).ConfigureAwait(false);
+
+    Assert.HasCount(1, cache.SecretSeenAtRemoval);
+    Assert.AreEqual("rotated-secret", cache.SecretSeenAtRemoval[0]);
+  }
+
+  /// <summary>Records the published secret at the moment the cache entry is removed.</summary>
+  private sealed class SpyCache(IOptionsMonitorCache<AzureOptions> inner, ExpLiveValues live) : IOptionsMonitorCache<AzureOptions>
+  {
+    internal List<string> SecretSeenAtRemoval { get; } = [];
+
+    public void Clear() => inner.Clear();
+
+    public AzureOptions GetOrAdd(string? name, Func<AzureOptions> createOptions) => inner.GetOrAdd(name, createOptions);
+
+    public bool TryAdd(string? name, AzureOptions options) => inner.TryAdd(name, options);
+
+    public bool TryRemove(string? name)
+    {
+      SecretSeenAtRemoval.Add(live.Current["Auth:JWT:Secret"]);
+      return inner.TryRemove(name);
+    }
   }
 
   /// <summary>An unchanged document does not churn the options instance consumers hold.</summary>
@@ -185,6 +224,25 @@ public sealed class ExpRefreshServiceTests
     Assert.AreEqual("rotated-secret", options.Monitor.CurrentValue.JwtSecret);
     Assert.AreEqual(1, state.ConsecutiveFailures);
     Assert.IsNull(state.LastSuccessAt);
+  }
+
+  /// <summary>The interval exp publishes is adopted even when the build-time read fails, so the retry cadence still follows exp.</summary>
+  [TestMethod]
+  public async Task RefreshOnceAsync_BuildTimeUnavailable_StillAdoptsThePublishedInterval()
+  {
+    using var options = new OptionsHarness();
+    var state = new ExpRefreshState();
+    var client = new FakeExpClient
+    {
+      RunTime = ExpTestData.Document(ExpTestData.RunTimeValues(), intervalSeconds: 120),
+      BuildTime = ExpDocument.Failed(ExpReadOutcome.Unavailable, "HTTP 503"),
+    };
+    using var service = NewService(client, options, state);
+
+    await service.RefreshOnceAsync(CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(TimeSpan.FromSeconds(120), state.Interval);
+    Assert.AreEqual(1, state.ConsecutiveFailures);
   }
 
   /// <summary>An unexpected failure inside a cycle is logged and counted, never thrown into the hosted service.</summary>

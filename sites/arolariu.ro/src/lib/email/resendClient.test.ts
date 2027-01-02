@@ -74,6 +74,15 @@ describe("getResendClient", () => {
     await expect(getResendClient()).rejects.toThrow(/api key/i);
   });
 
+  it("treats a whitespace-only key as switched off, not as a credential", async () => {
+    mockFetchKey.mockResolvedValue("   ");
+    const {getResendClient, __resetResendClient} = await import("./resendClient");
+    __resetResendClient();
+
+    await expect(getResendClient()).rejects.toThrow(/api key/i);
+    expect(ctorSpy).not.toHaveBeenCalled();
+  });
+
   it("__resetResendClient clears the cached singleton", async () => {
     mockFetchKey.mockResolvedValue("re_test_key");
     const {getResendClient, __resetResendClient} = await import("./resendClient");

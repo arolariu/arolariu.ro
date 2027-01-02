@@ -61,22 +61,22 @@ public static partial class Log
   public static partial void LogJwtSecretMissing(this ILogger logger);
 
   /// <summary>
-  /// Logs a JWT issuer validation failure.
+  /// Logs a JWT issuer validation failure. Carries no issuer value: neither the one exp configures nor the one the caller sent.
   /// </summary>
   [LoggerMessage(
     EventId = 600_201,
     Level = LogLevel.Warning,
-    Message = "JWT issuer validation failed — received '{ReceivedIssuer}', expected '{ExpectedIssuer}'.")]
-  public static partial void LogJwtIssuerValidationFailed(this ILogger logger, string receivedIssuer, string expectedIssuer);
+    Message = "JWT issuer validation failed — the token's issuer does not match the configured issuer.")]
+  public static partial void LogJwtIssuerValidationFailed(this ILogger logger);
 
   /// <summary>
-  /// Logs a JWT audience validation failure.
+  /// Logs a JWT audience validation failure. Carries no audience value: neither the one exp configures nor the ones the caller sent.
   /// </summary>
   [LoggerMessage(
     EventId = 600_202,
     Level = LogLevel.Warning,
-    Message = "JWT audience validation failed — expected audience '{ExpectedAudience}' not found in token audiences.")]
-  public static partial void LogJwtAudienceValidationFailed(this ILogger logger, string expectedAudience);
+    Message = "JWT audience validation failed — the configured audience is not among the token's audiences.")]
+  public static partial void LogJwtAudienceValidationFailed(this ILogger logger);
 
   /// <summary>
   /// Logs that the JWT issuer fallback was applied because no issuer was configured.

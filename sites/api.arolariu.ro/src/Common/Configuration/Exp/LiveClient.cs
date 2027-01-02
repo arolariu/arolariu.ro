@@ -1,6 +1,7 @@
 namespace arolariu.Backend.Common.Configuration.Exp;
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -188,6 +189,8 @@ internal sealed class LiveClient<T>(
     }
   }
 
+  [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+    Justification = "Retirement runs unobserved; a client that throws on Dispose must be logged, not left as an unobserved task exception.")]
   private async Task RetireAsync(T client)
   {
     try
@@ -199,6 +202,13 @@ internal sealed class LiveClient<T>(
       // The host is shutting down; dispose now.
     }
 
-    (client as IDisposable)?.Dispose();
+    try
+    {
+      (client as IDisposable)?.Dispose();
+    }
+    catch (Exception ex)
+    {
+      logger.LogLiveClientDisposeFailed(typeof(T).Name, ex.GetType().Name);
+    }
   }
 }

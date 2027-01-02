@@ -175,8 +175,9 @@ OpenTelemetry exporter settings). The whole slice lives in [`src/Common/Configur
 | `ExpClientIdentity.cs`                 | The `X-Exp-Client: api` identity sent with every request                                       |
 
 Nine keys are run-time and apply to the running process, including the JWT secret and the connection strings; the telemetry endpoint is the
-one build-time key and needs a restart. Startup fails when exp stays unreachable or a required key is missing, so the API never runs on half
-a configuration. See [How configuration works](../../docs/configuration/README.md) for the protocol, freshness, and how to add a key.
+one build-time key and needs a restart (exp must supply it, but an empty value just runs the API without an exporter). Startup fails when
+exp stays unreachable or a required key is missing or blank, so the API never runs on half a configuration. See
+[How configuration works](../../docs/configuration/README.md) for the protocol, freshness, and how to add a key.
 
 ## Documentation
 

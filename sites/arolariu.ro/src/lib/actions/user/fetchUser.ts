@@ -5,7 +5,7 @@
 
 "use server";
 
-import {fetchApiJwtSecret} from "@/lib/config/configProxy";
+import {fetchApiJwtAudience, fetchApiJwtIssuer, fetchApiJwtSecret} from "@/lib/config/configProxy";
 import {EMPTY_GUID, generateGuid} from "@/lib/utils.generic";
 import {createJwtToken} from "@/lib/utils.server";
 import type {UserInformation} from "@/types";
@@ -44,8 +44,10 @@ export async function fetchAaaSUserFromAuthService(): Promise<{isAuthenticated: 
 export async function fetchBFFUserFromAuthService(): Promise<Readonly<UserInformation>> {
   try {
     const {isAuthenticated, userId} = await auth();
-    const jwtSecret = await fetchApiJwtSecret();
+    const [jwtSecret, jwtIssuer, jwtAudience] = await Promise.all([fetchApiJwtSecret(), fetchApiJwtIssuer(), fetchApiJwtAudience()]);
     if (!jwtSecret) throw new Error("API JWT secret is empty or unavailable — cannot issue token.");
+    if (!jwtIssuer.trim() || !jwtAudience.trim())
+      throw new Error("API JWT issuer or audience is empty or unavailable — cannot issue token.");
 
     if (isAuthenticated) {
       const user = await currentUser();
@@ -56,8 +58,8 @@ export async function fetchBFFUserFromAuthService(): Promise<Readonly<UserInform
       const expirationTime = currentTimestamp + 300; // 5 minute expiration
 
       const jwtPayload = {
-        iss: "https://auth.arolariu.ro",
-        aud: "https://api.arolariu.ro",
+        iss: jwtIssuer,
+        aud: jwtAudience,
         iat: currentTimestamp,
         nbf: currentTimestamp,
         exp: expirationTime,
@@ -81,8 +83,8 @@ export async function fetchBFFUserFromAuthService(): Promise<Readonly<UserInform
       // todo: we don't store the generated token, so we fallback to 5 minutes expiration time.
       const expirationTime = currentTimestamp + 300; // 5 minute expiration
       const jwtPayload = {
-        iss: "https://auth.arolariu.ro",
-        aud: "https://api.arolariu.ro",
+        iss: jwtIssuer,
+        aud: jwtAudience,
         iat: currentTimestamp,
         nbf: currentTimestamp,
         exp: expirationTime,

@@ -10,8 +10,10 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 // processed.  This is required because the root vitest.config.ts sets
 // mockReset: true, which resets all mock implementations between tests.
 // We re-apply the implementations in beforeEach below.
-const {mockFetchApiJwtSecret} = vi.hoisted(() => ({
+const {mockFetchApiJwtSecret, mockFetchApiJwtIssuer, mockFetchApiJwtAudience} = vi.hoisted(() => ({
   mockFetchApiJwtSecret: vi.fn(),
+  mockFetchApiJwtIssuer: vi.fn(),
+  mockFetchApiJwtAudience: vi.fn(),
 }));
 
 // Mock utils.server — only createJwtToken is still used directly
@@ -19,9 +21,11 @@ vi.mock("@/lib/utils.server", () => ({
   createJwtToken: vi.fn().mockResolvedValue("mock-jwt-token"),
 }));
 
-// Mock the config proxy JWT secret helper — avoids network calls to exp
+// Mock the config proxy JWT helpers — avoids network calls to exp
 vi.mock("@/lib/config/configProxy", () => ({
   fetchApiJwtSecret: mockFetchApiJwtSecret,
+  fetchApiJwtIssuer: mockFetchApiJwtIssuer,
+  fetchApiJwtAudience: mockFetchApiJwtAudience,
 }));
 
 // Mock Clerk
@@ -40,6 +44,8 @@ describe("fetchUser actions", () => {
     vi.clearAllMocks();
     // mockReset: true clears all implementations; re-apply defaults here.
     mockFetchApiJwtSecret.mockResolvedValue("test-api-jwt-secret");
+    mockFetchApiJwtIssuer.mockResolvedValue("https://issuer-from-exp.test");
+    mockFetchApiJwtAudience.mockResolvedValue("https://audience-from-exp.test");
     vi.mocked(createJwtToken).mockResolvedValue("mock-jwt-token");
   });
 
@@ -113,8 +119,8 @@ describe("fetchUser actions", () => {
 
         expect(createJwtToken).toHaveBeenCalledWith(
           expect.objectContaining({
-            iss: "https://auth.arolariu.ro",
-            aud: "https://api.arolariu.ro",
+            iss: "https://issuer-from-exp.test",
+            aud: "https://audience-from-exp.test",
             sub: "john@example.com",
             userIdentifier: generateGuid("john@example.com"),
             role: "user",
@@ -230,8 +236,8 @@ describe("fetchUser actions", () => {
 
         expect(createJwtToken).toHaveBeenCalledWith(
           expect.objectContaining({
-            iss: "https://auth.arolariu.ro",
-            aud: "https://api.arolariu.ro",
+            iss: "https://issuer-from-exp.test",
+            aud: "https://audience-from-exp.test",
             sub: "guest",
             userIdentifier: EMPTY_GUID,
             role: "guest",
@@ -247,6 +253,17 @@ describe("fetchUser actions", () => {
         mockFetchApiJwtSecret.mockResolvedValue("");
 
         await expect(fetchBFFUserFromAuthService()).rejects.toThrow("API JWT secret is empty or unavailable");
+      });
+
+      it.each([
+        ["issuer", () => mockFetchApiJwtIssuer.mockResolvedValue("  ")],
+        ["audience", () => mockFetchApiJwtAudience.mockResolvedValue("")],
+      ] as const)("should not issue a token when the exp %s is blank", async (_name, blank) => {
+        mockAuth.mockResolvedValue({isAuthenticated: false, userId: null});
+        blank();
+
+        await expect(fetchBFFUserFromAuthService()).rejects.toThrow("API JWT issuer or audience is empty or unavailable");
+        expect(createJwtToken).not.toHaveBeenCalled();
       });
 
       it("should use 'N/A' as sub when authenticated user is null from currentUser", async () => {

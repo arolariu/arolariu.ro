@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -183,5 +184,49 @@ public sealed class ExpConfigurationExtensionsTests
     Assert.Contains("refused", exception.Message, StringComparison.Ordinal);
     Assert.Contains("EXP_CALLER_API_IDS", exception.Message, StringComparison.Ordinal);
     Assert.AreEqual(0, scenario.Delays.Count);
+  }
+
+  /// <summary>Credentials, a query, or a fragment in the exp address never reach a startup failure message.</summary>
+  [TestMethod]
+  public async Task AddExpConfiguration_AddressWithCredentials_NeverEchoesThem()
+  {
+    await using var scenario = new Scenario();
+    await scenario.StartExpAsync(runTimeStatus: 401, runTimeBody: ExpFixtures.Read("error-unauthorized")).ConfigureAwait(false);
+    scenario.PointAt(scenario.BaseUrl.Replace("http://", "http://svc-user:s3cret-pass@", StringComparison.Ordinal) + "/?token=query-secret#frag-secret");
+    var builder = scenario.NewBuilder();
+
+    var exception = Assert.ThrowsExactly<InvalidOperationException>(() => scenario.Add(builder));
+
+    Assert.Contains("refused", exception.Message, StringComparison.Ordinal);
+    Assert.DoesNotContain("s3cret-pass", exception.Message, StringComparison.Ordinal);
+    Assert.DoesNotContain("svc-user", exception.Message, StringComparison.Ordinal);
+    Assert.DoesNotContain("query-secret", exception.Message, StringComparison.Ordinal);
+    Assert.DoesNotContain("frag-secret", exception.Message, StringComparison.Ordinal);
+  }
+
+  /// <summary>A redirect from exp is reported as it is, never followed, so the caller-identity headers cannot be replayed at another host.</summary>
+  [TestMethod]
+  public async Task CreateHandler_ARedirect_IsNotFollowed()
+  {
+    var targetHits = 0;
+    var targetBuilder = WebApplication.CreateBuilder();
+    targetBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+    await using var target = targetBuilder.Build();
+    target.MapGet("/{**path}", () => Interlocked.Increment(ref targetHits));
+    await target.StartAsync().ConfigureAwait(false);
+
+    var redirectorBuilder = WebApplication.CreateBuilder();
+    redirectorBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+    await using var redirector = redirectorBuilder.Build();
+    redirector.MapGet("/{**path}", () => Results.Redirect(target.Urls.First() + "/landed"));
+    await redirector.StartAsync().ConfigureAwait(false);
+
+    using var handler = ExpConfigurationExtensions.CreateHandler(new ExpEndpoint(new Uri(redirector.Urls.First()), UseAzureAuth: false));
+    using var http = new HttpClient(handler, disposeHandler: false);
+
+    using var response = await http.GetAsync(new Uri(redirector.Urls.First() + "/api/v1/run-time"), CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(System.Net.HttpStatusCode.Redirect, response.StatusCode);
+    Assert.AreEqual(0, Volatile.Read(ref targetHits));
   }
 }

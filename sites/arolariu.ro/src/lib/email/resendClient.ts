@@ -35,7 +35,7 @@ let cached: {readonly apiKey: string; readonly client: Resend} | null = null;
  */
 export async function getResendClient(): Promise<Resend> {
   const apiKey = await fetchResendApiKey();
-  if (!apiKey) {
+  if (!apiKey.trim()) {
     cached = null;
     throw new Error("Resend API key not configured");
   }

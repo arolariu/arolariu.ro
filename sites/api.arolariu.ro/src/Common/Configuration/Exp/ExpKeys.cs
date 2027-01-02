@@ -39,6 +39,12 @@ internal static class ExpKeys
   /// <summary>Gets the keys served by <c>GET /api/v1/build-time?for=api</c>, which take effect only on restart.</summary>
   internal static IReadOnlyList<string> BuildTime { get; } = [TelemetryKey];
 
+  /// <summary>
+  /// Gets the keys that must be supplied but may hold an empty value: a blank telemetry endpoint is a legitimate way to
+  /// run without an exporter, and the telemetry wiring tolerates it. Every other key needs a real value.
+  /// </summary>
+  internal static IReadOnlySet<string> MayBeBlank { get; } = new HashSet<string>([TelemetryKey], StringComparer.Ordinal);
+
   /// <summary>Names the keys whose supplied value differs from what <paramref name="current"/> holds; never the values.</summary>
   /// <param name="current">The options the API is running with.</param>
   /// <param name="values">Values freshly read from exp.</param>

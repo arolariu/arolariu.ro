@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -145,13 +146,42 @@ public sealed class AddAuthServicesTests
   /// Builds the auth services over a real <see cref="CloudOptionsManager"/> so that a swap through the provider's own
   /// options cache (what the exp refresh service does) is the only way the values can change.
   /// </summary>
-  private static ServiceProvider BuildLiveProvider(AzureOptions initial)
+  private static ServiceProvider BuildLiveProvider(AzureOptions initial, ILoggerProvider? loggerProvider = null)
   {
     var builder = WebApplication.CreateBuilder();
+    if (loggerProvider is not null)
+    {
+      builder.Logging.AddProvider(loggerProvider);
+    }
+
     builder.Services.Configure<AzureOptions>(options => Copy(initial, options));
     builder.Services.AddSingleton<IOptionsManager, CloudOptionsManager>();
     builder.AddAuthServices();
     return builder.Services.BuildServiceProvider();
+  }
+
+  private sealed class CapturingLoggerProvider : ILoggerProvider
+  {
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _messages = new();
+
+    internal string[] Messages => [.. _messages];
+
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(_messages);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class CapturingLogger(System.Collections.Concurrent.ConcurrentQueue<string> sink) : ILogger
+    {
+      public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+      public bool IsEnabled(LogLevel logLevel) => true;
+
+      public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        sink.Enqueue(formatter(state, exception));
+    }
   }
 
   private static void Copy(AzureOptions from, AzureOptions to)
@@ -229,6 +259,29 @@ public sealed class AddAuthServicesTests
 
     Assert.IsTrue(parameters.AudienceValidator(["aud-2"], null!, parameters));
     Assert.IsFalse(parameters.AudienceValidator(["aud"], null!, parameters));
+  }
+
+  /// <summary>A rejected issuer or audience is logged as a category, never with the configured or the supplied value.</summary>
+  [TestMethod]
+  public void AddAuthServices_RejectedIssuerAndAudience_LogNoValues()
+  {
+    using var logs = new CapturingLoggerProvider();
+    var options = CreateOptions();
+    options.JwtIssuer = "expected-issuer-abc";
+    options.JwtAudience = "expected-audience-abc";
+    using var provider = BuildLiveProvider(options, logs);
+    var parameters = ValidationParameters(provider);
+
+    Assert.ThrowsExactly<SecurityTokenInvalidIssuerException>(() => parameters.IssuerValidator("supplied-issuer-xyz", null!, parameters));
+    Assert.IsFalse(parameters.AudienceValidator(["supplied-audience-xyz"], null!, parameters));
+
+    var text = string.Join("\n", logs.Messages);
+    Assert.Contains("issuer validation failed", text, StringComparison.OrdinalIgnoreCase);
+    Assert.Contains("audience validation failed", text, StringComparison.OrdinalIgnoreCase);
+    Assert.DoesNotContain("expected-issuer-abc", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("expected-audience-abc", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("supplied-issuer-xyz", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("supplied-audience-xyz", text, StringComparison.Ordinal);
   }
 
   /// <summary>An empty secret still yields no signing keys, so every token is rejected rather than accepted unsigned.</summary>

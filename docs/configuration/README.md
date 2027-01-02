@@ -44,6 +44,8 @@ Every key is either **run-time** or **build-time**, and exp publishes which. The
   `Endpoints:Database:NoSQL`, `Endpoints:Storage:Blob`, `Endpoints:AI:OCR`, `Endpoints:AI:OCR:Key`. The API rebuilds its Cosmos and Azure
   OpenAI clients when their values change and swaps the others in `IOptionsMonitor<AzureOptions>`.
 - **API build-time key:** `Endpoints:Observability:Telemetry`, because tracing, metering, and logging exporters are wired once at startup.
+  It must be present in exp, but an empty value is accepted and simply runs the API without an exporter; every run-time key needs a real
+  value.
 - **Website build-time keys baked by the launcher:** `Site:Environment`, `Site:Name`, `Site:Url`, `Auth:Clerk:PublishableKey`.
 
 > **Run-time values update in place. Build-time values need a restart (API) or a rebuild (website).**
@@ -82,6 +84,9 @@ and website tests, so the clients cannot drift from the service.
 | `User-Agent`     | `<client>/<version>`                                         | `website-server/abc123` |
 | `X-Request-Id`   | Correlation id; the website sends its trace id               | 32 hex characters       |
 
+exp keeps an incoming `X-Request-Id` only when it is 1 to 64 characters of letters, digits, and `._:-`; anything else is replaced with a
+generated id, because the id is echoed in a response header and written to every log line.
+
 Client names are `api`, `website-server`, `website-build`, and `local-identities`; a missing or malformed one is `unknown`.
 
 **The identity is attribution only.** exp never uses it to decide what a caller may read; the bearer token (Azure) or local trust decides
@@ -89,7 +94,9 @@ that, and a forged `X-Exp-Client` gets exactly the answer the same request witho
 `^[a-z][a-z0-9-]{1,39}$`; version and instance use only letters, digits, and `._+:-` with anything else replaced by `_`, at most 64
 characters), tracks at most 32 names (overflow is `other`) and 64 client records, and shows them in three places: one structured log line
 per request (no values; the stage is `run-time`, `build-time`, `config`, or `other`), `/api/health` (`connectedClients`,
-`configResponsesByClient`), and the **Connected clients** table on `/admin`. Each exp process shows only what it saw.
+`configResponsesByClient`), and the **Connected clients** table on `/admin`. The log line covers every request, including rejected ones,
+which is how a refused caller is diagnosed; the health counters and the table record only requests exp served (status below 400), so an
+unauthenticated caller cannot fill them. Each exp process shows only what it saw.
 
 ### Outcomes
 
@@ -122,15 +129,15 @@ client then reads it on its own cadence. The API polls on the same interval. The
 expires starts a background refresh and is still answered with the old value. Typical delay is about 5 minutes and the worst case about 10
 while the service is in use; a website process that nobody calls stays as it was until the next call.
 
-| Situation                              | API                                                                                                     | Website                                                                                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Edit a run-time value                  | Live after exp's refresh and the next poll                                                              | Same, once a read triggers the refresh                                                                                                       |
-| Edit a build-time value                | Logged, `exp` health turns `Degraded`; applied on restart                                               | Applied on rebuild (the values are baked in)                                                                                                 |
-| exp down at process start              | Three attempts (2 s base, 25 % jitter), then the host does not start                                    | A request that times out is retried (three 30 s attempts in the cloud, one 2 s locally); a refused connection or `5xx` fails startup at once |
-| exp down while running                 | Keeps the last known values, logs each failure, retries with backoff                                    | Keeps the last known values, warns on each failed refresh, tries again 30 s later                                                            |
-| A refreshed document is invalid        | Rejected (wrong target, a non-string value, or a missing or blank required key); last known values kept | Rejected (wrong environment, missing or blank required key); last known values kept                                                          |
-| Build-time read fails, run-time OK     | Run-time values are applied; the cycle counts as failed (backoff, health)                               | Not read by the running server                                                                                                               |
-| Required key removed or blanked in exp | Rejected as above; `exp` health `Degraded` after three failed refreshes                                 | Rejected as above                                                                                                                            |
+| Situation                              | API                                                                                                     | Website                                                                                                                                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit a run-time value                  | Live after exp's refresh and the next poll                                                              | Same, once a read triggers the refresh                                                                                                                                                               |
+| Edit a build-time value                | Logged, `exp` health turns `Degraded`; applied on restart                                               | Applied on rebuild (the values are baked in)                                                                                                                                                         |
+| exp down at process start              | Three attempts (2 s base, 25 % jitter), then the host does not start                                    | A request that times out is retried (three 30 s attempts in the cloud, one 2 s locally, plus up to 30 s per attempt to acquire the Azure token); a refused connection or `5xx` fails startup at once |
+| exp down while running                 | Keeps the last known values, logs each failure, retries with backoff                                    | Keeps the last known values, warns on each failed refresh, tries again 30 s later                                                                                                                    |
+| A refreshed document is invalid        | Rejected (wrong target, a non-string value, or a missing or blank required key); last known values kept | Rejected (wrong environment, missing or blank required key); last known values kept                                                                                                                  |
+| Build-time read fails, run-time OK     | Run-time values are applied; the cycle counts as failed (backoff, health)                               | Not read by the running server                                                                                                                                                                       |
+| Required key removed or blanked in exp | Rejected as above; `exp` health `Degraded` after three failed refreshes                                 | Rejected as above                                                                                                                                                                                    |
 
 - **API.** `AddExpConfiguration` (`sites/api.arolariu.ro/src/Common/Configuration/Exp/`) reads the run-time and build-time documents at
   startup, binds them to `AzureOptions`, and `ExpRefreshService` re-reads the run-time document on the published interval (kept within 30 s
@@ -138,21 +145,29 @@ while the service is in use; a website process that nobody calls stays as it was
   JWT validators read the live options, so a rotated secret is accepted without a restart. Every rebuild of the options (after a refresh or
   a configuration reload) ends by applying the newest published values, so a reader can never be handed the startup values again.
 - **Website.** `sites/arolariu.ro/src/lib/config/exp/` holds the client, snapshot, cache, and policy modules; `configProxy.ts` is the public
-  facade. The snapshot is **stale-while-revalidate**: a read older than the interval is answered from the snapshot while one shared
-  background refresh runs. There is no timer, so a process nobody asks does not poll. Keys outside the snapshot (the feature flags) use the
-  per-key cache with the TTL exp declares and a 30 s circuit breaker that serves the stale value while open.
+  facade. The website's token minters (`/api/user` and `fetchBFFUserFromAuthService`) read the signing secret, issuer, and audience from it,
+  so nothing about a token is hard-coded. The snapshot is **stale-while-revalidate**: a read older than the interval is answered from the
+  snapshot while one shared background refresh runs. There is no timer, so a process nobody asks does not poll. Keys outside the snapshot
+  (the feature flags) use the per-key cache with the TTL exp declares and a 30 s circuit breaker that serves the stale value while open.
 
 ## Rotating the JWT secret
 
 The website signs tokens and the API validates them. Each picks up a rotated `Auth:JWT:Secret` on its own cadence, so for up to about 10
-minutes one side holds the old value and the other the new one. The API does not accept two secrets at once. Rotate it as three steps:
+minutes one side holds the old value and the other the new one. The API does not accept two secrets at once. The same applies to
+`Auth:JWT:Issuer` and `Auth:JWT:Audience`: the website signs with the values exp serves and the API validates against them, so change those
+the same way. Rotate in four steps, and treat the rotation as done only when each process has logged that it adopted the value:
 
 1. Edit `Auth:JWT:Secret` in exp.
-2. Wait at least two refresh intervals (10 minutes by default). The API polls on its own, but the website refreshes only when it is asked:
-   the first read after its snapshot goes stale is still answered with the old secret while the refresh starts.
-3. Make one request to the website (load any page) to start that refresh, and one more to confirm it, before treating the rotation as done.
-   Until then, a token signed with one secret can be rejected by the side that has not refreshed yet, so users may see a failed request and
-   must retry after the window.
+2. Wait at least two refresh intervals (10 minutes by default). The API polls on its own. It has adopted the value when it logs
+   `exp run-time configuration changed; applied keys: Auth:JWT:Secret.`
+3. Make the website refresh. It has no timer, so the first read after its snapshot goes stale only _starts_ a refresh and is still answered
+   with the old value. `GET /api/user` reads the secret, so request it (or load any signed-in page) on **every website instance**, wait a
+   few seconds, and request it again. An instance has adopted the value when it logs `Runtime configuration refreshed from exp` with
+   `changedKeys` containing `Auth:JWT:Secret`.
+4. If an instance logs `Runtime configuration refresh failed; serving the last known values` instead, it is still signing with the old
+   secret. It retries on the first read 30 s later; investigate the `reason` in that log if it repeats. Until every API and website instance
+   has logged adoption, a token signed with one secret can be rejected by the side that has not refreshed yet, so users may see a failed
+   request and must retry.
 
 To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` (see [Running it](#running-it)).
 

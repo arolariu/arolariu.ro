@@ -219,8 +219,9 @@ Easy Auth principal ID; in local/proxy mode they fall back to labels such as `lo
 `configResponsesByClient` and `connectedClients` attribute traffic to the **self-asserted** identity a client sends in `X-Exp-Client`,
 `X-Exp-Version`, and `X-Exp-Instance` (see [How configuration works](../../docs/configuration/README.md#headers)). The name must match
 `^[a-z][a-z0-9-]{1,39}$` or it is recorded as `unknown`; at most 32 names are tracked (further names are counted as `other`) and at most 64
-client records are kept. The identity is attribution only: it never changes what a caller may read, and unlike the caller keys above it is
-not authenticated.
+client records are kept. Only requests exp served (status below 400) are recorded, so rejected or anonymous requests cannot fill the
+registry; they still appear in the `config_request` log line. The identity is attribution only: it never changes what a caller may read, and
+unlike the caller keys above it is not authenticated.
 
 ### `GET /api/ready`
 
@@ -842,7 +843,8 @@ flowchart TD
 - Python logs stay correlated with the active trace/span IDs.
 - Azure Monitor offline storage is disabled so telemetry export does not create retry files on disk and the microservice remains stateless.
 - `traceparent` remains the primary cross-service correlation mechanism.
-- `X-Request-Id` is preserved when supplied by upstream callers and generated only when missing.
+- `X-Request-Id` is preserved when supplied by upstream callers and is generated when it is missing or unsafe (longer than 64 characters or
+  containing anything other than letters, digits, and `._:-`), because it is echoed in a header and written to every log line.
 - Logs and span attributes expose both trace-level identifiers and the supplemental request ID so operators can pivot cleanly between
   website, API, and exp traffic.
 

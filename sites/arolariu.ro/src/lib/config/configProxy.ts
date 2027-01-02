@@ -11,7 +11,8 @@
  * snapshot use `/api/v1/config?name=<config-key>`. exp is the only source: no dotenv or process-environment value ever
  * substitutes for an exp value.
  *
- * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchResendApiKey`) return the snapshot value, or the exp
+ * Typed helpers (`fetchApiUrl`, `fetchApiJwtSecret`, `fetchApiJwtIssuer`, `fetchApiJwtAudience`, `fetchResendApiKey`) return the
+ * snapshot value, or the exp
  * single-key value when initialization has not supplied one.
  *
  * Connection settings and the client identity are resolved when a request is made, never when this module loads.
@@ -131,7 +132,7 @@ async function getConfigPayload(key: string): Promise<ConfigValueResponse> {
 export async function fetchConfigValue(key: string): Promise<string> {
   const snapshotValue = readSnapshotValue(key);
   if (snapshotValue !== undefined) {
-    refreshSnapshotIfStale(createClient());
+    refreshSnapshotIfStale(createClient);
     return snapshotValue;
   }
 
@@ -143,7 +144,12 @@ export async function fetchConfigValue(key: string): Promise<string> {
     // callers keep asking. A per-key rejection is not an exp outage either.
     if (!(error instanceof ExpReadRefusedError)) {
       expCircuit.trip();
-      logWithTrace("warn", `Failed to fetch config key "${key}" from exp — circuit breaker tripped`, {key, error: String(error)}, "server");
+      logWithTrace(
+        "warn",
+        `Failed to fetch config key "${key}" from exp — circuit breaker tripped`,
+        {key, error: describeConfigurationFailure(error)},
+        "server",
+      );
     }
     throw error;
   }
@@ -234,6 +240,12 @@ const EXP_KEY_API_URL = "Endpoints:Service:Api" as const;
 /** exp config key for the HS256 JWT signing secret. */
 const EXP_KEY_API_JWT_SECRET = "Auth:JWT:Secret" as const;
 
+/** exp config key for the `iss` claim the API requires on every token. */
+const EXP_KEY_API_JWT_ISSUER = "Auth:JWT:Issuer" as const;
+
+/** exp config key for the `aud` claim the API requires on every token. */
+const EXP_KEY_API_JWT_AUDIENCE = "Auth:JWT:Audience" as const;
+
 /** exp config key for the Resend transactional-email API key (optional). */
 const EXP_KEY_RESEND_API_KEY = "Communication:Email:ApiKey" as const;
 
@@ -257,7 +269,7 @@ export async function fetchApiUrl(): Promise<string> {
  * Returns the value from the live runtime snapshot, or from the exp proxy when
  * initialization has not supplied one. No environment variable substitutes for it.
  * A secret rotated in exp reaches this process within about two refresh intervals, and the
- * API picks it up on its own cadence, so rotate in two steps (see docs/configuration/README.md).
+ * API picks it up on its own cadence, so rotate it with the procedure in docs/configuration/README.md.
  *
  * **Security**: The returned value is a cryptographic secret.  Never log,
  * serialise, or forward it to the browser.
@@ -266,6 +278,31 @@ export async function fetchApiUrl(): Promise<string> {
  */
 export async function fetchApiJwtSecret(): Promise<string> {
   return fetchConfigValue(EXP_KEY_API_JWT_SECRET);
+}
+
+/**
+ * Returns the `iss` claim BFF tokens must carry, which is the issuer the API validates against.
+ *
+ * @remarks
+ * Served from the live runtime snapshot like the signing secret, so the website and the API read the same value from exp
+ * and a rotated issuer reaches both without a restart (each on its own cadence).
+ *
+ * @returns The issuer string; rejects when exp cannot supply it.
+ */
+export async function fetchApiJwtIssuer(): Promise<string> {
+  return fetchConfigValue(EXP_KEY_API_JWT_ISSUER);
+}
+
+/**
+ * Returns the `aud` claim BFF tokens must carry, which is the audience the API validates against.
+ *
+ * @remarks
+ * Served from the live runtime snapshot; see {@link fetchApiJwtIssuer}.
+ *
+ * @returns The audience string; rejects when exp cannot supply it.
+ */
+export async function fetchApiJwtAudience(): Promise<string> {
+  return fetchConfigValue(EXP_KEY_API_JWT_AUDIENCE);
 }
 
 /**
