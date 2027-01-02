@@ -21,6 +21,19 @@ _FULL_WEBSITE_CONFIG: dict[str, str] = {
 
 _EMPTY_CONFIG: dict[str, str] = {}
 
+_FULL_API_CONFIG: dict[str, str] = {
+    "Auth:JWT:Secret": "api-secret",
+    "Auth:JWT:Issuer": "https://localhost:5000",
+    "Auth:JWT:Audience": "https://localhost:3000",
+    "Identity:Tenant:Id": "tenant-id",
+    "Endpoints:Database:SQL": "Server=sql;Database=db",
+    "Endpoints:Database:NoSQL": "AccountEndpoint=https://cosmos.invalid;AccountKey=a2V5",
+    "Endpoints:Storage:Blob": "http://127.0.0.1:10000",
+    "Endpoints:Observability:Telemetry": "https://telemetry.invalid",
+    "Endpoints:AI:OCR": "https://ocr.invalid",
+    "Endpoints:AI:OCR:Key": "ocr-key",
+}
+
 
 class TestBuildTimeValidation:
     def test_returns_400_without_for_param(self, client: TestClient):
@@ -58,6 +71,19 @@ class TestBuildTimeAuthorization:
             response = client.get("/api/v1/build-time", params={"for": "api"})
 
         assert response.status_code == 401
+
+
+class TestBuildTimeApiDocument:
+    def test_returns_only_the_telemetry_endpoint_for_the_api(self, client: TestClient):
+        with patch("api.build_time.get_config", return_value=_FULL_API_CONFIG):
+            response = client.get(
+                "/api/v1/build-time",
+                params={"for": "api"},
+                headers={"X-Exp-Target": "api"},
+            )
+
+        assert response.status_code == 200
+        assert response.json()["config"] == {"Endpoints:Observability:Telemetry": "https://telemetry.invalid"}
 
 
 class TestBuildTimeContract:

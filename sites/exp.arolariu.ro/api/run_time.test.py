@@ -32,6 +32,36 @@ _FULL_WEBSITE_CONFIG: dict[str, str] = {
 
 _EMPTY_CONFIG: dict[str, str] = {}
 
+_FULL_API_CONFIG: dict[str, str] = {
+    "Auth:JWT:Secret": "api-secret",
+    "Auth:JWT:Issuer": "https://localhost:5000",
+    "Auth:JWT:Audience": "https://localhost:3000",
+    "Identity:Tenant:Id": "tenant-id",
+    "Endpoints:Database:SQL": "Server=sql;Database=db",
+    "Endpoints:Database:NoSQL": "AccountEndpoint=https://cosmos.invalid;AccountKey=a2V5",
+    "Endpoints:Storage:Blob": "http://127.0.0.1:10000",
+    "Endpoints:Observability:Telemetry": "https://telemetry.invalid",
+    "Endpoints:AI:OCR": "https://ocr.invalid",
+    "Endpoints:AI:OCR:Key": "ocr-key",
+}
+
+
+class TestRunTimeApiDocument:
+    def test_serves_the_nine_run_time_keys_and_omits_the_build_time_telemetry_key(self, client: TestClient):
+        with patch("api.run_time.get_config", return_value=_FULL_API_CONFIG):
+            response = client.get(
+                "/api/v1/run-time",
+                params={"for": "api"},
+                headers={"X-Exp-Target": "api"},
+            )
+
+        body = response.json()
+        assert response.status_code == 200
+        assert body["target"] == "api"
+        assert len(body["config"]) == 9
+        assert "Endpoints:Observability:Telemetry" not in body["config"]
+        assert body["config"]["Auth:JWT:Secret"] == "api-secret"
+
 
 class TestRunTimeValidation:
     def test_returns_400_without_for_param(self, client: TestClient):

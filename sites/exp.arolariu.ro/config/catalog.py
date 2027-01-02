@@ -149,7 +149,10 @@ def _build_index(
 _TARGET_INDEXES: Final[dict[str, TargetConfigIndex]] = {
     "api": _build_index(
         target="api",
-        build_time_required_keys=[
+        # Tracing, metering, and logging exporters are wired once at startup, so a change to the telemetry endpoint
+        # needs an API restart. Every other API value is swapped in a running process.
+        build_time_required_keys=["Endpoints:Observability:Telemetry"],
+        runtime_required_keys=[
             "Auth:JWT:Secret",
             "Auth:JWT:Issuer",
             "Auth:JWT:Audience",
@@ -157,7 +160,6 @@ _TARGET_INDEXES: Final[dict[str, TargetConfigIndex]] = {
             "Endpoints:Database:SQL",
             "Endpoints:Database:NoSQL",
             "Endpoints:Storage:Blob",
-            "Endpoints:Observability:Telemetry",
             "Endpoints:AI:OCR",
             "Endpoints:AI:OCR:Key",
         ],
@@ -376,6 +378,21 @@ def get_config_registry() -> dict[str, ConfigValueDefinition]:
     """Return a shallow copy of the complete single-config registry."""
 
     return dict(_CONFIG_REGISTRY)
+
+
+def get_build_time_targets_by_key() -> dict[str, tuple[str, ...]]:
+    """Return, per key, the targets whose build-time document carries it.
+
+    A target listed here reads the key when it is built or started, so an edit reaches it only after a restart or
+    rebuild. Every other consumer of the key picks an edit up live. Keys no build-time document carries are absent.
+    """
+
+    targets_by_key: dict[str, list[str]] = {}
+    for target, index in _TARGET_INDEXES.items():
+        for key in index.build_time_keys:
+            targets_by_key.setdefault(key, []).append(target)
+
+    return {key: tuple(sorted(targets)) for key, targets in targets_by_key.items()}
 
 
 def get_feature_storage_key(name: str) -> str | None:

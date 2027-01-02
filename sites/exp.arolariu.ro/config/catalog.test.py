@@ -106,13 +106,46 @@ class TestCatalogWebsiteIndexedKeys:
         assert "Communication:Email:ApiKey" in index.indexed_keys
 
 
+class TestCatalogApiStageSplit:
+    _NON_TELEMETRY_KEYS = (
+        "Auth:JWT:Secret",
+        "Auth:JWT:Issuer",
+        "Auth:JWT:Audience",
+        "Identity:Tenant:Id",
+        "Endpoints:Database:SQL",
+        "Endpoints:Database:NoSQL",
+        "Endpoints:Storage:Blob",
+        "Endpoints:AI:OCR",
+        "Endpoints:AI:OCR:Key",
+    )
+
+    def test_api_build_time_keys_are_only_the_telemetry_endpoint(self):
+        index = catalog.get_target_index("api")
+        assert index is not None
+
+        assert index.build_time_keys == ("Endpoints:Observability:Telemetry",)
+
+    def test_api_run_time_keys_are_the_nine_non_telemetry_keys(self):
+        index = catalog.get_target_index("api")
+        assert index is not None
+
+        assert sorted(index.runtime_keys) == sorted(self._NON_TELEMETRY_KEYS)
+
+    def test_build_time_targets_by_key_lists_api_for_telemetry_and_website_for_site_url(self):
+        targets = catalog.get_build_time_targets_by_key()
+
+        assert targets["Endpoints:Observability:Telemetry"] == ("api",)
+        assert targets["Site:Url"] == ("website",)
+        assert "Auth:JWT:Secret" not in targets
+
+
 class TestConfigRegistry:
     def test_shared_auth_secret_is_registered_for_both_targets(self):
         definition = catalog.get_config_definition("Auth:JWT:Secret")
 
         assert definition is not None
         assert definition.available_for_targets == ("api", "website")
-        assert "api.build-time" in definition.available_in_documents
+        assert "api.run-time" in definition.available_in_documents
         assert "website.run-time" in definition.required_in_documents
 
     def test_unique_endpoint_key_is_registered_for_website_only(self):
