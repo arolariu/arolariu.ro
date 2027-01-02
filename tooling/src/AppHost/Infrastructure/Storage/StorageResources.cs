@@ -1,16 +1,7 @@
 namespace AppHost.Infrastructure.Storage;
 
 using Aspire.Hosting;
-using Aspire.Hosting.ApplicationModel;
-using Aspire.Hosting.Azure;
 using global::LocalDevelopment.Data;
-
-/// <summary>Contains storage handles used by local scenario and application resources.</summary>
-internal sealed record LocalStorageResources(
-  IResourceBuilder<AzureStorageResource> Storage,
-  IResourceBuilder<AzureBlobStorageResource> Blobs,
-  IResourceBuilder<AzureQueueStorageResource> Queues,
-  IResourceBuilder<AzureTableStorageResource> Tables);
 
 /// <summary>Registers persistent local storage and its idempotent provisioning.</summary>
 internal static class StorageResources

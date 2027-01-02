@@ -6,13 +6,6 @@ using Azure.Storage.Blobs.Models;
 using Azure.Storage.Queues;
 using LocalDevelopment.Data.Storage;
 
-internal interface ILocalAzuriteSeedWriter
-{
-  Task EnsureSeedAsync(
-    MaterializedSeedScenario scenario,
-    CancellationToken cancellationToken);
-}
-
 /// <summary>
 /// Creates missing local seed scans without replacing blobs or clearing analysis messages.
 /// </summary>

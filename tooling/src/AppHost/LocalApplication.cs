@@ -12,14 +12,6 @@ using AppHost.LocalDevelopment.Reset;
 using AppHost.Repository;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
-using Aspire.Hosting.Python;
-
-/// <summary>Contains the native handles registered by production composition.</summary>
-internal sealed record LocalEnvironmentResources(
-  LocalInfrastructure Infrastructure,
-  IResourceBuilder<PythonAppResource> Exp,
-  LocalResources Local,
-  LocalApplicationResources Applications);
 
 /// <summary>Owns cross-capability references, startup dependencies, and reset registration.</summary>
 internal static class LocalApplication

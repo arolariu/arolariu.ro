@@ -4,8 +4,6 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
-using arolariu.Backend.Domain.Invoices.DDD.ValueObjects;
-using arolariu.Backend.Domain.Invoices.DDD.ValueObjects.Allergens;
 using arolariu.Backend.Domain.Invoices.DDD.ValueObjects.Categories;
 using arolariu.Backend.Domain.Invoices.DDD.ValueObjects.Products;
 
@@ -143,14 +141,3 @@ public readonly record struct ProductResponseDto(
         Confidence: product.Metadata.Confidence));
   }
 }
-
-/// <summary>
-/// Nested metadata DTO preserving 1:1 parity with the frontend ProductMetadata type.
-/// </summary>
-[Serializable]
-[ExcludeFromCodeCoverage]
-public readonly record struct ProductMetadataDto(
-  [property: JsonPropertyName("isEdited")] bool IsEdited,
-  [property: JsonPropertyName("isComplete")] bool IsComplete,
-  [property: JsonPropertyName("isSoftDeleted")] bool IsSoftDeleted,
-  [property: JsonPropertyName("confidence")] double Confidence);

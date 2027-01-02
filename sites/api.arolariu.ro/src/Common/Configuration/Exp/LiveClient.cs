@@ -6,83 +6,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
-using arolariu.Backend.Common.Http;
 using arolariu.Backend.Common.Options;
 
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-
-/// <summary>
-/// Supplies the SDK client that matches the configuration exp currently serves.
-/// </summary>
-/// <typeparam name="T">The SDK client type, for example a Cosmos or Azure OpenAI client.</typeparam>
-/// <remarks>
-/// Resolve this instead of the client itself wherever the client would otherwise be captured for the life of the process.
-/// Read <see cref="Current"/> once per short unit of work, for example a request, and keep that reference for the unit; the
-/// next unit then gets a rebuilt client if exp changed the values the client was built from. A replaced client stays usable
-/// for a grace period that covers the longest request. A unit of work that can run longer, such as a queue job that
-/// renews its message for as long as it takes, must <see cref="Acquire"/> a lease instead and dispose it when the unit ends.
-/// </remarks>
-public interface ILiveClient<out T>
-  where T : class
-{
-  /// <summary>Gets the client built from the configuration exp currently serves.</summary>
-  /// <exception cref="InvalidOperationException">Thrown when no client could be built and none was built before.</exception>
-  T Current { get; }
-
-  /// <summary>
-  /// Gets the current client and keeps it alive until the lease is disposed, however long that takes.
-  /// </summary>
-  /// <returns>A lease over the client; dispose it when the unit of work that uses the client ends.</returns>
-  /// <exception cref="InvalidOperationException">Thrown when no client could be built and none was built before.</exception>
-  IClientLease<T> Acquire();
-}
-
-/// <summary>A hold on one client that keeps a replaced client from being disposed while a long unit of work still uses it.</summary>
-/// <typeparam name="T">The SDK client type.</typeparam>
-public interface IClientLease<out T> : IDisposable
-  where T : class
-{
-  /// <summary>Gets the leased client; it stays usable until the lease is disposed.</summary>
-  T Client { get; }
-}
-
-/// <summary>Registers <see cref="ILiveClient{T}"/> holders.</summary>
-public static class LiveClientExtensions
-{
-  /// <summary>How long a replaced client stays alive: the longest request budget plus a minute of slack.</summary>
-  private static readonly TimeSpan DefaultDisposeGrace = RequestCancellation.AnalysisWriteBudget + TimeSpan.FromMinutes(1);
-
-  /// <summary>
-  /// Registers a singleton <see cref="ILiveClient{T}"/> that rebuilds <typeparamref name="T"/> when its fingerprint changes.
-  /// </summary>
-  /// <typeparam name="T">The SDK client type.</typeparam>
-  /// <param name="services">The service collection to add the holder to.</param>
-  /// <param name="fingerprint">Derives, from the options, the text that identifies the values the client is built from. It is compared, never logged.</param>
-  /// <param name="factory">Builds a client from the options.</param>
-  /// <param name="disposeGrace">How long a replaced client stays usable before it is disposed; defaults to just over the longest request budget.</param>
-  /// <returns>The same collection, for chaining.</returns>
-  /// <remarks>The <see cref="IOptionsManager"/> and a logger must already be registered.</remarks>
-  public static IServiceCollection AddLiveClient<T>(
-    this IServiceCollection services,
-    Func<ApplicationOptions, string> fingerprint,
-    Func<ApplicationOptions, T> factory,
-    TimeSpan? disposeGrace = null)
-    where T : class
-  {
-    ArgumentNullException.ThrowIfNull(services);
-    ArgumentNullException.ThrowIfNull(fingerprint);
-    ArgumentNullException.ThrowIfNull(factory);
-
-    return services.AddSingleton<ILiveClient<T>>(serviceProvider => new LiveClient<T>(
-      serviceProvider.GetRequiredService<IOptionsManager>(),
-      fingerprint,
-      factory,
-      disposeGrace ?? DefaultDisposeGrace,
-      TimeProvider.System,
-      serviceProvider.GetRequiredService<ILogger<LiveClient<T>>>()));
-  }
-}
 
 /// <summary>
 /// Holds one client and replaces it when the fingerprint of the configuration it was built from changes.

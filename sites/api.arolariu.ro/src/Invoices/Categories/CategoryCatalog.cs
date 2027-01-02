@@ -9,11 +9,6 @@ using System.Text.Json;
 
 using arolariu.Backend.Domain.Invoices.DDD.ValueObjects.Categories;
 
-internal sealed record CategoryDefinition<TCategory>(TCategory Id, string Key, string Label)
-  where TCategory : struct, Enum;
-
-internal sealed record ProductCategoryDefinition(ProductCategory Id, string Key, string Label, bool IsFood);
-
 internal static class CategoryCatalog
 {
   private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

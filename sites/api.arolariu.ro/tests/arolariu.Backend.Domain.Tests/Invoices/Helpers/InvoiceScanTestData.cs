@@ -67,12 +67,3 @@ internal static class InvoiceScanTestData
       new Uri("https://unit-tests.arolariu.ro/invoices/scans/receipt-2.jpg"),
       null);
 }
-
-/// <summary>
-/// Provides fixed application options to document-analysis unit tests.
-/// </summary>
-internal sealed class InvoiceScanTestOptionsManager(ApplicationOptions options) : IOptionsManager
-{
-  /// <inheritdoc/>
-  public ApplicationOptions GetApplicationOptions() => options;
-}

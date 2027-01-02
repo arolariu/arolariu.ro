@@ -10,29 +10,6 @@ using Aspire.Hosting.ApplicationModel;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-/// <summary>What a renewal check did with the website's development certificate.</summary>
-internal enum CertificateRenewalOutcome
-{
-  /// <summary>No certificate and no usable trusted CA exist; Next.js keeps its own first-run flow.</summary>
-  Missing,
-
-  /// <summary>The certificate is valid beyond the renewal window and was kept unchanged.</summary>
-  Valid,
-
-  /// <summary>An expiring certificate was replaced by one issued from the same trusted CA.</summary>
-  Renewed,
-
-  /// <summary>A missing certificate was issued from the trusted CA.</summary>
-  Issued,
-}
-
-/// <summary>The outcome of a renewal check.</summary>
-/// <param name="Outcome">What the check did.</param>
-/// <param name="PreviousExpiry">The existing certificate's expiry, when a certificate existed.</param>
-/// <param name="NewExpiry">The issued certificate's expiry, when one was issued.</param>
-internal sealed record CertificateRenewalResult(
-  CertificateRenewalOutcome Outcome, DateTimeOffset? PreviousExpiry, DateTimeOffset? NewExpiry);
-
 /// <summary>
 /// Keeps the website's local HTTPS certificate valid by issuing it from the already-trusted local mkcert CA.
 /// </summary>

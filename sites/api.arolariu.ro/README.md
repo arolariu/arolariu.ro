@@ -166,16 +166,21 @@ text in `appsettings.json` (log levels, `AllowedHosts`, and the public Terms and
 `LOCAL_DEVELOPMENT_IDENTITY_URL` wiring Aspire injects so local Swagger can reach the local identity service. The whole slice lives in
 [`src/Common/Configuration/Exp/`](src/Common/Configuration/Exp/):
 
-| File                                   | Role                                                                                           |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `ExpConfigurationExtensions.cs`        | `AddExpConfiguration`: strict startup read, options binding, refresh service, and health check |
-| `ExpConfigClient.cs`, `ExpDocument.cs` | The typed client and its `ExpReadOutcome` results (no silent `null`)                           |
-| `ExpRetry.cs`                          | Jittered retry for the startup read                                                            |
-| `ExpKeys.cs`                           | The one table that maps an exp key to an `AzureOptions` property                               |
-| `ExpRefreshService.cs`                 | Re-reads the run-time document on exp's interval, keeps the last known values on failure       |
-| `ExpHealthCheck.cs`                    | `exp` health check: `Degraded` after repeated refresh failures or a changed build-time value   |
-| `LiveClient.cs`                        | `AddLiveClient`: rebuilds the Cosmos and OpenAI clients when their configuration changes       |
-| `ExpClientIdentity.cs`                 | The `X-Exp-Client: api` identity sent with every request                                       |
+| File                                  | Role                                                                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `ExpConfigurationExtensions.cs`       | `AddExpConfiguration`: strict startup read, options binding, refresh service, and health check |
+| `ExpEndpoint.cs`                      | Where exp lives and how to authenticate to it, chosen from the bootstrap variables             |
+| `IExpConfigClient.cs`                 | The client contract: run-time and build-time reads plus the readiness probe                    |
+| `ExpConfigClient.cs`                  | The typed HTTP client that implements it                                                       |
+| `ExpDocument.cs`, `ExpReadOutcome.cs` | One read's typed result and how it ended (no silent `null`)                                    |
+| `ExpRetry.cs`, `ExpRetryPolicy.cs`    | Jittered retry for the startup read and its tunables                                           |
+| `ExpKeys.cs`                          | The one table that maps an exp key to an `AzureOptions` property                               |
+| `ExpRefreshService.cs`                | Re-reads the run-time document on exp's interval, keeps the last known values on failure       |
+| `ExpHealthCheck.cs`                   | `exp` health check: `Degraded` after repeated refresh failures or a changed build-time value   |
+| `LiveClientExtensions.cs`             | `AddLiveClient`: registers a client that rebuilds when its configuration changes               |
+| `ILiveClient.cs`, `IClientLease.cs`   | The live client and the lease a caller holds while using it                                    |
+| `LiveClient.cs`                       | Rebuilds the Cosmos and OpenAI clients when their configuration changes                        |
+| `ExpClientIdentity.cs`                | The `X-Exp-Client: api` identity sent with every request                                       |
 
 Nine keys are run-time and apply to the running process, including the JWT secret and the connection strings; the telemetry endpoint is the
 one build-time key and needs a restart (exp must supply it, but an empty value just runs the API without an exporter). Startup fails when
