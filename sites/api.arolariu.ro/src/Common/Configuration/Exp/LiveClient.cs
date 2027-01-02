@@ -17,8 +17,10 @@ using Microsoft.Extensions.Logging;
 /// <typeparam name="T">The SDK client type, for example a Cosmos or Azure OpenAI client.</typeparam>
 /// <remarks>
 /// Resolve this instead of the client itself wherever the client would otherwise be captured for the life of the process.
-/// Read <see cref="Current"/> once per unit of work, for example when a scoped service is constructed, and keep that
-/// reference for the unit; the next unit then gets a rebuilt client if exp changed the values the client was built from.
+/// Read <see cref="Current"/> once per short unit of work, for example a request, and keep that reference for the unit; the
+/// next unit then gets a rebuilt client if exp changed the values the client was built from. A replaced client stays usable
+/// for a grace period that covers the longest request. A unit of work that can run longer, such as a queue job that
+/// renews its message for as long as it takes, must <see cref="Acquire"/> a lease instead and dispose it when the unit ends.
 /// </remarks>
 public interface ILiveClient<out T>
   where T : class
@@ -26,6 +28,22 @@ public interface ILiveClient<out T>
   /// <summary>Gets the client built from the configuration exp currently serves.</summary>
   /// <exception cref="InvalidOperationException">Thrown when no client could be built and none was built before.</exception>
   T Current { get; }
+
+  /// <summary>
+  /// Gets the current client and keeps it alive until the lease is disposed, however long that takes.
+  /// </summary>
+  /// <returns>A lease over the client; dispose it when the unit of work that uses the client ends.</returns>
+  /// <exception cref="InvalidOperationException">Thrown when no client could be built and none was built before.</exception>
+  IClientLease<T> Acquire();
+}
+
+/// <summary>A hold on one client that keeps a replaced client from being disposed while a long unit of work still uses it.</summary>
+/// <typeparam name="T">The SDK client type.</typeparam>
+public interface IClientLease<out T> : IDisposable
+  where T : class
+{
+  /// <summary>Gets the leased client; it stays usable until the lease is disposed.</summary>
+  T Client { get; }
 }
 
 /// <summary>Registers <see cref="ILiveClient{T}"/> holders.</summary>
@@ -72,7 +90,9 @@ public static class LiveClientExtensions
 /// <remarks>
 /// <para>
 /// Reads are lock-free while the fingerprint is unchanged. A change takes a lock so that requests arriving together share
-/// one rebuild, and the replaced client is disposed only after a grace period so requests that already hold it can finish.
+/// one rebuild. The replaced client is disposed after a grace period so requests that already hold it can finish, and not
+/// before every lease on it has been released, so a long unit of work never loses its client mid-way. A lease that is never
+/// released holds one replaced client until the host shuts down, which disposes everything.
 /// </para>
 /// <para>
 /// A failed rebuild keeps serving the previous client and is retried after a backoff rather than on every read. The log
@@ -103,22 +123,118 @@ internal sealed class LiveClient<T>(
   private DateTimeOffset _retryAfter;
   private int _disposed;
 
-  private sealed record Entry(string Fingerprint, T Client);
+  /// <summary>One built client, how many units of work lease it, and whether it may be disposed yet.</summary>
+  private sealed class Entry(string fingerprint, T client)
+  {
+    private readonly Lock _lock = new();
+    private int _leases;
+    private bool _retired;
+    private bool _disposed;
+
+    internal string Fingerprint { get; } = fingerprint;
+
+    internal T Client { get; } = client;
+
+    /// <summary>Takes a lease unless the client was already disposed, in which case the caller must resolve a newer client.</summary>
+    internal bool TryAcquire()
+    {
+      lock (_lock)
+      {
+        if (_disposed)
+        {
+          return false;
+        }
+
+        _leases++;
+        return true;
+      }
+    }
+
+    /// <summary>Releases a lease; returns <see langword="true"/> when the caller must now dispose the client.</summary>
+    internal bool Release()
+    {
+      lock (_lock)
+      {
+        _leases--;
+        return _retired && _leases == 0 && ClaimDisposal();
+      }
+    }
+
+    /// <summary>
+    /// Marks the client as replaced; returns <see langword="true"/> when the caller must now dispose it, which is when no lease holds it
+    /// or when <paramref name="force"/> is set because the host is shutting down.
+    /// </summary>
+    internal bool Retire(bool force)
+    {
+      lock (_lock)
+      {
+        _retired = true;
+        return (force || _leases == 0) && ClaimDisposal();
+      }
+    }
+
+    private bool ClaimDisposal()
+    {
+      if (_disposed)
+      {
+        return false;
+      }
+
+      _disposed = true;
+      return true;
+    }
+  }
+
+  private sealed class Lease(LiveClient<T> owner, Entry entry) : IClientLease<T>
+  {
+    private int _released;
+
+    public T Client => entry.Client;
+
+    public void Dispose()
+    {
+      if (Interlocked.Exchange(ref _released, 1) == 0)
+      {
+        owner.Release(entry);
+      }
+    }
+  }
 
   /// <inheritdoc />
-  public T Current
+  public T Current => Resolve().Client;
+
+  /// <inheritdoc />
+  public IClientLease<T> Acquire()
   {
-    get
+    while (true)
     {
-      ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+      // An entry is disposed only after it was replaced, so a refused lease means a newer entry exists to resolve.
+      var entry = Resolve();
+      if (entry.TryAcquire())
+      {
+        return new Lease(this, entry);
+      }
+    }
+  }
 
-      var options = optionsManager.GetApplicationOptions();
-      var fingerprint = fingerprintOf(options);
-      var entry = _entry;
+  private Entry Resolve()
+  {
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
 
-      return entry is not null && string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal)
-        ? entry.Client
-        : Rebuild();
+    var options = optionsManager.GetApplicationOptions();
+    var fingerprint = fingerprintOf(options);
+    var entry = _entry;
+
+    return entry is not null && string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal)
+      ? entry
+      : Rebuild();
+  }
+
+  private void Release(Entry entry)
+  {
+    if (entry.Release())
+    {
+      DisposeClient(entry.Client);
     }
   }
 
@@ -136,11 +252,14 @@ internal sealed class LiveClient<T>(
       // Cancelling makes each pending retirement dispose its client now instead of after the grace period.
       _shutdown.Cancel();
       _shutdown.Dispose();
-      (_entry?.Client as IDisposable)?.Dispose();
+      if (_entry is { } current && current.Retire(force: true))
+      {
+        DisposeClient(current.Client);
+      }
     }
   }
 
-  private T Rebuild()
+  private Entry Rebuild()
   {
     lock (_gate)
     {
@@ -153,14 +272,14 @@ internal sealed class LiveClient<T>(
       var previous = _entry;
       if (previous is not null && string.Equals(previous.Fingerprint, fingerprint, StringComparison.Ordinal))
       {
-        return previous.Client;
+        return previous;
       }
 
       if (previous is not null
         && string.Equals(_failedFingerprint, fingerprint, StringComparison.Ordinal)
         && time.GetUtcNow() < _retryAfter)
       {
-        return previous.Client;
+        return previous;
       }
 
       T created;
@@ -173,35 +292,47 @@ internal sealed class LiveClient<T>(
         _failedFingerprint = fingerprint;
         _retryAfter = time.GetUtcNow() + RetryBackoff;
         logger.LogLiveClientRebuildFailed(typeof(T).Name, ex.GetType().Name);
-        return previous.Client;
+        return previous;
       }
 
-      _entry = new Entry(fingerprint, created);
+      var entry = new Entry(fingerprint, created);
+      _entry = entry;
       _failedFingerprint = null;
 
       if (previous is not null)
       {
         logger.LogLiveClientRebuilt(typeof(T).Name);
-        _ = RetireAsync(previous.Client);
+        _ = RetireAsync(previous);
       }
 
-      return created;
+      return entry;
     }
   }
 
-  [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-    Justification = "Retirement runs unobserved; a client that throws on Dispose must be logged, not left as an unobserved task exception.")]
-  private async Task RetireAsync(T client)
+  /// <summary>Waits out the grace period, then disposes the replaced client unless a unit of work still leases it.</summary>
+  private async Task RetireAsync(Entry entry)
   {
+    var shuttingDown = false;
     try
     {
       await Task.Delay(disposeGrace, time, _shutdown.Token).ConfigureAwait(false);
     }
     catch (OperationCanceledException)
     {
-      // The host is shutting down; dispose now.
+      // The host is shutting down; dispose now, leases or not.
+      shuttingDown = true;
     }
 
+    if (entry.Retire(force: shuttingDown))
+    {
+      DisposeClient(entry.Client);
+    }
+  }
+
+  [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+    Justification = "Retirement runs unobserved; a client that throws on Dispose must be logged, not left as an unobserved task exception.")]
+  private void DisposeClient(T client)
+  {
     try
     {
       (client as IDisposable)?.Dispose();

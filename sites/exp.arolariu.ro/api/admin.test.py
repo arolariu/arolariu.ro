@@ -62,6 +62,11 @@ class TestAdminMeta:
         assert "api" in targets["Endpoints:Observability:Telemetry"]
         assert "Endpoints:Database:SQL" not in targets
 
+    def test_admin_meta_lists_website_for_the_clerk_secret_it_reads_only_at_startup(self, client: TestClient):
+        response = client.get("/admin/api/meta")
+
+        assert response.json()["buildTimeTargetsByKey"]["Auth:Clerk:SecretKey"] == ["website"]
+
     def test_admin_page_contains_the_connected_clients_panel(self, client: TestClient):
         response = client.get("/admin")
 

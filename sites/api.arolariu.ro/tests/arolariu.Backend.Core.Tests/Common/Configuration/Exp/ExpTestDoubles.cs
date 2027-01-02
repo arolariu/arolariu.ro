@@ -21,6 +21,8 @@ internal sealed class FakeExpClient : IExpConfigClient
 
   internal bool PingResult { get; set; } = true;
 
+  internal Exception? PingThrow { get; set; }
+
   internal Exception? Throw { get; set; }
 
   public Task<ExpDocument> GetRunTimeAsync(string label, CancellationToken ct) =>
@@ -28,7 +30,8 @@ internal sealed class FakeExpClient : IExpConfigClient
 
   public Task<ExpDocument> GetBuildTimeAsync(string label, CancellationToken ct) => Task.FromResult(BuildTime);
 
-  public Task<bool> PingAsync(CancellationToken ct) => Task.FromResult(PingResult);
+  public Task<bool> PingAsync(CancellationToken ct) =>
+    PingThrow is null ? Task.FromResult(PingResult) : Task.FromException<bool>(PingThrow);
 }
 
 /// <summary>Builders for the values a healthy exp serves, so each test states only what it changes.</summary>

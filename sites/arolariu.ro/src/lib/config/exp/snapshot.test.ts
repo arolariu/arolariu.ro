@@ -304,6 +304,33 @@ describe("refreshSnapshotIfStale", () => {
     expect(fetchRunTimeDocument).toHaveBeenCalledTimes(2);
   });
 
+  it("counts the interval from when a slow refresh succeeded, not from when it started", async () => {
+    // Arrange
+    const clock = vi.spyOn(Date, "now").mockReturnValue(T0);
+    installSnapshot({...baseConfig}, 300);
+    const fetchRunTimeDocument = vi
+      .fn<ExpClient["fetchRunTimeDocument"]>()
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(T0 + 30 * SECOND);
+        return document({}, 30);
+      })
+      .mockResolvedValue(document());
+    const client: ExpClient = {fetchRunTimeDocument, fetchConfigPayload: vi.fn()};
+
+    // Act: the refresh starts at +301 s and takes 30 s, so the 30 s interval it published runs from +331 s.
+    refreshSnapshotIfStale(client, T0 + 301 * SECOND);
+    await flush();
+    refreshSnapshotIfStale(client, T0 + 340 * SECOND);
+    await flush();
+
+    // Assert
+    expect(fetchRunTimeDocument).toHaveBeenCalledTimes(1);
+
+    refreshSnapshotIfStale(client, T0 + 362 * SECOND);
+    await flush();
+    expect(fetchRunTimeDocument).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects a refreshed document that lost a required key and keeps the old values", async () => {
     vi.spyOn(Date, "now").mockReturnValue(T0);
     installSnapshot({...baseConfig}, 300);

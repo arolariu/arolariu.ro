@@ -73,7 +73,7 @@ internal sealed partial class CosmosDbHealthCheck : IHealthCheck
       var response = await _client.GetAsync(endpoint, cancellationToken).ConfigureAwait(false);
       if (response.IsSuccessStatusCode)
       {
-        return HealthCheckResult.Healthy($"CosmosDB reachable at {endpoint}");
+        return HealthCheckResult.Healthy($"CosmosDB reachable at {endpoint.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped)}");
       }
 
       var isAzureAccount = endpoint.Host.Contains("documents.azure.com", StringComparison.OrdinalIgnoreCase);
@@ -83,7 +83,7 @@ internal sealed partial class CosmosDbHealthCheck : IHealthCheck
     }
     catch (Exception ex)
     {
-      return HealthCheckResult.Unhealthy($"CosmosDB unreachable: {ex.Message}");
+      return HealthCheckResult.Unhealthy($"CosmosDB unreachable: {ex.GetType().Name}");
     }
   }
 }

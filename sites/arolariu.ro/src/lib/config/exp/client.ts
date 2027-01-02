@@ -177,7 +177,7 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
     for (let attempt = 1; ; attempt += 1) {
       const signal = AbortSignal.timeout(settings.runtimeFetchTimeoutMs);
       try {
-        const response = await callFetch(endpoint.href, {cache: "no-store", headers, signal});
+        const response = await callFetch(endpoint.href, {cache: "no-store", redirect: "manual", headers, signal});
         if (!response.ok) return {kind: "status", status: response.status};
         return await readRunTimeBody(response, signal);
       } catch (error) {
@@ -205,6 +205,8 @@ export function createExpClient(options: ExpClientOptions): ExpClient {
         `${baseUrl}/api/v1/config?name=${encodeURIComponent(key)}&label=${encodeURIComponent(settings.label)}`,
         {
           cache: "no-store",
+          // exp answers where it is asked; a redirect is a misconfiguration, and following it would replay the identity headers elsewhere.
+          redirect: "manual",
           headers,
           signal: AbortSignal.timeout(settings.configFetchTimeoutMs),
         },

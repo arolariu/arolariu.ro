@@ -1,6 +1,8 @@
 // @vitest-environment node
 
 import {readFileSync} from "node:fs";
+import {createServer, type RequestListener, type Server} from "node:http";
+import type {AddressInfo} from "node:net";
 import {fileURLToPath} from "node:url";
 import {afterEach, describe, expect, it, vi} from "vitest";
 
@@ -289,6 +291,53 @@ describe("createExpClient.fetchConfigPayload", () => {
     expect(failure).toBeInstanceOf(ExpRequestError);
     expect((failure as ExpRequestError).stage).toBe("authentication");
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("createExpClient redirects", () => {
+  async function listen(handler: RequestListener): Promise<{server: Server; url: string}> {
+    const server = createServer(handler);
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    return {server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`};
+  }
+
+  function close(server: Server): Promise<void> {
+    return new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
+
+  it("does not follow a redirect for either read, so another host's document is never adopted", async () => {
+    // Arrange
+    const landed: string[] = [];
+    const target = await listen((request, response) => {
+      landed.push(request.url ?? "");
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify(fixture("run-time.website.json")));
+    });
+    const origin = await listen((_request, response) => {
+      response.statusCode = 302;
+      response.setHeader("Location", `${target.url}/api/v1/run-time`);
+      response.end();
+    });
+    const redirected = resolveExpSettings({INFRA: "local", SITE_ENV: "DEVELOPMENT", EXP_PROXY_URL: origin.url});
+    const client = createExpClient({settings: redirected, identity});
+
+    try {
+      // Act
+      const document = await client.fetchRunTimeDocument();
+      const singleKey = client.fetchConfigPayload("Site:Name");
+
+      // Assert
+      expect(document).toEqual({kind: "status", status: 302});
+      await expect(singleKey).rejects.toThrow("status=302");
+      expect(landed).toEqual([]);
+    } finally {
+      await Promise.all([close(origin.server), close(target.server)]);
+    }
   });
 });
 

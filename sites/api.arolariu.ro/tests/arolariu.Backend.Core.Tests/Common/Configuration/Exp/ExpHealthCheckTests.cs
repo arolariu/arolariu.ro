@@ -60,4 +60,18 @@ public sealed class ExpHealthCheckTests
 
     Assert.AreEqual(HealthStatus.Unhealthy, result.Status);
   }
+
+  /// <summary>An unexpected failure is unhealthy and names only its type, because the health payload is publicly readable.</summary>
+  [TestMethod]
+  public async Task ExpHealthCheck_PingThrows_UnhealthyWithoutTheExceptionText()
+  {
+    var client = new FakeExpClient { PingThrow = new System.InvalidOperationException("dial secret-host.invalid:4433 failed") };
+
+    var result = await CheckAsync(client, new ExpRefreshState()).ConfigureAwait(false);
+
+    Assert.AreEqual(HealthStatus.Unhealthy, result.Status);
+    Assert.IsNotNull(result.Description);
+    Assert.Contains(nameof(System.InvalidOperationException), result.Description, System.StringComparison.Ordinal);
+    Assert.DoesNotContain("secret-host", result.Description, System.StringComparison.Ordinal);
+  }
 }

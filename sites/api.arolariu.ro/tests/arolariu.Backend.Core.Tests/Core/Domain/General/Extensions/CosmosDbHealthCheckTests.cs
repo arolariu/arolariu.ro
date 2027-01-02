@@ -91,6 +91,40 @@ public sealed class CosmosDbHealthCheckTests
     Assert.AreEqual(HealthStatus.Unhealthy, result.Status);
   }
 
+  /// <summary>The public health payload names the account host, never user-info, a query, or a fragment the configured value may carry.</summary>
+  [TestMethod]
+  public async Task CheckHealthAsync_EndpointWithUserInfoAndQuery_ReportsOnlyTheAuthority()
+  {
+    using var harness = new OptionsHarness();
+    Switch(harness, "https://svc-user:s3cret-pass@prod-account.documents.azure.com:443/path?key=query-secret#frag-secret");
+    using var handler = StubExpHandler.Responding(HttpStatusCode.OK, "{}");
+
+    var result = await Probe(harness, handler).ConfigureAwait(false);
+
+    Assert.AreEqual(HealthStatus.Healthy, result.Status);
+    Assert.IsNotNull(result.Description);
+    Assert.Contains("prod-account.documents.azure.com", result.Description, StringComparison.Ordinal);
+    Assert.DoesNotContain("s3cret-pass", result.Description, StringComparison.Ordinal);
+    Assert.DoesNotContain("svc-user", result.Description, StringComparison.Ordinal);
+    Assert.DoesNotContain("query-secret", result.Description, StringComparison.Ordinal);
+    Assert.DoesNotContain("frag-secret", result.Description, StringComparison.Ordinal);
+  }
+
+  /// <summary>A transport exception's text can carry the peer address, so the payload names only the exception type.</summary>
+  [TestMethod]
+  public async Task CheckHealthAsync_EndpointUnreachable_DescriptionNamesTheTypeNotTheMessage()
+  {
+    using var harness = new OptionsHarness();
+    Switch(harness, CloudConnection);
+    using var handler = new StubExpHandler(_ => throw new HttpRequestException("connect to secret-host.invalid:4433 failed"));
+
+    var result = await Probe(harness, handler).ConfigureAwait(false);
+
+    Assert.IsNotNull(result.Description);
+    Assert.Contains(nameof(HttpRequestException), result.Description, StringComparison.Ordinal);
+    Assert.DoesNotContain("secret-host", result.Description, StringComparison.Ordinal);
+  }
+
   /// <summary>Azure production configures the bare endpoint URI (managed identity, no account key); it is probed, not rejected.</summary>
   [TestMethod]
   public async Task CheckHealthAsync_BareEndpointUri_ProbesThatEndpoint()

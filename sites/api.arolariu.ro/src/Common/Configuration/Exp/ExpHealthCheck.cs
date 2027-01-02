@@ -51,7 +51,7 @@ internal sealed class ExpHealthCheck(IExpConfigClient client, ExpRefreshState st
     }
     catch (Exception ex)
     {
-      return HealthCheckResult.Unhealthy($"exp unreachable: {ex.Message}");
+      return HealthCheckResult.Unhealthy($"exp unreachable: {ex.GetType().Name}");
     }
   }
 }

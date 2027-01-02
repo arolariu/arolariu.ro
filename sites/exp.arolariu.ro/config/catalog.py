@@ -146,6 +146,13 @@ def _build_index(
     )
 
 
+# Run-time keys a consumer reads once per process, so an edit reaches it only after a restart. The website mirrors the
+# Clerk secret into CLERK_SECRET_KEY once because the Clerk SDK reads it once (`RESTART_REQUIRED_KEYS` in the website's
+# lib/config/exp/snapshot.ts lists the same key). Keep the two in step.
+_STARTUP_ONLY_RUNTIME_KEYS: Final[dict[str, tuple[str, ...]]] = {
+    "Auth:Clerk:SecretKey": ("website",),
+}
+
 _TARGET_INDEXES: Final[dict[str, TargetConfigIndex]] = {
     "api": _build_index(
         target="api",
@@ -381,16 +388,21 @@ def get_config_registry() -> dict[str, ConfigValueDefinition]:
 
 
 def get_build_time_targets_by_key() -> dict[str, tuple[str, ...]]:
-    """Return, per key, the targets whose build-time document carries it.
+    """Return, per key, the targets that read it when they are built or started rather than live.
 
-    A target listed here reads the key when it is built or started, so an edit reaches it only after a restart or
-    rebuild. Every other consumer of the key picks an edit up live. Keys no build-time document carries are absent.
+    A target listed here gets an edit only after a restart or rebuild: either its build-time document carries the key,
+    or it is one of the few run-time keys a consumer reads once per process (``_STARTUP_ONLY_RUNTIME_KEYS``). Every
+    other consumer of a key picks an edit up live. Keys no one reads at startup are absent.
     """
 
     targets_by_key: dict[str, list[str]] = {}
     for target, index in _TARGET_INDEXES.items():
         for key in index.build_time_keys:
             targets_by_key.setdefault(key, []).append(target)
+
+    for key, targets in _STARTUP_ONLY_RUNTIME_KEYS.items():
+        listed = targets_by_key.setdefault(key, [])
+        listed.extend(target for target in targets if target not in listed)
 
     return {key: tuple(sorted(targets)) for key, targets in targets_by_key.items()}
 

@@ -304,6 +304,97 @@ public sealed class LiveClientTests
     Assert.IsTrue(built.IsDisposed, "a client that finished building after shutdown began must still be disposed");
   }
 
+  /// <summary>A lease keeps a replaced client usable past the grace period, so a long unit of work can still write when it finishes.</summary>
+  [TestMethod]
+  public void Acquire_ReplacedClientWithALease_OutlivesTheGraceUntilTheLeaseIsReleased()
+  {
+    using var harness = new OptionsHarness();
+    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0), grace: TimeSpan.FromMilliseconds(200));
+    var lease = live.Acquire();
+    var leased = lease.Client;
+    ChangeNoSql(harness, "nosql-2");
+    var unleased = live.Current;
+    ChangeNoSql(harness, "nosql-3");
+    _ = live.Current;
+
+    Assert.IsTrue(SpinWait.SpinUntil(() => unleased.IsDisposed, TimeSpan.FromSeconds(15)), "a replaced client nobody leased is disposed after the grace");
+    Assert.IsFalse(leased.IsDisposed, "a leased client must outlive the grace period");
+    lease.Dispose();
+    Assert.IsTrue(SpinWait.SpinUntil(() => leased.IsDisposed, TimeSpan.FromSeconds(15)), "releasing the last lease disposes the retired client");
+  }
+
+  /// <summary>Several units of work can lease the same client; it is disposed only after the last one lets go, and a double release counts once.</summary>
+  [TestMethod]
+  public void Acquire_TwoLeases_DisposeOnlyAfterTheLastIsReleased()
+  {
+    using var harness = new OptionsHarness();
+    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0), grace: TimeSpan.FromMilliseconds(100));
+    var first = live.Acquire();
+    var second = live.Acquire();
+    var leased = first.Client;
+    ChangeNoSql(harness, "nosql-2");
+    _ = live.Current;
+
+    first.Dispose();
+    first.Dispose();
+    Thread.Sleep(600);
+    Assert.IsFalse(leased.IsDisposed, "the second lease still holds the client");
+    second.Dispose();
+
+    Assert.IsTrue(SpinWait.SpinUntil(() => leased.IsDisposed, TimeSpan.FromSeconds(15)));
+  }
+
+  /// <summary>A lease released before the grace ends does not shorten the grace that unleased readers rely on.</summary>
+  [TestMethod]
+  public void Acquire_LeaseReleasedEarly_StillWaitsOutTheGrace()
+  {
+    using var harness = new OptionsHarness();
+    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0), grace: TimeSpan.FromSeconds(2));
+    var lease = live.Acquire();
+    var old = lease.Client;
+    ChangeNoSql(harness, "nosql-2");
+    _ = live.Current;
+
+    lease.Dispose();
+
+    Assert.IsFalse(old.IsDisposed, "readers that never leased still rely on the grace period");
+    Assert.IsTrue(SpinWait.SpinUntil(() => old.IsDisposed, TimeSpan.FromSeconds(15)));
+  }
+
+  /// <summary>After a change, a new lease is over the rebuilt client, not the replaced one.</summary>
+  [TestMethod]
+  public void Acquire_AfterAChange_LeasesTheRebuiltClient()
+  {
+    using var harness = new OptionsHarness();
+    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0));
+    using var before = live.Acquire();
+
+    ChangeNoSql(harness, "nosql-2");
+    using var after = live.Acquire();
+
+    Assert.AreNotSame(before.Client, after.Client);
+    Assert.AreEqual("nosql-2", after.Client.Value);
+    Assert.AreSame(live.Current, after.Client);
+  }
+
+  /// <summary>Shutdown disposes a client even if a unit of work still holds a lease on it.</summary>
+  [TestMethod]
+  public void Dispose_WithOutstandingLeases_DisposesEveryClient()
+  {
+    using var harness = new OptionsHarness();
+    using var live = Create(harness, options => new TestClient(options.NoSqlConnectionString, 0));
+    var retiringLease = live.Acquire();
+    ChangeNoSql(harness, "nosql-2");
+    var currentLease = live.Acquire();
+
+    live.Dispose();
+
+    Assert.IsTrue(currentLease.Client.IsDisposed);
+    Assert.IsTrue(SpinWait.SpinUntil(() => retiringLease.Client.IsDisposed, TimeSpan.FromSeconds(10)));
+    retiringLease.Dispose();
+    currentLease.Dispose();
+  }
+
   /// <summary>The registration is a singleton that reads the registered options manager.</summary>
   [TestMethod]
   public void AddLiveClient_RegistersASingletonOverTheOptionsManager()

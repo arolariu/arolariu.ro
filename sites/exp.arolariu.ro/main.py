@@ -101,9 +101,10 @@ def _record_config_request(request: Request, request_id: str, status_code: int) 
     """Attribute one configuration request to its self-asserted client in the log and, when served, the registry.
 
     Only names and labels are logged, never configuration values. The identity is sanitized and bounded by
-    ``runtime.clients``, so a hostile header cannot forge a log line or grow memory. The registry and counters only
-    record requests that were served: the identity is self-asserted, so recording rejected requests would let an
-    anonymous caller evict real instances. Rejected requests are still logged, which is how they are diagnosed.
+    ``runtime.clients``, so a hostile header cannot forge a log line or grow memory. The registry, counters, and the
+    bounded name table only see requests that were served: the identity is self-asserted, so counting rejected requests
+    would let an anonymous caller evict real instances or fold real clients into ``other``. Rejected requests are
+    still logged under their sanitized name, which is how they are diagnosed.
     """
 
     if not request.url.path.startswith(_CONFIG_PATH_PREFIX):
@@ -113,12 +114,14 @@ def _record_config_request(request: Request, request_id: str, status_code: int) 
     target = resolve_request_target(request)
     segment = request.url.path.rstrip("/").rsplit("/", 1)[-1]
     stage = segment if segment in _CONFIG_STAGES else "other"
-    if status_code < 400:
+    served = status_code < 400
+    if served:
         record_client_request(identity, target=target, stage=stage)
     logger.info(
         "config_request request_id=%s client=%s client_version=%s client_instance=%s target=%s stage=%s status=%s",
         request_id,
-        effective_client_name(identity),
+        # Resolving a name claims a slot in the bounded name table, which only served requests may do.
+        effective_client_name(identity) if served else identity.name,
         identity.version,
         identity.instance,
         target,

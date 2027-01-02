@@ -138,6 +138,12 @@ class TestCatalogApiStageSplit:
         assert targets["Site:Url"] == ("website",)
         assert "Auth:JWT:Secret" not in targets
 
+    def test_build_time_targets_by_key_lists_website_for_the_clerk_secret_it_reads_once(self):
+        targets = catalog.get_build_time_targets_by_key()
+
+        assert targets["Auth:Clerk:SecretKey"] == ("website",)
+        assert targets["Auth:Clerk:PublishableKey"] == ("website",)
+
 
 class TestConfigRegistry:
     def test_shared_auth_secret_is_registered_for_both_targets(self):

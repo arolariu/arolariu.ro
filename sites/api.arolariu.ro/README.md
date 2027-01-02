@@ -158,10 +158,13 @@ See:
 
 ## Configuration
 
-The API has no `appsettings` values, `.env` file, or environment-variable fallback for configuration: the exp service (`exp.arolariu.ro`) is
-its only source. For configuration, only `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, and `INFRA` are read from the environment, to find exp and to
-pick its address and credentials (the host still reads platform variables such as `ASPNETCORE_ENVIRONMENT`, `COMMIT_SHA`, and the
-OpenTelemetry exporter settings). The whole slice lives in [`src/Common/Configuration/Exp/`](src/Common/Configuration/Exp/):
+The API has no `.env` file or environment-variable fallback for configuration, and `appsettings.json` holds no value exp owns: the exp
+service (`exp.arolariu.ro`) is its only source. For configuration, only `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, and `INFRA` are read from the
+environment, to find exp and to pick its address and credentials. Three things stay outside exp on purpose, and none is a connection string,
+secret, or tunable: the host's platform variables (`ASPNETCORE_ENVIRONMENT`, `COMMIT_SHA`, the OpenTelemetry exporter settings), the static
+text in `appsettings.json` (log levels, `AllowedHosts`, and the public Terms and Conditions that `/terms` serves), and the
+`LOCAL_DEVELOPMENT_IDENTITY_URL` wiring Aspire injects so local Swagger can reach the local identity service. The whole slice lives in
+[`src/Common/Configuration/Exp/`](src/Common/Configuration/Exp/):
 
 | File                                   | Role                                                                                           |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------- |

@@ -172,14 +172,15 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
 
 async function refresh(createClient: () => ExpClient, state: SnapshotState, now: number): Promise<void> {
   const startedAt = Date.now();
-  // The back-off counts from when the failure happened, so a request that hung until its deadline is not retried at once.
-  const failedAt = () => now + (Date.now() - startedAt);
+  // Both the freshness interval and the back-off count from when the refresh ended, so a slow success is not stale the moment it
+  // lands and a request that hung until its deadline is not retried at once.
+  const endedAt = () => now + (Date.now() - startedAt);
   try {
     const result = await withDeadline(createClient().fetchRunTimeDocument({maxAttempts: 1}), REFRESH_DEADLINE_MS);
-    const rejection = adopt(state, result, now);
-    if (rejection !== undefined) reject(state, failedAt(), rejection);
+    const rejection = adopt(state, result, endedAt());
+    if (rejection !== undefined) reject(state, endedAt(), rejection);
   } catch (error) {
-    reject(state, failedAt(), describeConfigurationFailure(error));
+    reject(state, endedAt(), describeConfigurationFailure(error));
   }
 }
 

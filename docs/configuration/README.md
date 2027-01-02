@@ -2,17 +2,18 @@
 
 `exp.arolariu.ro` is the **only** place the platform stores, creates, reads, and updates configuration. There is no `.env` file, no
 `appsettings` value, and no environment-variable fallback for a value exp owns. A client that cannot read a value from exp fails or keeps
-its last known value; it never substitutes one from somewhere else.
+its last known value; it never substitutes one from somewhere else. (The API's `appsettings.json` still holds static text that is not
+configuration: log levels, `AllowedHosts`, and the public Terms and Conditions served at `/terms`.)
 
 The environment supplies only what a client needs to _find_ exp and to say who it is. These are the variables each client reads; none of
 them holds a value exp owns:
 
-| Client                 | Variables it reads                                                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| API                    | `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, `INFRA` to reach exp (the host also reads platform variables such as `ASPNETCORE_ENVIRONMENT`)          |
-| Website server         | `EXP_PROXY_URL`, `INFRA`, `AZURE_CLIENT_ID`, `WEBSITE_INSTANCE_ID`, `SITE_ENV`, `NEXT_PHASE` (skips the fetch during a build), `COMMIT_SHA` |
-| Website build launcher | `EXP_PROXY_URL`, `SITE_ENV` (the label), and `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `COMPUTERNAME`, `HOSTNAME` for its instance name        |
-| Local identity service | the exp URL Aspire injects                                                                                                                  |
+| Client                 | Variables it reads                                                                                                                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API                    | `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, `INFRA` to reach exp (the host also reads platform variables such as `ASPNETCORE_ENVIRONMENT`; Aspire also injects `LOCAL_DEVELOPMENT_IDENTITY_URL` for local Swagger only) |
+| Website server         | `EXP_PROXY_URL`, `INFRA`, `AZURE_CLIENT_ID`, `WEBSITE_INSTANCE_ID`, `SITE_ENV`, `NEXT_PHASE` (skips the fetch during a build), `COMMIT_SHA`                                                                     |
+| Website build launcher | `EXP_PROXY_URL`, `SITE_ENV` (the label), and `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `COMPUTERNAME`, `HOSTNAME` for its instance name                                                                            |
+| Local identity service | the exp URL Aspire injects                                                                                                                                                                                      |
 
 ## Who reads what
 
@@ -55,8 +56,9 @@ Every key is either **run-time** or **build-time**, and exp publishes which. The
 `Auth:Clerk:SecretKey` is a run-time key, and the website snapshot refreshes it like the others. But `@clerk/nextjs` reads
 `CLERK_SECRET_KEY` once, when it is imported, so the website copies the value into `process.env` at startup only. A change in exp is logged
 as `Runtime configuration changed in exp and needs a restart to take effect` (naming the key, never the value) and takes effect when the
-website process restarts. Making it live would need a new `CLERK_ENCRYPTION_KEY` secret and a catalog change, which is outside this
-contract.
+website process restarts. exp's `/admin` page says the same in its **Applies** column (`restart/rebuild: website`), although the key stays
+in the run-time document only, so the secret is never moved into a build-time document. Making it live would need a new
+`CLERK_ENCRYPTION_KEY` secret and a catalog change, which is outside this contract.
 
 ## The protocol
 
@@ -118,9 +120,11 @@ client returns a discriminated result or throws a typed error.
 A run-time document with a required key absent is answered `500` with `missingRequiredKeys` (key names only). The clients treat it as a
 failure, not as a partial document.
 
-Retries are narrow. At startup the API retries `Unavailable` (three attempts); the website retries only a request whose deadline expired
-(three attempts in the cloud, one locally). A `401`, `403`, `404`, other `4xx`, or `5xx` answer is not retried, because repeating the same
-request would not change it. A background refresh makes a single attempt and leaves the next one to the back-off.
+Retries are narrow. At startup the API makes up to three attempts and retries every `Unavailable` outcome: a timeout or network failure,
+`408`, `429`, or any other `5xx`. `Unauthorized`, `NotFound`, `Rejected`, and `MissingKeys` come back at once, because repeating the same
+request would not change them. The website retries only a request whose deadline expired (three attempts in the cloud, one locally); any
+status answer, including a `5xx`, fails startup at once. A background refresh makes a single attempt in both clients and leaves the next one
+to the back-off.
 
 ## Freshness and failure
 
@@ -155,7 +159,8 @@ while the service is in use; a website process that nobody calls stays as it was
 The website signs tokens and the API validates them. Each picks up a rotated `Auth:JWT:Secret` on its own cadence, so for up to about 10
 minutes one side holds the old value and the other the new one. The API does not accept two secrets at once. The same applies to
 `Auth:JWT:Issuer` and `Auth:JWT:Audience`: the website signs with the values exp serves and the API validates against them, so change those
-the same way. Rotate in four steps, and treat the rotation as done only when each process has logged that it adopted the value:
+the same way. Rotate in four steps, and treat the rotation as done only when each process has logged that it adopted the value (or started
+after exp published it, see below):
 
 1. Edit `Auth:JWT:Secret` in exp.
 2. Wait at least two refresh intervals (10 minutes by default). The API polls on its own. It has adopted the value when it logs
@@ -168,6 +173,12 @@ the same way. Rotate in four steps, and treat the rotation as done only when eac
    secret. It retries on the first read 30 s later; investigate the `reason` in that log if it repeats. Until every API and website instance
    has logged adoption, a token signed with one secret can be rejected by the side that has not refreshed yet, so users may see a failed
    request and must retry.
+
+An instance that started _after_ exp published the new value loaded it at startup, so it never logs a change. Its startup line carries only
+a count (`[exp] Loaded N config keys` for the API, `Private runtime environment configuration initialized` for the website), never a key
+name, and a value that cannot be read stops the process from starting at all. Count such an instance as adopted when its process start time
+is later than the edit plus one exp refresh interval (5 minutes by default), because exp itself republishes only on that interval. Any
+instance that started earlier needs the log line from step 2 or 3, or a restart, which always picks up the current value.
 
 To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` (see [Running it](#running-it)).
 

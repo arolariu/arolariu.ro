@@ -1,6 +1,8 @@
 namespace arolariu.Backend.Core.Tests.Common.Configuration.Exp;
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -258,6 +260,70 @@ public sealed class ExpConfigClientTests
     Assert.AreEqual(ExpReadOutcome.Unavailable, document.Outcome);
   }
 
+  /// <summary>The detail, the log, and the startup error name the kind of transport failure, never its text, which carries the peer address.</summary>
+  [TestMethod]
+  public async Task GetRunTimeAsync_ConnectionRefused_DetailNamesTheErrorKindButNotTheMessage()
+  {
+    using var handler = new StubExpHandler(_ =>
+      throw new HttpRequestException(HttpRequestError.ConnectionError, "connect to https://svc:pw@secret-host.invalid:4433/x refused"));
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var logger = new ListLogger<ExpConfigClient>();
+    var client = new ExpConfigClient(http, Identity, logger);
+
+    var document = await client.GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.Unavailable, document.Outcome);
+    Assert.IsNotNull(document.Detail);
+    Assert.Contains("ConnectionError", document.Detail, StringComparison.Ordinal);
+    Assert.DoesNotContain("secret-host", document.Detail, StringComparison.Ordinal);
+    Assert.IsFalse(logger.Messages.Any(message => message.Contains("secret-host", StringComparison.Ordinal)));
+    Assert.IsTrue(logger.Messages.Any(message => message.Contains("ConnectionError", StringComparison.Ordinal)));
+  }
+
+  /// <summary>A value that is not a string is reported with its key only when the key is a plain name, so a response cannot inject text into a message.</summary>
+  [TestMethod]
+  public async Task GetRunTimeAsync_NonStringValue_NamesOnlyAPlainKey()
+  {
+    using var hostile = StubExpHandler.Responding(HttpStatusCode.OK, """{"target":"api","config":{"evil\r\nforged=1":5}}""");
+    using var hostileHttp = new HttpClient(hostile, disposeHandler: false) { BaseAddress = BaseUri };
+    var hostileDocument = await new ExpConfigClient(hostileHttp, Identity, NullLogger<ExpConfigClient>.Instance)
+      .GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    using var plain = StubExpHandler.Responding(HttpStatusCode.OK, """{"target":"api","config":{"Endpoints:AI:OCR:Key":5}}""");
+    using var plainHttp = new HttpClient(plain, disposeHandler: false) { BaseAddress = BaseUri };
+    var plainDocument = await new ExpConfigClient(plainHttp, Identity, NullLogger<ExpConfigClient>.Instance)
+      .GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.Unavailable, hostileDocument.Outcome);
+    Assert.IsNotNull(hostileDocument.Detail);
+    Assert.DoesNotContain("forged", hostileDocument.Detail, StringComparison.Ordinal);
+    Assert.DoesNotContain("\r", hostileDocument.Detail, StringComparison.Ordinal);
+    Assert.IsNotNull(plainDocument.Detail);
+    Assert.Contains("Endpoints:AI:OCR:Key", plainDocument.Detail, StringComparison.Ordinal);
+  }
+
+  /// <summary>The missing key names in a 500 body are untrusted: only plain, bounded names survive into logs and the startup error.</summary>
+  [TestMethod]
+  public async Task GetRunTimeAsync_MissingKeys500WithHostileNames_KeepsOnlyPlainBoundedNames()
+  {
+    var names = new List<string> { "Auth:JWT:Secret", "evil\r\nforged=1", new string('k', 500) };
+    names.AddRange(Enumerable.Range(0, 100).Select(index => $"Extra:Key{index}"));
+    var body = System.Text.Json.JsonSerializer.Serialize(new { missingRequiredKeys = names });
+    using var handler = StubExpHandler.Responding(HttpStatusCode.InternalServerError, body);
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var logger = new ListLogger<ExpConfigClient>();
+    var client = new ExpConfigClient(http, Identity, logger);
+
+    var document = await client.GetRunTimeAsync("PRODUCTION", CancellationToken.None).ConfigureAwait(false);
+
+    Assert.AreEqual(ExpReadOutcome.MissingKeys, document.Outcome);
+    CollectionAssert.Contains(document.MissingKeys.ToList(), "Auth:JWT:Secret");
+    Assert.IsFalse(document.MissingKeys.Any(name => name.Contains("forged", StringComparison.Ordinal)));
+    Assert.IsFalse(document.MissingKeys.Any(name => name.Length > 128));
+    Assert.IsLessThanOrEqualTo(16, document.MissingKeys.Count);
+    Assert.IsFalse(logger.Messages.Any(message => message.Contains("forged", StringComparison.Ordinal)));
+  }
+
   /// <summary>A token that cannot be acquired (for example a managed identity that is not ready yet) is an outage, not a crash.</summary>
   [TestMethod]
   public async Task GetRunTimeAsync_CredentialUnavailable_ReturnsUnavailable()
@@ -332,5 +398,41 @@ public sealed class ExpConfigClientTests
     var alive = await client.PingAsync(CancellationToken.None).ConfigureAwait(false);
 
     Assert.IsFalse(alive);
+  }
+
+  /// <summary>The span of a failed ping names the kind of transport error, never its text, which carries the peer address.</summary>
+  [TestMethod]
+  public async Task PingAsync_ConnectionRefused_SpanStatusNamesTheErrorKindButNotTheMessage()
+  {
+    var statuses = new List<string?>();
+    using var listener = new ActivityListener
+    {
+      ShouldListenTo = source => source.Name == "arolariu.Backend.Common",
+      Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+      ActivityStopped = activity =>
+      {
+        if (activity.OperationName == "exp.ping")
+        {
+          lock (statuses)
+          {
+            statuses.Add(activity.StatusDescription);
+          }
+        }
+      },
+    };
+    ActivitySource.AddActivityListener(listener);
+    using var handler = new StubExpHandler(_ =>
+      throw new HttpRequestException(HttpRequestError.ConnectionError, "connect to secret-host.invalid:4433 refused"));
+    using var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = BaseUri };
+    var client = new ExpConfigClient(http, Identity, NullLogger<ExpConfigClient>.Instance);
+
+    var alive = await client.PingAsync(CancellationToken.None).ConfigureAwait(false);
+
+    Assert.IsFalse(alive);
+    lock (statuses)
+    {
+      Assert.IsTrue(statuses.Any(status => status?.Contains("ConnectionError", StringComparison.Ordinal) == true));
+      Assert.IsFalse(statuses.Any(status => status?.Contains("secret-host", StringComparison.Ordinal) == true));
+    }
   }
 }

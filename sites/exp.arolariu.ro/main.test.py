@@ -281,6 +281,20 @@ class TestClientAttribution:
         assert body["connectedClients"] == []
         assert body["configResponsesByClient"] == {}
 
+    def test_rejected_requests_never_use_up_the_client_name_table(self, client: TestClient, monkeypatch) -> None:
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CALLER_API_IDS", "api-1")
+        monkeypatch.setenv("EXP_CALLER_WEBSITE_IDS", "website-1")
+        for index in range(40):
+            assert _get_build_time(client, {"X-Exp-Client": f"probe-{index:02d}"}).status_code == 401
+
+        monkeypatch.setenv("INFRA", "local")
+        _get_build_time(client, _CLIENT_HEADERS)
+
+        body = client.get("/api/health").json()
+        assert body["configResponsesByClient"] == {"website-build": 1}
+        assert [entry["name"] for entry in body["connectedClients"]] == ["website-build"]
+
     def test_forged_client_header_does_not_change_the_response_or_status(self, client: TestClient) -> None:
         plain = _get_build_time(client)
         forged = _get_build_time(client, {"X-Exp-Client": "evil-client", "X-Exp-Version": "666", "X-Exp-Instance": "x"})

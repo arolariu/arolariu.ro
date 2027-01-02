@@ -52,6 +52,10 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
 {
   private const string Target = "api";
 
+  // A key name comes from an untrusted response body, so how many are reported and how long each may be is bounded.
+  private const int MaxKeyNameLength = 128;
+  private const int MaxReportedKeys = 16;
+
   /// <inheritdoc />
   public Task<ExpDocument> GetRunTimeAsync(string label, CancellationToken ct) => ReadAsync("run-time", label, ct);
 
@@ -80,7 +84,7 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
     }
     catch (HttpRequestException ex)
     {
-      activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+      activity?.SetStatus(ActivityStatusCode.Error, DescribeTransport(ex));
       return false;
     }
     catch (Exception ex) when (ex is AuthenticationFailedException or CredentialUnavailableException)
@@ -135,7 +139,7 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
     }
     catch (HttpRequestException ex)
     {
-      return Transport(stage, ex.Message, activity);
+      return Transport(stage, DescribeTransport(ex), activity);
     }
     catch (Exception ex) when (ex is AuthenticationFailedException or CredentialUnavailableException)
     {
@@ -153,6 +157,13 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
     logger.LogExpTransportFailure(stage, reason);
     return ExpDocument.Failed(ExpReadOutcome.Unavailable, reason);
   }
+
+  /// <summary>Names the kind of transport failure only: the exception text carries the peer's address and anything a proxy adds.</summary>
+  private static string DescribeTransport(HttpRequestException ex) => $"{nameof(HttpRequestException)} ({ex.HttpRequestError})";
+
+  /// <summary>A key name from an exp response is untrusted text; only a short run of letters, digits, and <c>:_.-</c> may reach a log or message.</summary>
+  private static bool IsPlainKeyName(string name) =>
+    name.Length is > 0 and <= MaxKeyNameLength && name.All(character => char.IsAsciiLetterOrDigit(character) || character is ':' or '_' or '.' or '-');
 
   private HttpRequestMessage NewRequest(string relativeUri, string requestId)
   {
@@ -214,7 +225,9 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
             // An explicit null is the same as an absent key; the required-key check below reports it.
             break;
           default:
-            return ExpDocument.Failed(ExpReadOutcome.Unavailable, $"the value of '{property.Name}' is not a string");
+            return ExpDocument.Failed(
+              ExpReadOutcome.Unavailable,
+              $"the value of '{(IsPlainKeyName(property.Name) ? property.Name : "<unsafe key name>")}' is not a string");
         }
       }
 
@@ -258,7 +271,12 @@ internal sealed class ExpConfigClient(HttpClient http, ExpClientIdentity identit
       var names = new List<string>();
       foreach (var element in array.EnumerateArray())
       {
-        if (element.ValueKind == JsonValueKind.String && element.GetString() is { Length: > 0 } name)
+        if (names.Count >= MaxReportedKeys)
+        {
+          break;
+        }
+
+        if (element.ValueKind == JsonValueKind.String && element.GetString() is { } name && IsPlainKeyName(name))
         {
           names.Add(name);
         }
