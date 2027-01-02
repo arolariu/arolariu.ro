@@ -1,0 +1,14 @@
+{
+  "error": "Run-time configuration keys are missing from the configuration store.",
+  "missingRequiredKeys": [
+    "Auth:JWT:Audience",
+    "Auth:JWT:Issuer",
+    "Auth:JWT:Secret",
+    "Endpoints:AI:OCR",
+    "Endpoints:AI:OCR:Key",
+    "Endpoints:Database:NoSQL",
+    "Endpoints:Database:SQL",
+    "Endpoints:Storage:Blob",
+    "Identity:Tenant:Id"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "contractVersion": "1",
+  "version": "b07fa3762bb2",
+  "refreshIntervalSeconds": 300,
+  "fetchedAt": "2027-01-02T01:22:34.813166+00:00",
+  "target": "api",
+  "config": {
+    "Auth:JWT:Secret": "api-secret",
+    "Auth:JWT:Issuer": "https://localhost:5000",
+    "Auth:JWT:Audience": "https://localhost:3000",
+    "Identity:Tenant:Id": "tenant-id",
+    "Endpoints:Database:SQL": "Server=sql;Database=db",
+    "Endpoints:Database:NoSQL": "AccountEndpoint=https://cosmos.invalid;AccountKey=a2V5",
+    "Endpoints:Storage:Blob": "http://127.0.0.1:10000",
+    "Endpoints:AI:OCR": "https://ocr.invalid",
+    "Endpoints:AI:OCR:Key": "ocr-key"
+  },
+  "features": {}
+}

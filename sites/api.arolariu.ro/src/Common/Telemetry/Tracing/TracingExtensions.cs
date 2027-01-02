@@ -119,7 +119,7 @@ public static class TracingExtensions
 
       tracingOptions.AddHttpClientInstrumentation(options =>
       {
-        // Suppress outbound probe dependencies, e.g. ConfigProxyClient.PingAsync -> /api/ready.
+        // Suppress outbound probe dependencies, e.g. ExpConfigClient.PingAsync -> /api/ready.
         options.FilterHttpRequestMessage = HealthTelemetryPolicy.ShouldRecordHttpRequestMessage;
 
         // Enrich outgoing HTTP client spans

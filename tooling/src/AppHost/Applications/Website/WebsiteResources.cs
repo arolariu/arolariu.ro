@@ -26,6 +26,8 @@ internal static class WebsiteResources
       .WithCertificateTrustScope(CertificateTrustScope.None)
       // The exp launcher (`exp run`) reads this label of the emulator's build-time document before `next dev` starts.
       .WithEnvironment("SITE_ENV", "DEVELOPMENT")
+      // Pinned like exp, identity, and bootstrap: an INFRA inherited from the machine would make the website behave as if hosted in Azure.
+      .WithEnvironment("INFRA", "local")
       .WithIconName("Globe")
       .WithHttpHealthCheck("/api/health/")
       .WithDevelopmentCertificateRenewal(

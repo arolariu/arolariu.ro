@@ -18,7 +18,7 @@ vi.mock("@/instrumentation.server", () => ({
 vi.mock("@/lib/config/configProxy", () => ({
   fetchConfigValue: mockFetchConfigValue,
   invalidateConfigCache: mockInvalidateConfigCache,
-  EXP_BASE_URL: "http://exp",
+  getExpBaseUrl: () => "http://exp",
   EXP_SERVICE_TOKEN_SCOPE: "api://test/.default",
 }));
 

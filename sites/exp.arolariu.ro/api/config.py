@@ -20,6 +20,7 @@ from api.common import (
     build_missing_config_value_error,
     error_response,
     resolve_caller_label,
+    resolve_client_name,
     resolve_config_name_query,
 )
 from config.catalog import get_refresh_interval_for_targets, resolve_config_value
@@ -66,6 +67,7 @@ def get_config_value_endpoint(
         resolved_target,
         (resolution.name,),
         caller_label=resolve_caller_label(req, resolved_target),
+        client_name=resolve_client_name(req),
     )
     record_config_delivery_metric(
         endpoint_name="config",

@@ -4,7 +4,7 @@
  */
 
 import {withSpan} from "@/instrumentation.server";
-import {fetchApiJwtSecret} from "@/lib/config/configProxy";
+import {fetchApiJwtAudience, fetchApiJwtIssuer, fetchApiJwtSecret} from "@/lib/config/configProxy";
 import {EMPTY_GUID, generateGuid} from "@/lib/utils.generic";
 import {createJwtToken} from "@/lib/utils.server";
 import type {UserInformation} from "@/types";
@@ -22,6 +22,8 @@ const {mockAuth, mockCurrentUser} = vi.hoisted(() => ({
 
 const mockCreateJwtToken = vi.mocked(createJwtToken);
 const mockFetchApiJwtSecret = vi.mocked(fetchApiJwtSecret);
+const mockFetchApiJwtIssuer = vi.mocked(fetchApiJwtIssuer);
+const mockFetchApiJwtAudience = vi.mocked(fetchApiJwtAudience);
 const mockWithSpan = vi.mocked(withSpan);
 
 // Mock Clerk functions
@@ -35,6 +37,8 @@ describe("GET /api/user", () => {
     vi.clearAllMocks();
     // mockReset: true clears all implementations; re-apply defaults here.
     mockFetchApiJwtSecret.mockResolvedValue("mock-api-jwt-secret");
+    mockFetchApiJwtIssuer.mockResolvedValue("https://issuer-from-exp.test");
+    mockFetchApiJwtAudience.mockResolvedValue("https://audience-from-exp.test");
     // Default withSpan implementation that provides span object and handles nested withSpan calls
     mockWithSpan.mockImplementation(async (_spanName, fn) => {
       const mockSpan = {
@@ -111,8 +115,8 @@ describe("GET /api/user", () => {
     expect(mockCurrentUser).not.toHaveBeenCalled();
     expect(mockCreateJwtToken).toHaveBeenCalledWith(
       expect.objectContaining({
-        iss: "https://auth.arolariu.ro",
-        aud: "https://api.arolariu.ro",
+        iss: "https://issuer-from-exp.test",
+        aud: "https://audience-from-exp.test",
         sub: "guest",
         role: "guest",
         userIdentifier: EMPTY_GUID,
@@ -354,6 +358,33 @@ describe("GET /api/user", () => {
       }),
       expect.any(String),
     );
+  });
+
+  it("should sign an authenticated user's token with the issuer and audience exp serves", async () => {
+    mockAuth.mockResolvedValue({isAuthenticated: true, userId: "user-123"});
+    mockCurrentUser.mockResolvedValue({id: "user-123", emailAddresses: [{emailAddress: "john@example.com"}]});
+    mockCreateJwtToken.mockResolvedValue("token");
+
+    await GET();
+
+    expect(mockCreateJwtToken).toHaveBeenCalledWith(
+      expect.objectContaining({iss: "https://issuer-from-exp.test", aud: "https://audience-from-exp.test", role: "user"}),
+      "mock-api-jwt-secret",
+    );
+  });
+
+  it.each([
+    ["issuer", () => mockFetchApiJwtIssuer.mockResolvedValue(" ")],
+    ["audience", () => mockFetchApiJwtAudience.mockResolvedValue("")],
+  ] as const)("should not sign a token when the exp %s is blank, and fall back to the tokenless guest", async (_name, blank) => {
+    mockAuth.mockResolvedValue({isAuthenticated: false, userId: null});
+    blank();
+
+    const response = await GET();
+
+    const data: UserInformation = await response.json();
+    expect(data.userJwt).toBe("");
+    expect(mockCreateJwtToken).not.toHaveBeenCalled();
   });
 
   it("should throw and fallback to guest when jwtSecret is falsy", async () => {

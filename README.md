@@ -250,7 +250,7 @@ npm run setup
 npm run dev
 # → Aspire dashboard auto-opens at https://localhost:17080
 # → Website https://localhost:3000 · API https://localhost:5000 · CV http://localhost:4173
-#   Docs http://localhost:3100 · Status http://localhost:3002 · exp http://localhost:5002
+#   Docs http://localhost:3100 · Status http://localhost:3002 · exp https://127.0.0.1:5002
 
 # Or start a single service standalone (no orchestration):
 npm run dev:website        # Next.js only
@@ -420,7 +420,7 @@ verification commands.
 | CV (SvelteKit)       | `http://localhost:4173`                                            | Vite dev server (Aspire-proxied)                                                  |
 | Docs (Docusaurus)    | `http://localhost:3100`                                            |                                                                                   |
 | Status               | `http://localhost:3002`                                            |                                                                                   |
-| exp (Python FastAPI) | `http://localhost:5002`                                            | Fixed port (not proxied)                                                          |
+| exp (Python FastAPI) | `https://127.0.0.1:5002`                                           | Fixed port (not proxied); binds the IPv4 loopback only                            |
 | SQL Server           | `localhost:8082`                                                   | AppHost connection strings use `Encrypt=Optional` + `TrustServerCertificate=True` |
 | Cosmos emulator      | `http://localhost:8081`                                            | vNext preview emulator                                                            |
 | Azurite              | `http://localhost:10000` (Blob) · `http://localhost:10001` (Queue) | Table endpoint uses a dynamic port (see dashboard)                                |
@@ -484,7 +484,7 @@ Each resource has a health check; check the dashboard's **Health** column for th
 | ---------- | ------------------------------------ | --------------------------------------------------------------------------- |
 | API        | `https://localhost:5000/health`      | SQL + Cosmos + Blob (Azurite) + exp connectivity                            |
 | Website    | `https://localhost:3000/api/health/` | Website readiness plus configured exp/API upstream checks                   |
-| exp        | `http://localhost:5002/api/ready`    | FastAPI ready + runtime configuration available                             |
+| exp        | `https://127.0.0.1:5002/api/ready`   | FastAPI ready + runtime configuration available                             |
 | SQL Server | Connection + `SELECT 1`              | AppHost `sql-ready` check (`SqlReadinessHealthCheck`) consumed by `WaitFor` |
 
 The API waits for the local scenario bootstrap to complete successfully and for exp and the local identity service to become healthy. Those
@@ -650,16 +650,17 @@ arolariu.ro/
 
 Each sub-project has its own detailed documentation:
 
-|           Project           |                                      README                                      | Description                              |
-| :-------------------------: | :------------------------------------------------------------------------------: | :--------------------------------------- |
-|       🎨 **Website**        |           [`sites/arolariu.ro/README.md`](sites/arolariu.ro/README.md)           | Next.js frontend architecture & patterns |
-|         ⚙️ **API**          |       [`sites/api.arolariu.ro/README.md`](sites/api.arolariu.ro/README.md)       | .NET backend DDD architecture            |
-|      🧩 **Components**      |         [`packages/components/README.md`](packages/components/README.md)         | Shared component library usage           |
-|          📄 **CV**          |        [`sites/cv.arolariu.ro/README.md`](sites/cv.arolariu.ro/README.md)        | SvelteKit CV site                        |
-|        📟 **Status**        |    [`sites/status.arolariu.ro/README.md`](sites/status.arolariu.ro/README.md)    | Service-status site                      |
-| 🐍 **Experimental Service** |       [`sites/exp.arolariu.ro/README.md`](sites/exp.arolariu.ro/README.md)       | FastAPI configuration proxy              |
-|    📚 **Documentation**     |      [`sites/docs.arolariu.ro/README.md`](sites/docs.arolariu.ro/README.md)      | Docusaurus documentation pipeline        |
-|    🏗️ **Infrastructure**    | [`infra/Azure/Bicep/DEPLOYMENT_GUIDE.md`](infra/Azure/Bicep/DEPLOYMENT_GUIDE.md) | Azure deployment guide                   |
+|           Project           |                                      README                                      | Description                                |
+| :-------------------------: | :------------------------------------------------------------------------------: | :----------------------------------------- |
+|       🎨 **Website**        |           [`sites/arolariu.ro/README.md`](sites/arolariu.ro/README.md)           | Next.js frontend architecture & patterns   |
+|         ⚙️ **API**          |       [`sites/api.arolariu.ro/README.md`](sites/api.arolariu.ro/README.md)       | .NET backend DDD architecture              |
+|      🧩 **Components**      |         [`packages/components/README.md`](packages/components/README.md)         | Shared component library usage             |
+|          📄 **CV**          |        [`sites/cv.arolariu.ro/README.md`](sites/cv.arolariu.ro/README.md)        | SvelteKit CV site                          |
+|        📟 **Status**        |    [`sites/status.arolariu.ro/README.md`](sites/status.arolariu.ro/README.md)    | Service-status site                        |
+| 🐍 **Experimental Service** |       [`sites/exp.arolariu.ro/README.md`](sites/exp.arolariu.ro/README.md)       | FastAPI configuration proxy                |
+|    🔧 **Configuration**     |          [`docs/configuration/README.md`](docs/configuration/README.md)          | How the API and website read configuration |
+|    📚 **Documentation**     |      [`sites/docs.arolariu.ro/README.md`](sites/docs.arolariu.ro/README.md)      | Docusaurus documentation pipeline          |
+|    🏗️ **Infrastructure**    | [`infra/Azure/Bicep/DEPLOYMENT_GUIDE.md`](infra/Azure/Bicep/DEPLOYMENT_GUIDE.md) | Azure deployment guide                     |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

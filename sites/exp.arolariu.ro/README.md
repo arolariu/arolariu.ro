@@ -9,6 +9,9 @@ Configuration and experimentation service for the arolariu.ro platform.
 - `sites/api.arolariu.ro`
 - `sites/arolariu.ro` (**server context only**)
 
+For the client-side view (value classes, freshness, failure behavior, and how a client identifies itself), read
+[How configuration works](../../docs/configuration/README.md).
+
 > **Server-only boundary**: `exp` must never be called from browser JavaScript or any other client-side code. Website integration is limited
 > to Server Components, Server Actions, route handlers with server responsibilities, and `server-only` utilities.
 
@@ -29,8 +32,8 @@ flowchart LR
         WEBSITE[sites/arolariu.ro<br/>server context only]
     end
 
-    API -->|GET /api/v1/config?name=...| EXP[exp.arolariu.ro]
-    WEBSITE -->|GET /api/v1/run-time?for=website at startup| EXP
+    API -->|GET /api/v1/run-time?for=api and /build-time?for=api| EXP[exp.arolariu.ro]
+    WEBSITE -->|GET /api/v1/run-time?for=website at startup, then when stale| EXP
     WEBSITE -->|GET /api/v1/config?name=...| EXP
 
     subgraph ExpRuntime[exp runtime]
@@ -177,6 +180,22 @@ current worker has done since startup.
     "api-managed-identity-object-id": 3,
     "local:website": 6
   },
+  "configResponsesByClient": {
+    "api": 3,
+    "website-server": 6
+  },
+  "connectedClients": [
+    {
+      "name": "api",
+      "version": "1.0.0+abc123",
+      "instance": "api-host-4242",
+      "firstSeenAt": "2025-01-01T00:00:01+00:00",
+      "lastSeenAt": "2025-01-01T00:00:04+00:00",
+      "requestCount": 3,
+      "lastTarget": "api",
+      "lastStage": "run-time"
+    }
+  ],
   "configValuesByTarget": {
     "api": 11,
     "website": 30
@@ -196,6 +215,16 @@ current worker has done since startup.
 These counters are intentionally **process-local and ephemeral**. They reset when the worker restarts, which keeps the microservice
 stateless while still providing useful live diagnostics. In Azure, `configResponsesByCaller` and `configValuesByCaller` are keyed by the
 Easy Auth principal ID; in local/proxy mode they fall back to labels such as `local:website`.
+
+`configResponsesByClient` and `connectedClients` attribute traffic to the **self-asserted** identity a client sends in `X-Exp-Client`,
+`X-Exp-Version`, and `X-Exp-Instance` (see [How configuration works](../../docs/configuration/README.md#headers)). The name must match
+`^[a-z][a-z0-9-]{1,39}$` or it is recorded as `unknown` (so is the reserved name `other`, which only ever means overflow); at most 32 names
+are tracked (further names are counted as `other`) and at most 64 client records are kept. Only requests exp served (answered `2xx`) are
+recorded and counted, so rejected or anonymous requests can neither fill the registry nor use up the 32 names; they still appear in the
+`config_request` log line. The identity is attribution only: it never changes what a caller may read, and unlike the caller keys above it is
+not authenticated. `/api/health` is excluded from Easy Auth, so `connectedClients` is publicly readable: it carries labels and counts only
+(no values), and the client-supplied version and instance are whatever the caller asserted. Like `hostname` and `processId` in the same
+payload, it is meant for operators, not for decisions.
 
 ### `GET /api/ready`
 
@@ -260,7 +289,8 @@ Returns the runtime configuration document plus feature flags for the requested 
 }
 ```
 
-This is the website server's startup bootstrap call. The API does not call it; it reads individual keys through `/api/v1/config`.
+This is the website server's bootstrap call, repeated in the background when the snapshot is older than `refreshIntervalSeconds`. The API
+calls it too, with `for=api`, at startup and on every refresh.
 
 ```mermaid
 sequenceDiagram
@@ -333,6 +363,13 @@ exp both receive the same `DEVELOPMENT` values.
 | `GET /admin/api/config`       | Reads the configuration, including secret values        |
 | `PUT /admin/api/config/{key}` | Writes one configuration value, including secret values |
 
+The editor's **Applies** column says how a change reaches its consumers: _live_ when no target treats the key as build-time (a running
+client picks it up within about two refresh intervals), otherwise _restart/rebuild_ followed by the targets that do. Besides the API and the
+website, that list can name `local-identities`, the local Swagger identity service, which reads the JWT settings once when it starts. The
+**Connected clients** table lists the clients this exp process has seen since it started (name, version, instance, first and last seen,
+request count, last target and stage), which is the quickest way to confirm that the API, the website, and the local identity service are
+all reading from exp.
+
 These routes read and write configuration, including secret values. Outside Azure mode (`INFRA=local` or `proxy`) they apply no
 authentication, so never expose the exp port beyond your machine. In Azure mode they apply a lightweight tenant check implemented in
 `api/admin.py`. Any other `INFRA` value (for example a typo such as `locl`) is refused with `500`, so a misspelled mode can never open the
@@ -354,27 +391,28 @@ editing an in-memory copy. In Azure mode the request must select a label; withou
 
 The API and the website server use different call patterns at runtime:
 
-- **Website server:** the Next.js instrumentation hook calls `GET /api/v1/run-time?for=website&label=<SITE_ENV>` once at startup, keeps the
-  snapshot in the process (shared by every server bundle layer) and mirrors only `Auth:Clerk:SecretKey` into the `CLERK_SECRET_KEY`
-  environment variable, because Clerk's SDK reads its secret there (`RUNTIME_ENVIRONMENT_BRIDGE` in
-  `sites/arolariu.ro/src/lib/config/configProxy.ts`). Keys outside that snapshot, such as the feature flags, use
-  `GET /api/v1/config?name=<key>&label=<SITE_ENV>` with a per-key TTL cache shared by every bundle layer; because exp caches for the same
-  interval, a change can take up to twice that interval to reach a page.
-- **API:** calls `GET /api/v1/config?name=<key>&label=PRODUCTION` for each key at startup, and `ConfigRefreshHostedService` refreshes them
-  every 5 minutes. The API never calls `/build-time` or `/run-time`.
+- **Website server:** the Next.js instrumentation hook calls `GET /api/v1/run-time?for=website&label=<SITE_ENV>` at startup and keeps the
+  snapshot in the process (shared by every server bundle layer). The snapshot is live: a read older than `refreshIntervalSeconds` is served
+  from the snapshot while one shared background refresh runs, and a failed refresh keeps the last values and retries after 30 seconds. Only
+  `Auth:Clerk:SecretKey` is mirrored into the `CLERK_SECRET_KEY` environment variable, because Clerk's SDK reads its secret there once
+  (`RUNTIME_ENVIRONMENT_BRIDGE` in `sites/arolariu.ro/src/lib/config/exp/snapshot.ts`); a changed value is logged as needing a restart. Keys
+  outside that snapshot, such as the feature flags, use `GET /api/v1/config?name=<key>&label=<SITE_ENV>` with a per-key TTL cache. Because
+  exp caches for the same interval, a change can take up to twice that interval to reach a page.
+- **API:** `AddExpConfiguration` reads `GET /api/v1/run-time?for=api` and `GET /api/v1/build-time?for=api` at startup (the host does not
+  start if exp stays unreachable or a required key is missing), and `ExpRefreshService` re-reads the run-time document every
+  `refreshIntervalSeconds` and swaps the changed values in place. Only `Endpoints:Observability:Telemetry` is build-time; changing it is
+  logged and turns the API's `exp` health check `Degraded` until the API restarts. The API no longer calls `/api/v1/config`.
 
-| Consumer          | Identity      | Endpoint                                                            | Authentication                    |
-| ----------------- | ------------- | ------------------------------------------------------------------- | --------------------------------- |
-| API (.NET)        | Backend UAMI  | `/api/v1/config?name=...`                                           | Bearer token via Managed Identity |
-| Website (Next.js) | Frontend UAMI | `/api/v1/run-time?for=website` (startup), `/api/v1/config?name=...` | Bearer token via Managed Identity |
+| Consumer          | Identity      | Endpoint                                                                       | Authentication                    |
+| ----------------- | ------------- | ------------------------------------------------------------------------------ | --------------------------------- |
+| API (.NET)        | Backend UAMI  | `/api/v1/run-time?for=api`, `/api/v1/build-time?for=api`                       | Bearer token via Managed Identity |
+| Website (Next.js) | Frontend UAMI | `/api/v1/run-time?for=website` (startup, then live), `/api/v1/config?name=...` | Bearer token via Managed Identity |
 
-**API whitelisted keys** (fetched at startup + refreshed every 5 min):
+**API keys** (read at startup; the nine run-time keys are refreshed live every `refreshIntervalSeconds`):
 
-- `Auth:JWT:Secret`, `Auth:JWT:Issuer`, `Auth:JWT:Audience`
-- `Identity:Tenant:Id`
-- `Endpoints:AI:OCR`, `Endpoints:AI:OCR:Key`
-- `Endpoints:Database:SQL`, `Endpoints:Database:NoSQL`
-- `Endpoints:Storage:Blob`, `Endpoints:Observability:Telemetry`
+- Run-time: `Auth:JWT:Secret`, `Auth:JWT:Issuer`, `Auth:JWT:Audience`, `Identity:Tenant:Id`, `Endpoints:AI:OCR`, `Endpoints:AI:OCR:Key`,
+  `Endpoints:Database:SQL`, `Endpoints:Database:NoSQL`, `Endpoints:Storage:Blob`
+- Build-time (applied on restart): `Endpoints:Observability:Telemetry`
 
 **Website whitelisted keys:**
 
@@ -402,7 +440,7 @@ shared-token auth via `EXP_LOCAL_SHARED_TOKEN` / `X-Exp-Local-Token`.
 
 | Consumer          | Endpoint                                                  | Authentication                 |
 | ----------------- | --------------------------------------------------------- | ------------------------------ |
-| API container     | `/api/v1/config?name=...`                                 | `X-Exp-Target: api` header     |
+| API container     | `/api/v1/run-time?for=api`, `/api/v1/build-time?for=api`  | `X-Exp-Target: api` header     |
 | Website container | `/api/v1/run-time?for=website`, `/api/v1/config?name=...` | `X-Exp-Target: website` header |
 
 ## Indexed target ownership
@@ -410,6 +448,8 @@ shared-token auth via `EXP_LOCAL_SHARED_TOKEN` / `X-Exp-Local-Token`.
 ### `api`
 
 - Build-time keys
+  - `Endpoints:Observability:Telemetry`
+- Runtime keys
   - `Auth:JWT:Secret`
   - `Auth:JWT:Issuer`
   - `Auth:JWT:Audience`
@@ -417,13 +457,13 @@ shared-token auth via `EXP_LOCAL_SHARED_TOKEN` / `X-Exp-Local-Token`.
   - `Endpoints:Database:SQL`
   - `Endpoints:Database:NoSQL`
   - `Endpoints:Storage:Blob`
-  - `Endpoints:Observability:Telemetry`
   - `Endpoints:AI:OCR`
   - `Endpoints:AI:OCR:Key`
-- Runtime keys
-  - same as build-time
 - Feature IDs
   - none
+
+The telemetry endpoint is the only build-time key because the OpenTelemetry exporters are wired once at startup; every other API value is
+swapped in the running process.
 
 ### `website`
 
@@ -744,6 +784,9 @@ az rest --method PUT --headers "Content-Type=application/json" --url "..." --bod
 
 ## Configuration sources
 
+This section covers where exp reads values from. How the API and the website read them from exp (value classes, freshness, failure behavior,
+client identity) is in [How configuration works](../../docs/configuration/README.md).
+
 ### Local
 
 Local mode (`INFRA=local`) requires `EXP_APPCONFIG_CONNECTION_STRING`: exp reads the local Azure App Configuration emulator (its single
@@ -777,6 +820,10 @@ startup and label requests fail with `EXP_APPCONFIG_CONNECTION_STRING is require
 
 ## Snapshot lifecycle
 
+This is exp's own snapshot. Each client keeps a second one, and a change reaches a running API (which polls) or website (which refetches
+when its snapshot is stale and a request arrives) within about two `refreshIntervalSeconds` (see
+[Freshness and failure](../../docs/configuration/README.md#freshness-and-failure)).
+
 ```mermaid
 flowchart TD
     Startup[App startup] --> Prime[main.py lifespan calls load_config()]
@@ -784,7 +831,7 @@ flowchart TD
     Snapshot --> Request[Request needs config]
     Request --> Refresh{Loaded and refresh due?}
     Refresh -->|no| Serve[Serve detached copy]
-    Refresh -->|yes| Reload[Reload from local JSON or Azure App Configuration]
+    Refresh -->|yes| Reload[Reload from the App Configuration emulator or Azure App Configuration]
     Reload --> Snapshot
     Serve --> Consumer[Endpoint builds typed response]
 ```
@@ -800,7 +847,8 @@ flowchart TD
 - Python logs stay correlated with the active trace/span IDs.
 - Azure Monitor offline storage is disabled so telemetry export does not create retry files on disk and the microservice remains stateless.
 - `traceparent` remains the primary cross-service correlation mechanism.
-- `X-Request-Id` is preserved when supplied by upstream callers and generated only when missing.
+- `X-Request-Id` is preserved when supplied by upstream callers and is generated when it is missing or unsafe (longer than 64 characters or
+  containing anything other than letters, digits, and `._:-`), because it is echoed in a header and written to every log line.
 - Logs and span attributes expose both trace-level identifiers and the supplemental request ID so operators can pivot cleanly between
   website, API, and exp traffic.
 
@@ -901,9 +949,9 @@ noted:
 
 ### Run with Docker Compose
 
-Aspire is the default local mode: `npm run dev -- --engine rancher` (or `--engine podman`) runs exp natively on `http://localhost:5002` with
-`INFRA=local` and the Aspire-owned App Configuration emulator. See the [local-environment runbook](../../infra/Local/readme.md) for the full
-flow, including **Reset local data**, which clears the emulator and lets exp re-seed it.
+Aspire is the default local mode: `npm run dev -- --engine rancher` (or `--engine podman`) runs exp natively on `https://127.0.0.1:5002`
+with `INFRA=local` and the Aspire-owned App Configuration emulator. See the [local-environment runbook](../../infra/Local/readme.md) for the
+full flow, including **Reset local data**, which clears the emulator and lets exp re-seed it.
 
 Aspire seeds the emulator from the gitignored `config.local.json`. Create it once from the committed example and fill in your values;
 afterwards edit values through `/admin`:

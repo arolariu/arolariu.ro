@@ -6,35 +6,26 @@ import {Resend} from "resend";
 import {fetchResendApiKey} from "@/lib/config/configProxy";
 
 /**
- * @fileoverview Process-wide memoised Resend client.
+ * @fileoverview Process-wide Resend client that follows the live API key.
  * @module lib/email/resendClient
  *
  * @remarks
- * The Resend SDK constructor itself is cheap, but {@link fetchResendApiKey}
- * resolves the API key from Azure Key Vault (or the local config proxy in
- * development) which is **not** something we want on the hot path of every
- * send. Caching the constructed client at module scope amortises both
- * costs across warm Node.js runtime invocations.
+ * The Resend SDK constructor is cheap, and {@link fetchResendApiKey} answers from the in-memory exp snapshot, so the key
+ * is read on every call and compared with the one the cached client was built from. Caching the client alone would keep
+ * sending with a key that had been rotated, or blanked to switch delivery off, in exp.
  *
- * In Next.js App Router with the Node.js runtime (which this app uses
- * everywhere — see `instrumentation.server.ts`), module state persists
- * across requests served by the same warm function instance. Cold starts
- * get a fresh `null` cache and re-fetch.
- *
- * Two concurrent first-callers during a cold start race the same
- * `fetchResendApiKey()` call. The `inflight` Promise dedupes them — the
- * second caller awaits the first caller's Promise instead of starting
- * its own fetch.
+ * In Next.js App Router with the Node.js runtime (which this app uses everywhere — see `instrumentation.server.ts`),
+ * module state persists across requests served by the same warm function instance, so the cached client is reused until
+ * the key changes.
  */
 
-let cached: Resend | null = null;
-let inflight: Promise<Resend> | null = null;
+let cached: {readonly apiKey: string; readonly client: Resend} | null = null;
 
 /**
- * Get the memoised Resend client, constructing it on first call.
+ * Get the Resend client for the current exp API key, constructing a new one when the key has changed.
  *
- * @returns The shared {@link Resend} instance for this Node.js runtime.
- * @throws If the exp `Communication:Email:ApiKey` value is blank at the time of first call.
+ * @returns The shared {@link Resend} instance for the current key.
+ * @throws If the exp `Communication:Email:ApiKey` value is blank, which means email delivery is switched off.
  *
  * @example
  * ```ts
@@ -43,28 +34,25 @@ let inflight: Promise<Resend> | null = null;
  * ```
  */
 export async function getResendClient(): Promise<Resend> {
-  if (cached) return cached;
-  if (inflight) return inflight;
-  inflight = (async () => {
-    const apiKey = await fetchResendApiKey();
-    if (!apiKey) throw new Error("Resend API key not configured");
-    cached = new Resend(apiKey);
-    return cached;
-  })().finally(() => {
-    inflight = null;
-  });
-  return inflight;
+  const apiKey = await fetchResendApiKey();
+  if (!apiKey.trim()) {
+    cached = null;
+    throw new Error("Resend API key not configured");
+  }
+
+  // Detecting a rotation is a plain equality check on a value this process already holds; nothing is authenticated by it.
+  // eslint-disable-next-line security/detect-possible-timing-attacks -- not a credential check, so timing reveals nothing
+  if (cached?.apiKey !== apiKey) cached = {apiKey, client: new Resend(apiKey)};
+  return cached.client;
 }
 
 /**
- * Test-only: clear the cached singleton.
+ * Test-only: clear the cached client.
  *
- * Production code MUST NOT call this — invalidating the cache mid-request
- * defeats the memoisation and re-incurs the `fetchResendApiKey` cost.
+ * Production code MUST NOT call this — the cache already follows the live key.
  *
  * @internal
  */
 export function __resetResendClient(): void {
   cached = null;
-  inflight = null;
 }

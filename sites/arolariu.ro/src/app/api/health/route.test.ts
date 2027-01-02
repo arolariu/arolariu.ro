@@ -43,7 +43,7 @@ describe("/api/health", () => {
     mockFetch.mockReset();
     instrumentationMocks.counterAdd.mockReset();
     configMocks.fetchApiUrl.mockReset().mockResolvedValue("http://api:8080");
-    vi.doMock("@/lib/config/configProxy", () => ({EXP_BASE_URL: "http://exp", fetchApiUrl: configMocks.fetchApiUrl}));
+    vi.doMock("@/lib/config/configProxy", () => ({getExpBaseUrl: () => "http://exp", fetchApiUrl: configMocks.fetchApiUrl}));
     vi.stubEnv("SITE_ENV", "DEVELOPMENT");
     vi.stubEnv("COMMIT_SHA", "abc123def456");
     vi.stubEnv("SITE_NAME", "dev.arolariu.ro");
@@ -273,7 +273,7 @@ describe("/api/health", () => {
   });
 
   it("probes exp at the base URL the config proxy resolved", async () => {
-    vi.doMock("@/lib/config/configProxy", () => ({EXP_BASE_URL: "https://localhost:5002///", fetchApiUrl: configMocks.fetchApiUrl}));
+    vi.doMock("@/lib/config/configProxy", () => ({getExpBaseUrl: () => "https://localhost:5002///", fetchApiUrl: configMocks.fetchApiUrl}));
     mockFetch.mockResolvedValue({ok: true, status: 200});
 
     const {GET} = await import("./route");

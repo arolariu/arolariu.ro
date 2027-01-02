@@ -93,7 +93,7 @@ public async Task<ProcessedData> ProcessAsync(InputData data)
 ### ConfigureAwait Is Optional in Test Methods
 
 **Why?** Test projects suppress CA2007, so the analyzer does not require `ConfigureAwait(false)` in tests. Existing tests use both forms:
-`ConfigProxyClientTests` awaits with `.ConfigureAwait(false)`, while `InvoiceEndpointsStatusCodeTests` awaits directly. Test parallelism is
+`ExpConfigClientTests` awaits with `.ConfigureAwait(false)`, while `InvoiceEndpointsStatusCodeTests` awaits directly. Test parallelism is
 configured separately, by `[assembly: Parallelize(...)]` in each test project's `AssemblyInfo.cs`.
 
 ```csharp
@@ -116,7 +116,7 @@ public async Task GetInvoice_ValidId_ReturnsInvoice()
 ```
 
 ```csharp
-// ✅ ALSO VALID - ConfigureAwait(false) in a test, as in ConfigProxyClientTests
+// ✅ ALSO VALID - ConfigureAwait(false) in a test, as in ExpConfigClientTests
 [TestMethod]
 public async Task GetInvoice_ValidId_ReturnsInvoice()
 {

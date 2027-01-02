@@ -1,0 +1,11 @@
+{
+  "name": "Site:Name",
+  "value": "dev.arolariu.ro",
+  "availableForTargets": ["website"],
+  "availableInDocuments": ["website.build-time", "website.run-time"],
+  "requiredInDocuments": ["website.build-time", "website.run-time"],
+  "description": "Canonical site domain name (e.g. arolariu.ro or dev.arolariu.ro).",
+  "usage": "Injected as SITE_NAME at website build time.",
+  "refreshIntervalSeconds": 300,
+  "fetchedAt": "2027-01-02T01:22:34.836633+00:00"
+}

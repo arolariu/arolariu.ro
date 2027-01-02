@@ -37,6 +37,19 @@ class ErrorResponse(ExpModel):
     )
 
 
+class ConnectedClient(ExpModel):
+    """Represents one self-identified client that called exp since this process started."""
+
+    name: str = Field(description="Self-asserted client name from X-Exp-Client, or unknown.")
+    version: str = Field(description="Self-asserted client build or version label from X-Exp-Version.")
+    instance: str = Field(description="Self-asserted client instance label from X-Exp-Instance.")
+    firstSeenAt: str = Field(description="UTC timestamp of the first request from this client.")
+    lastSeenAt: str = Field(description="UTC timestamp of the most recent request from this client.")
+    requestCount: int = Field(description="Number of config requests observed from this client.")
+    lastTarget: str = Field(description="Target named by the client's most recent request.")
+    lastStage: str = Field(description="Stage (build-time, run-time, or config) of the client's most recent request.")
+
+
 class HealthResponse(ExpModel):
     """Represents a liveness response payload enriched with process diagnostics."""
 
@@ -76,6 +89,14 @@ class HealthResponse(ExpModel):
         default_factory=dict,
         description="Successful configuration responses grouped by caller identity or local consumer label.",
     )
+    configResponsesByClient: dict[str, int] = Field(
+        default_factory=dict,
+        description="Successful configuration responses grouped by self-asserted client name (attribution only).",
+    )
+    connectedClients: list[ConnectedClient] = Field(
+        default_factory=list,
+        description="Self-identified clients seen by this exp process, most recently seen first. Attribution only.",
+    )
     configValuesByTarget: dict[str, int] = Field(
         default_factory=dict,
         description="Returned configuration value counts grouped by resolved consumer target.",
@@ -101,7 +122,20 @@ class ReadyResponse(HealthResponse):
 
 
 class ApiBuildTimeConfig(ExpModel):
-    """Configuration values required to boot the API service and schedule refreshes.
+    """Configuration values the API reads once, when it starts.
+
+    The observability exporters are wired at startup, so an edit to this value reaches a running API only after a
+    restart. Every other API value is run-time; see ``ApiRunTimeConfig``.
+    """
+
+    application_insights_endpoint: str = Field(
+        alias="Endpoints:Observability:Telemetry",
+        description="Telemetry endpoint under the Endpoint hierarchy, used by observability exporters.",
+    )
+
+
+class ApiRunTimeConfig(ExpModel):
+    """Configuration values the API swaps in a running process, with no restart.
 
     Every field in this model is server-only. The API uses these values to wire
     authentication, dependency endpoints, and data-store connectivity.
@@ -123,10 +157,6 @@ class ApiBuildTimeConfig(ExpModel):
         alias="Identity:Tenant:Id",
         description="Identity tenant identifier used by cloud-dependent API integrations.",
     )
-    open_ai_endpoint: str = Field(
-        alias="Endpoints:AI:OpenAI",
-        description="OpenAI endpoint under the Endpoint hierarchy, used by invoice analysis and classifier brokers.",
-    )
     sql_server_connection_string: str = Field(
         alias="Endpoints:Database:SQL",
         description=(
@@ -145,10 +175,6 @@ class ApiBuildTimeConfig(ExpModel):
             "used for invoice scans and other persisted binary assets."
         ),
     )
-    application_insights_endpoint: str = Field(
-        alias="Endpoints:Observability:Telemetry",
-        description="Telemetry endpoint under the Endpoint hierarchy, used by observability exporters.",
-    )
     cognitive_services_endpoint: str = Field(
         alias="Endpoints:AI:OCR",
         description=(
@@ -161,15 +187,6 @@ class ApiBuildTimeConfig(ExpModel):
             "Credential under the Endpoint hierarchy, used by the API when an OCR integration still requires a key."
         ),
     )
-
-
-class ApiRunTimeConfig(ApiBuildTimeConfig):
-    """Configuration values used by the API during background refresh and request handling.
-
-    The API currently requires the same key set at build-time and at run-time,
-    but the separate model keeps the contract explicit and leaves room for
-    future divergence without changing consumer semantics.
-    """
 
 
 class WebsiteBuildTimeConfig(ExpModel):

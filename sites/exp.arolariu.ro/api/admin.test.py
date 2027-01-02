@@ -26,6 +26,56 @@ def clean_loader(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(config_loader, name, value)
 
 
+class TestAdminMeta:
+    def test_admin_meta_returns_registered_clients_and_scope(self, client: TestClient):
+        from runtime.clients import ClientIdentity, record_client_request
+
+        record_client_request(ClientIdentity("website-build", "abc1234", "ci-1"), target="website", stage="build-time")
+
+        response = client.get("/admin/api/meta")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["clientsScope"] == "this exp process only"
+        assert [entry["name"] for entry in body["clients"]] == ["website-build"]
+        assert body["clients"][0]["lastStage"] == "build-time"
+        assert body["clients"][0]["requestCount"] == 1
+
+    def test_admin_meta_requires_auth_in_azure_mode(self, client: TestClient, monkeypatch):
+        monkeypatch.setenv("INFRA", "azure")
+
+        response = client.get("/admin/api/meta")
+
+        assert response.status_code == 401
+
+    def test_admin_meta_refuses_an_unsupported_infra_mode(self, client: TestClient, monkeypatch):
+        monkeypatch.setenv("INFRA", "locl")
+
+        response = client.get("/admin/api/meta")
+
+        assert response.status_code == 500
+
+    def test_admin_meta_lists_api_for_the_telemetry_key(self, client: TestClient):
+        response = client.get("/admin/api/meta")
+
+        targets = response.json()["buildTimeTargetsByKey"]
+        assert "api" in targets["Endpoints:Observability:Telemetry"]
+        assert "Endpoints:Database:SQL" not in targets
+
+    def test_admin_meta_lists_website_for_the_clerk_secret_it_reads_only_at_startup(self, client: TestClient):
+        response = client.get("/admin/api/meta")
+
+        assert response.json()["buildTimeTargetsByKey"]["Auth:Clerk:SecretKey"] == ["website"]
+
+    def test_admin_page_contains_the_connected_clients_panel(self, client: TestClient):
+        response = client.get("/admin")
+
+        assert response.status_code == 200
+        assert "Connected clients" in response.text
+        assert 'id="clients-body"' in response.text
+        assert '<th class="col-apply">Applies</th>' in response.text
+
+
 class TestAdminUnsupportedInfraMode:
     @pytest.mark.parametrize("infra", ["locl", "production"])
     def test_admin_refuses_every_request_when_the_infra_mode_is_unsupported(

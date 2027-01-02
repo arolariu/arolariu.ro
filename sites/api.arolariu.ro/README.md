@@ -156,6 +156,32 @@ See:
 - [`docs/backend/opentelemetry-guide.md`](../../docs/backend/opentelemetry-guide.md)
 - [`docs/backend/distributed-tracing.md`](../../docs/backend/distributed-tracing.md)
 
+## Configuration
+
+The API has no `.env` file or environment-variable fallback for configuration, and `appsettings.json` holds no value exp owns: the exp
+service (`exp.arolariu.ro`) is its only source. For configuration, only `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, and `INFRA` are read from the
+environment, to find exp and to pick its address and credentials. Three things stay outside exp on purpose, and none is a connection string,
+secret, or tunable: the host's platform variables (`ASPNETCORE_ENVIRONMENT`, `COMMIT_SHA`, the OpenTelemetry exporter settings), the static
+text in `appsettings.json` (log levels, `AllowedHosts`, and the public Terms and Conditions that `/terms` serves), and the
+`LOCAL_DEVELOPMENT_IDENTITY_URL` wiring Aspire injects so local Swagger can reach the local identity service. The whole slice lives in
+[`src/Common/Configuration/Exp/`](src/Common/Configuration/Exp/):
+
+| File                                   | Role                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `ExpConfigurationExtensions.cs`        | `AddExpConfiguration`: strict startup read, options binding, refresh service, and health check |
+| `ExpConfigClient.cs`, `ExpDocument.cs` | The typed client and its `ExpReadOutcome` results (no silent `null`)                           |
+| `ExpRetry.cs`                          | Jittered retry for the startup read                                                            |
+| `ExpKeys.cs`                           | The one table that maps an exp key to an `AzureOptions` property                               |
+| `ExpRefreshService.cs`                 | Re-reads the run-time document on exp's interval, keeps the last known values on failure       |
+| `ExpHealthCheck.cs`                    | `exp` health check: `Degraded` after repeated refresh failures or a changed build-time value   |
+| `LiveClient.cs`                        | `AddLiveClient`: rebuilds the Cosmos and OpenAI clients when their configuration changes       |
+| `ExpClientIdentity.cs`                 | The `X-Exp-Client: api` identity sent with every request                                       |
+
+Nine keys are run-time and apply to the running process, including the JWT secret and the connection strings; the telemetry endpoint is the
+one build-time key and needs a restart (exp must supply it, but an empty value just runs the API without an exporter). Startup fails when
+exp stays unreachable or a required key is missing or blank, so the API never runs on half a configuration. See
+[How configuration works](../../docs/configuration/README.md) for the protocol, freshness, and how to add a key.
+
 ## Documentation
 
 Public C# APIs require useful XML documentation. The compiler emits XML files and treats warnings as errors. The documentation pipeline

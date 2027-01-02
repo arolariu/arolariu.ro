@@ -6,14 +6,13 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Provides source-generated, zero-allocation logging methods for the Common package.
-/// Covers Key Vault configuration loading and configuration proxy refresh workflows.
+/// Covers Key Vault configuration loading and the exp configuration client workflows.
 /// </summary>
 /// <remarks>
 /// Event ID scheme for the Common package:
 /// <list type="bullet">
 ///   <item><c>0–99</c> — OTel setup and Key Vault configuration loading</item>
-///   <item><c>410_1xx</c> — Configuration proxy refresh lifecycle</item>
-///   <item><c>410_2xx</c> — Configuration proxy client errors</item>
+///   <item><c>410_3xx</c> — exp configuration client, refresh, and health</item>
 /// </list>
 /// </remarks>
 public static partial class Log
@@ -49,80 +48,77 @@ public static partial class Log
 
   #endregion
 
-  #region Configuration Proxy Refresh (410_1xx)
+  #region exp Configuration Client (410_3xx)
 
-  /// <summary>
-  /// Logs successful configuration and feature refresh from the proxy.
-  /// </summary>
-  /// <param name="logger">The logger instance.</param>
+  /// <summary>Logs a document read that ended in something other than a usable document. Carries no configuration values.</summary>
   [LoggerMessage(
-    EventId = 410_103,
+    EventId = 410_301,
+    Level = LogLevel.Warning,
+    Message = "exp {Stage} document read failed: {Outcome} (HTTP {StatusCode}).")]
+  public static partial void LogExpReadFailed(this ILogger logger, string stage, string outcome, int statusCode);
+
+  /// <summary>Logs the names of required keys exp reported missing. Names only, never values.</summary>
+  [LoggerMessage(
+    EventId = 410_302,
+    Level = LogLevel.Warning,
+    Message = "exp {Stage} document is missing required keys: {Keys}.")]
+  public static partial void LogExpMissingKeys(this ILogger logger, string stage, string keys);
+
+  /// <summary>Logs a request that failed before any response arrived (refused, reset, or timed out).</summary>
+  [LoggerMessage(
+    EventId = 410_303,
+    Level = LogLevel.Warning,
+    Message = "exp {Stage} request failed before a response arrived: {Reason}.")]
+  public static partial void LogExpTransportFailure(this ILogger logger, string stage, string reason);
+
+  /// <summary>Logs the names of run-time keys a refresh changed in the live options. Names only, never values.</summary>
+  [LoggerMessage(
+    EventId = 410_310,
     Level = LogLevel.Information,
-    Message = "Config and features refreshed from proxy.")]
-  public static partial void LogRefreshSucceeded(this ILogger logger);
+    Message = "exp run-time configuration changed; applied keys: {Keys}.")]
+  public static partial void LogExpRefreshApplied(this ILogger logger, string keys);
 
-  /// <summary>
-  /// Logs refresh failures and next retry interval.
-  /// </summary>
-  /// <param name="logger">The logger instance.</param>
-  /// <param name="exception">The exception encountered during refresh.</param>
-  /// <param name="interval">The retry interval.</param>
+  /// <summary>Logs build-time keys whose value in exp differs from what this process started with. Names only, never values.</summary>
   [LoggerMessage(
-    EventId = 410_104,
+    EventId = 410_311,
     Level = LogLevel.Warning,
-    Message = "Config refresh failed. Retrying in {Interval}.")]
-  public static partial void LogRefreshFailed(this ILogger logger, Exception exception, TimeSpan interval);
+    Message = "exp build-time configuration changed for keys {Keys}; restart the API to apply it.")]
+  public static partial void LogExpRestartRequired(this ILogger logger, string keys);
 
-  /// <summary>
-  /// Logs when config values are unavailable during a refresh cycle.
-  /// The config snapshot is retained from the previous cycle.
-  /// </summary>
-  /// <param name="logger">The logger instance.</param>
+  /// <summary>Logs a refresh cycle that kept the last known good configuration because exp did not supply a usable document.</summary>
   [LoggerMessage(
-    EventId = 410_105,
+    EventId = 410_312,
     Level = LogLevel.Warning,
-    Message = "Config refresh returned no config values. Config snapshot unchanged.")]
-  public static partial void LogBootstrapMissing(this ILogger logger);
+    Message = "exp refresh failed ({Outcome}); keeping the last known good configuration. Consecutive failures: {Failures}.")]
+  public static partial void LogExpRefreshFailed(this ILogger logger, string outcome, int failures);
 
-  #endregion
-
-  #region Configuration Proxy Client Errors (410_2xx)
-
-  /// <summary>
-  /// Logs a non-success HTTP status code from the exp service for a config key.
-  /// </summary>
+  /// <summary>Logs an unexpected exception inside a refresh cycle, which is contained so the host keeps running.</summary>
   [LoggerMessage(
-    EventId = 410_201,
+    EventId = 410_313,
+    Level = LogLevel.Error,
+    Message = "Unexpected failure during an exp refresh cycle; keeping the last known good configuration.")]
+  public static partial void LogExpRefreshCrashed(this ILogger logger, Exception exception);
+
+  /// <summary>Logs that an SDK client was rebuilt because the configuration it was built from changed. Names the client type only.</summary>
+  [LoggerMessage(
+    EventId = 410_320,
+    Level = LogLevel.Information,
+    Message = "{Client} was rebuilt because its configuration changed in exp.")]
+  public static partial void LogLiveClientRebuilt(this ILogger logger, string client);
+
+  /// <summary>Logs a rebuild that failed, so the previous client keeps serving. Names the client and exception types only, never values.</summary>
+  [LoggerMessage(
+    EventId = 410_321,
     Level = LogLevel.Warning,
-    Message = "exp returned HTTP {StatusCode} for config key '{Key}'.")]
-  public static partial void LogConfigKeyHttpError(this ILogger logger, int statusCode, string key);
+    Message = "{Client} could not be rebuilt after a configuration change ({Reason}); the previous client keeps serving and the rebuild is retried later.")]
+  public static partial void LogLiveClientRebuildFailed(this ILogger logger, string client, string reason);
 
-  /// <summary>
-  /// Logs a network-level error when the exp service is unreachable.
-  /// </summary>
+  /// <summary>Logs a replaced client whose disposal threw, so the failure is observed instead of lost. Names the client and exception types only.</summary>
   [LoggerMessage(
-    EventId = 410_202,
-    Level = LogLevel.Error,
-    Message = "Network error fetching config key '{Key}' from exp — service may be unreachable.")]
-  public static partial void LogConfigKeyNetworkError(this ILogger logger, Exception exception, string key);
-
-  /// <summary>
-  /// Logs a timeout when fetching a config key from the exp service.
-  /// </summary>
-  [LoggerMessage(
-    EventId = 410_203,
-    Level = LogLevel.Error,
-    Message = "Timeout fetching config key '{Key}' from exp.")]
-  public static partial void LogConfigKeyTimeout(this ILogger logger, Exception exception, string key);
-
-  /// <summary>
-  /// Logs a JSON deserialization failure for a config key response.
-  /// </summary>
-  [LoggerMessage(
-    EventId = 410_204,
-    Level = LogLevel.Error,
-    Message = "Failed to deserialize exp response for config key '{Key}' — response may be malformed.")]
-  public static partial void LogConfigKeyDeserializationError(this ILogger logger, Exception exception, string key);
+    EventId = 410_322,
+    Level = LogLevel.Warning,
+    Message = "A replaced {Client} could not be disposed ({Reason}).")]
+  public static partial void LogLiveClientDisposeFailed(this ILogger logger, string client, string reason);
 
   #endregion
 }

@@ -10,7 +10,7 @@
  */
 
 import {createCounter, injectTraceContextHeaders} from "@/instrumentation.server";
-import {EXP_BASE_URL, fetchApiUrl} from "@/lib/config/configProxy";
+import {fetchApiUrl, getExpBaseUrl} from "@/lib/config/configProxy";
 import {version as nextVersion} from "next/package.json";
 import {NextResponse} from "next/server";
 
@@ -21,9 +21,6 @@ const healthFailureCounter = createCounter(
   "Health check failures, dimensioned by the failing check name.",
   "{failure}",
 );
-
-/** The exp base URL is the one bootstrap input; the config proxy owns how it is resolved. */
-const EXP_URL: string = trimTrailingSlashes(EXP_BASE_URL);
 
 type HealthStatus = "Healthy" | "Degraded" | "Unhealthy";
 
@@ -134,7 +131,8 @@ function deriveOverallStatus(dependencies: readonly DependencyStatus[]): HealthS
 export async function GET(): Promise<NextResponse<HealthResponse>> {
   const checkStart = performance.now();
 
-  const dependencies = await Promise.all([checkDependency("exp (config proxy)", `${EXP_URL}/api/health`), checkApiDependency()]);
+  const expUrl = trimTrailingSlashes(getExpBaseUrl());
+  const dependencies = await Promise.all([checkDependency("exp (config proxy)", `${expUrl}/api/health`), checkApiDependency()]);
 
   const overallStatus = deriveOverallStatus(dependencies);
   const checkDurationMs = Math.round(performance.now() - checkStart);

@@ -276,6 +276,19 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual(proxied, endpoint.IsProxied);
   }
 
+  /// <summary>
+  /// exp's uvicorn binds one IPv4 address, so clients that resolve "localhost" try the closed IPv6 loopback first and
+  /// wait about two seconds on Windows before falling back; naming the IPv4 loopback directly avoids that stall.
+  /// </summary>
+  [TestMethod]
+  public void Compose_ExpEndpoint_NamesTheIpv4LoopbackItBinds()
+  {
+    var graph = CreateGraph();
+    EndpointAnnotation endpoint = graph.Exp.Resource.Annotations.OfType<EndpointAnnotation>().Single(item => item.Name == "http");
+
+    Assert.AreEqual("127.0.0.1", endpoint.TargetHost);
+  }
+
   /// <summary>Verifies local helper resources never enter a deployment manifest.</summary>
   [TestMethod]
   public void Compose_LocalHelpers_AreExcludedFromManifest()
@@ -508,6 +521,31 @@ public sealed class ResourceCompositionTests
     Assert.AreEqual(AppConfigurationResources.CreateConnectionString(), exp["EXP_APPCONFIG_CONNECTION_STRING"]);
     StringAssert.EndsWith((string)exp["EXP_SEED_FILE"], "config.local.json");
     Assert.IsFalse(exp.ContainsKey("EXP_LOCAL_CONFIG_PATH"));
+  }
+
+  /// <summary>The website is told only where exp is; its API address, like every other value, comes from exp.</summary>
+  [TestMethod]
+  public async Task Compose_WebsiteEnvironment_CarriesNoApiAddress()
+  {
+    var graph = CreateGraph();
+    IResource website = graph.Builder.Resources.Single(resource => resource.Name == "website");
+
+    Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, website);
+
+    Assert.IsTrue(environment.ContainsKey("EXP_PROXY_URL"));
+    Assert.IsFalse(environment.ContainsKey("API_URL"), "no code reads API_URL; the website gets Endpoints:Service:Api from exp");
+  }
+
+  /// <summary>The website does not inherit the developer machine's INFRA, which would silently switch it into cloud behavior.</summary>
+  [TestMethod]
+  public async Task Compose_WebsiteEnvironment_PinsLocalInfrastructure()
+  {
+    var graph = CreateGraph();
+    IResource website = graph.Builder.Resources.Single(resource => resource.Name == "website");
+
+    Dictionary<string, object> environment = await ResolveEnvironmentAsync(graph.Builder, website);
+
+    Assert.AreEqual("local", environment["INFRA"]);
   }
 
   /// <summary>A host directory override reaches the real registered Bootstrap environment.</summary>

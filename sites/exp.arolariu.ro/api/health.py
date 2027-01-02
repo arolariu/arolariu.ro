@@ -8,7 +8,8 @@ from fastapi.responses import JSONResponse
 from api.common import json_response, utcnow_iso
 from config.loader import get_config, get_config_stats
 from config.settings import get_runtime_infra_mode
-from models import HealthResponse, ReadyResponse
+from models import ConnectedClient, HealthResponse, ReadyResponse
+from runtime.clients import get_client_registry_snapshot
 from runtime.metrics import (
     get_process_runtime_snapshot,
     get_request_metrics_snapshot,
@@ -51,6 +52,20 @@ def _build_health_payload(status: str) -> HealthResponse:
         configResponsesByEndpoint=served_config_snapshot.responses_by_endpoint,
         configResponsesByTarget=served_config_snapshot.responses_by_target,
         configResponsesByCaller=served_config_snapshot.responses_by_caller,
+        configResponsesByClient=served_config_snapshot.responses_by_client,
+        connectedClients=[
+            ConnectedClient(
+                name=entry.name,
+                version=entry.version,
+                instance=entry.instance,
+                firstSeenAt=entry.first_seen_at,
+                lastSeenAt=entry.last_seen_at,
+                requestCount=entry.request_count,
+                lastTarget=entry.last_target,
+                lastStage=entry.last_stage,
+            )
+            for entry in get_client_registry_snapshot()
+        ],
         configValuesByTarget=served_config_snapshot.values_by_target,
         configValuesByCaller=served_config_snapshot.values_by_caller,
         configValuesByName=served_config_snapshot.values_by_name,

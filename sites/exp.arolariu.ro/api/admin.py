@@ -11,9 +11,11 @@ from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from config.catalog import get_build_time_targets_by_key
 from config.emulator import LOCAL_LABEL, persist_emulator_value, scalar_to_text
 from config.loader import get_config, refresh_config
 from config.settings import get_runtime_infra_mode
+from runtime.clients import get_client_registry_snapshot
 from security.authz import AZURE_INFRA_MODE, LOCAL_INFRA_MODES
 
 logger = logging.getLogger(__name__)
@@ -177,6 +179,40 @@ def admin_get_config(
 
     snapshot = get_config()
     return JSONResponse(snapshot)
+
+
+@router.get("/admin/api/meta")
+def admin_get_meta(authorization: str | None = Header(default=None)) -> Response:
+    """Return who is calling exp and which keys only reach a consumer on restart or rebuild.
+
+    ``clients`` is this process's own registry, so with several exp replicas it shows only the replica that answered.
+    ``buildTimeTargetsByKey`` names, per key, the targets that read it when they are built or started; every other
+    consumer of the key picks an edit up live.
+    """
+
+    auth_error = _require_auth(authorization)
+    if auth_error is not None:
+        return auth_error
+
+    return JSONResponse(
+        {
+            "clients": [
+                {
+                    "name": entry.name,
+                    "version": entry.version,
+                    "instance": entry.instance,
+                    "firstSeenAt": entry.first_seen_at,
+                    "lastSeenAt": entry.last_seen_at,
+                    "requestCount": entry.request_count,
+                    "lastTarget": entry.last_target,
+                    "lastStage": entry.last_stage,
+                }
+                for entry in get_client_registry_snapshot()
+            ],
+            "clientsScope": "this exp process only",
+            "buildTimeTargetsByKey": {key: list(targets) for key, targets in get_build_time_targets_by_key().items()},
+        }
+    )
 
 
 @router.put("/admin/api/config/{key:path}")
@@ -359,9 +395,15 @@ td{{
   padding:6px 12px;border-bottom:1px solid #21262d;
   vertical-align:middle;
 }}
-.col-key{{width:40%}}
-.col-val{{width:45%}}
-.col-act{{width:15%;text-align:right}}
+.col-key{{width:34%}}
+.col-val{{width:38%}}
+.col-apply{{width:16%}}
+.col-act{{width:12%;text-align:right}}
+.apply-cell{{font-size:12px;color:#8b949e}}
+.apply-restart{{color:#d29922}}
+.clients-panel{{padding:0 24px 24px}}
+.clients-panel h2{{font-size:14px;color:#8b949e;margin:24px 0 4px}}
+.clients-scope{{font-size:12px;color:#484f58;margin:0 0 8px}}
 tr:hover td{{background:#161b22}}
 .key-cell{{
   font-family:'Cascadia Code','Fira Code',Consolas,monospace;
@@ -432,10 +474,29 @@ input:checked+.slider::before{{transform:translateX(20px)}}
     <thead><tr>
       <th class="col-key">Key</th>
       <th class="col-val">Value</th>
+      <th class="col-apply">Applies</th>
       <th class="col-act"></th>
     </tr></thead>
     <tbody id="config-body">
-      <tr><td colspan="3" class="empty">Loading\u2026</td></tr>
+      <tr><td colspan="4" class="empty">Loading\u2026</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="clients-panel">
+  <h2>Connected clients</h2>
+  <p class="clients-scope" id="clients-scope"></p>
+  <table>
+    <thead><tr>
+      <th>Client</th>
+      <th>Version</th>
+      <th>Instance</th>
+      <th>Last target</th>
+      <th>Last stage</th>
+      <th>Requests</th>
+      <th>Last seen</th>
+    </tr></thead>
+    <tbody id="clients-body">
+      <tr><td colspan="7" class="empty">No clients have called this exp process yet.</td></tr>
     </tbody>
   </table>
 </div>
@@ -510,11 +571,18 @@ input:checked+.slider::before{{transform:translateX(20px)}}
 
   // ---- Config table ----
   let allEntries = [];
+  let buildTimeTargetsByKey = {{}};
+
+  function appliesCell(key) {{
+    const targets = buildTimeTargetsByKey[key];
+    if (!targets || targets.length === 0) return '<td class="apply-cell">live</td>';
+    return '<td class="apply-cell apply-restart">restart/rebuild: ' + escHtml(targets.join(",")) + '</td>';
+  }}
 
   function renderTable(entries) {{
     const tbody = document.getElementById("config-body");
     if (entries.length === 0) {{
-      tbody.innerHTML = '<tr><td colspan="3" class="empty">No keys found.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="4" class="empty">No keys found.</td></tr>';
       document.getElementById("count").textContent = "";
       return;
     }}
@@ -533,17 +601,51 @@ input:checked+.slider::before{{transform:translateX(20px)}}
               <span class="slider"></span>
             </label>
           </td>
+          ${{appliesCell(k)}}
           <td></td>
         </tr>`;
       }}
       return `<tr id="${{id}}">
         <td class="key-cell">${{escHtml(k)}}</td>
         <td><input class="val-input" value="${{escAttr(v)}}" data-key="${{escAttr(k)}}" /></td>
+        ${{appliesCell(k)}}
         <td style="text-align:right">
           <button class="btn" onclick="saveRow(this.closest('tr'))">Save</button>
         </td>
       </tr>`;
     }}).join("");
+  }}
+
+  function renderClients(meta) {{
+    const tbody = document.getElementById("clients-body");
+    document.getElementById("clients-scope").textContent =
+      "Self-asserted, attribution only; " + meta.clientsScope + ".";
+    if (meta.clients.length === 0) {{
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No clients have called this exp process yet.</td></tr>';
+      return;
+    }}
+    tbody.innerHTML = meta.clients.map(c => `<tr>
+      <td class="key-cell">${{escHtml(c.name)}}</td>
+      <td>${{escHtml(c.version)}}</td>
+      <td>${{escHtml(c.instance)}}</td>
+      <td>${{escHtml(c.lastTarget)}}</td>
+      <td>${{escHtml(c.lastStage)}}</td>
+      <td>${{c.requestCount}}</td>
+      <td>${{escHtml(c.lastSeenAt)}}</td>
+    </tr>`).join("");
+  }}
+
+  async function loadMeta() {{
+    try {{
+      const resp = await fetch("/admin/api/meta", {{headers: authHeaders()}});
+      if (!resp.ok) throw new Error(resp.status);
+      const meta = await resp.json();
+      buildTimeTargetsByKey = meta.buildTimeTargetsByKey || {{}};
+      renderClients(meta);
+      filterRows();
+    }} catch (e) {{
+      console.error("Failed to load meta", e);
+    }}
   }}
 
   function escHtml(s) {{
@@ -576,10 +678,11 @@ input:checked+.slider::before{{transform:translateX(20px)}}
       const data = await resp.json();
       allEntries = Object.entries(data).sort(([a],[b]) => a.localeCompare(b));
       filterRows();
+      loadMeta();
     }} catch (e) {{
       console.error("Failed to load config", e);
       document.getElementById("config-body").innerHTML =
-        '<tr><td colspan="3" class="empty" style="color:#da3633">Failed to load config. ' +
+        '<tr><td colspan="4" class="empty" style="color:#da3633">Failed to load config. ' +
         (IS_AZURE ? "Sign in first." : "Check service.") + '</td></tr>';
     }}
   }};

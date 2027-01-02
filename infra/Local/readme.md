@@ -53,10 +53,11 @@ Recommended for normal development. The .NET Aspire AppHost (under `tooling/src/
   workspace; the apps do not run their own installers.
 - **Cosmos emulator data**: a pinned emulator image and compatible named volume retain data across runs. Bootstrap records completed
   initialization instead of clearing data every time; see [persistent data and explicit reset](#persistent-data-and-explicit-reset).
-- **Direct service URLs**: api → `https://localhost:5000`, website → `https://localhost:3000`, exp → `http://localhost:5002`, cv →
-  `http://localhost:4173`, docs → `http://localhost:3100`, status → `http://localhost:3002`. Aspire supplies HTTPS to the API and website;
-  exp, and therefore the `EXP_PROXY_URL` injected into them, is plain HTTP. Use the resource URL shown by the current dashboard. Selfhost
-  URLs below belong to its separate Compose setup.
+- **Direct service URLs**: api → `https://localhost:5000`, website → `https://localhost:3000`, exp → `https://127.0.0.1:5002`, cv →
+  `http://localhost:4173`, docs → `http://localhost:3100`, status → `http://localhost:3002`. Aspire supplies HTTPS to the API, website, and
+  exp. exp binds only the IPv4 loopback, so the AppHost names `127.0.0.1` (a certificate name the development certificate covers) in the
+  `EXP_PROXY_URL` it injects; `localhost` would make .NET clients wait about two seconds on the closed IPv6 loopback before falling back.
+  Use the resource URL shown by the current dashboard. Selfhost URLs below belong to its separate Compose setup.
 - **Aspire dashboard**: live OTel traces / metrics / logs at `https://localhost:17080`.
 
 In Aspire mode, the `infra/Local/{Storage,Backend,Frontend}/docker-compose.yml` files are NOT used — Aspire spawns its own containers
@@ -393,15 +394,21 @@ existence alone is not sufficient.
 
 ### How config flows locally
 
+The full protocol, freshness, and failure behavior are in [How configuration works](../../docs/configuration/README.md).
+
 1. **exp** seeds the `appconfig` emulator from `config.local.json` at startup (adding only missing keys), then loads every key from the
    emulator
-2. **API** fetches its indexed configuration values from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
-3. **Website** fetches config keys on demand from `http://exp:8080/api/v1/config` through `EXP_PROXY_URL`
-4. **Ordinary website config values** use the server-declared refresh interval in the process-local cache, with stale fallback while its
-   circuit breaker is open
-5. **Feature flags** use the same per-key TTL cache (300 seconds unless exp declares another interval), keep the last known value when exp
-   is unavailable, and are off until their first successful fetch
-6. Changes via the **admin UI** become visible after the affected consumer refreshes or invalidates its cache
+2. **API** reads its run-time and build-time documents from `http://exp:8080/api/v1/run-time?for=api` and `/build-time?for=api` through
+   `EXP_PROXY_URL` at startup, and refuses to start if exp stays unreachable or a required key is missing
+3. **API** then re-reads the run-time document every `refreshIntervalSeconds` (300 by default) and swaps changed values into the running
+   process with no restart; only `Endpoints:Observability:Telemetry` needs an API restart
+4. **Website** reads its run-time document from `http://exp:8080/api/v1/run-time?for=website` through `EXP_PROXY_URL` at startup and keeps
+   it live: a read older than the interval is answered from the snapshot while one background refresh runs, and a failed refresh keeps the
+   last values
+5. **Feature flags** use the per-key TTL cache (300 seconds unless exp declares another interval), keep the last known value when exp is
+   unavailable, and are off until their first successful fetch
+6. Changes via the **admin UI** become visible to a running API or website within about two refresh intervals; the admin page's **Connected
+   clients** table shows which clients are reading from exp
 
 ### Changing config at runtime
 
@@ -410,7 +417,8 @@ container restarts and `dev:selfhost:stop`/`start`; editing `config.local.json` 
 The exception is the five infrastructure keys the Storage Compose file overrides (`Endpoints:Service:Api`, `Endpoints:Storage:Blob`,
 `Endpoints:Database:SQL`, `Endpoints:Database:NoSQL`, and `Site:Url`): exp upserts them on every start, so an admin edit to one of them
 reverts on the next restart. Consumers may retain a value until its current refresh interval expires, feature flags included; exp caches its
-own reads for the same interval, so a change can take up to twice that long to reach a page.
+own reads for the same interval, so a change can take up to twice that long to reach a page. To see a change in seconds under Aspire, set
+`EXP_CONFIG_REFRESH_INTERVAL_SECONDS=30` in the shell before `npm run dev`; selfhost reads it from `infra/Local/Storage/docker-compose.yml`.
 
 ## Container runtime engines
 

@@ -146,10 +146,32 @@ def _build_index(
     )
 
 
+# Run-time keys a consumer reads once per process, so an edit reaches it only after a restart. The website mirrors the
+# Clerk secret into CLERK_SECRET_KEY once because the Clerk SDK reads it once (`RESTART_REQUIRED_KEYS` in the website's
+# lib/config/exp/snapshot.ts lists the same key). Keep the two in step. The local identity service (`local-identities`,
+# present only in local development) is not a catalog target but reads the JWT settings once when it starts.
+_STARTUP_ONLY_RUNTIME_KEYS: Final[dict[str, tuple[str, ...]]] = {
+    "Auth:Clerk:SecretKey": ("website",),
+    "Auth:JWT:Audience": ("local-identities",),
+    "Auth:JWT:Issuer": ("local-identities",),
+    "Auth:JWT:Secret": ("local-identities",),
+}
+
+# The website's build-time document lists more keys than a build uses. The launcher (`BUILD_TIME_KEYS` in
+# scripts/commands/exp/env.ts) bakes only these four into the bundle; the running server reads every other key of that
+# document live from its run-time snapshot. Only these need a rebuild, so only these are reported as such. A target
+# without an entry reads its whole build-time document once at startup (the API). Keep this in step with the launcher.
+_BAKED_BUILD_TIME_KEYS: Final[dict[str, tuple[str, ...]]] = {
+    "website": ("Auth:Clerk:PublishableKey", "Site:Environment", "Site:Name", "Site:Url"),
+}
+
 _TARGET_INDEXES: Final[dict[str, TargetConfigIndex]] = {
     "api": _build_index(
         target="api",
-        build_time_required_keys=[
+        # Tracing, metering, and logging exporters are wired once at startup, so a change to the telemetry endpoint
+        # needs an API restart. Every other API value is swapped in a running process.
+        build_time_required_keys=["Endpoints:Observability:Telemetry"],
+        runtime_required_keys=[
             "Auth:JWT:Secret",
             "Auth:JWT:Issuer",
             "Auth:JWT:Audience",
@@ -157,7 +179,6 @@ _TARGET_INDEXES: Final[dict[str, TargetConfigIndex]] = {
             "Endpoints:Database:SQL",
             "Endpoints:Database:NoSQL",
             "Endpoints:Storage:Blob",
-            "Endpoints:Observability:Telemetry",
             "Endpoints:AI:OCR",
             "Endpoints:AI:OCR:Key",
         ],
@@ -376,6 +397,27 @@ def get_config_registry() -> dict[str, ConfigValueDefinition]:
     """Return a shallow copy of the complete single-config registry."""
 
     return dict(_CONFIG_REGISTRY)
+
+
+def get_build_time_targets_by_key() -> dict[str, tuple[str, ...]]:
+    """Return, per key, the targets that read it when they are built or started rather than live.
+
+    A target listed here gets an edit only after a restart or rebuild: the keys it bakes or reads once at startup from
+    its build-time document (``_BAKED_BUILD_TIME_KEYS``), or one of the few run-time keys a consumer reads once per
+    process (``_STARTUP_ONLY_RUNTIME_KEYS``). Every other consumer of a key picks an edit up live. Keys no one reads at
+    startup are absent.
+    """
+
+    targets_by_key: dict[str, list[str]] = {}
+    for target, index in _TARGET_INDEXES.items():
+        for key in _BAKED_BUILD_TIME_KEYS.get(target, index.build_time_keys):
+            targets_by_key.setdefault(key, []).append(target)
+
+    for key, targets in _STARTUP_ONLY_RUNTIME_KEYS.items():
+        listed = targets_by_key.setdefault(key, [])
+        listed.extend(target for target in targets if target not in listed)
+
+    return {key: tuple(sorted(targets)) for key, targets in targets_by_key.items()}
 
 
 def get_feature_storage_key(name: str) -> str | None:

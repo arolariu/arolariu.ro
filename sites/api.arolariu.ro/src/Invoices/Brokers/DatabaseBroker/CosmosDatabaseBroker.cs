@@ -2,7 +2,9 @@ namespace arolariu.Backend.Domain.Invoices.Brokers.DataBrokers.DatabaseBroker;
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading.Tasks;
 
+using arolariu.Backend.Common.Configuration.Exp;
 using arolariu.Backend.Domain.Invoices.Brokers.DatabaseBroker;
 using arolariu.Backend.Domain.Invoices.DDD.AggregatorRoots.Invoices;
 using arolariu.Backend.Domain.Invoices.DDD.Entities.Merchants;
@@ -53,6 +55,9 @@ public sealed partial class CosmosDatabaseBroker : DbContext, IDatabaseBroker
   /// <remarks><para>Injected externally to allow pooling and centralized configuration (retry policies, diagnostics).</para></remarks>
   private CosmosClient CosmosClient { get; }
 
+  /// <summary>The lease that keeps <see cref="CosmosClient"/> alive for this broker's lifetime; <see langword="null"/> when the client was supplied directly.</summary>
+  private readonly IClientLease<CosmosClient>? _lease;
+
   /// <summary>
   /// Initializes the broker with a pre-configured Cosmos DB client and default EF Core options.
   /// </summary>
@@ -81,6 +86,64 @@ public sealed partial class CosmosDatabaseBroker : DbContext, IDatabaseBroker
     ArgumentNullException.ThrowIfNull(client);
     ArgumentNullException.ThrowIfNull(options);
     CosmosClient = client;
+  }
+
+  /// <summary>Disposes the broker, then releases the lease that kept its Cosmos client alive.</summary>
+  /// <remarks>Without the lease, a client replaced by an exp rotation could be disposed while a long-running scope still writes with it.</remarks>
+  public override void Dispose()
+  {
+    try
+    {
+      base.Dispose();
+    }
+    finally
+    {
+      _lease?.Dispose();
+    }
+  }
+
+  /// <summary>Asynchronously disposes the broker, then releases the lease that kept its Cosmos client alive.</summary>
+  /// <returns>A task that completes when the broker is disposed and the lease released.</returns>
+  public override async ValueTask DisposeAsync()
+  {
+    try
+    {
+      await base.DisposeAsync().ConfigureAwait(false);
+    }
+    finally
+    {
+      _lease?.Dispose();
+    }
+  }
+
+  /// <summary>
+  /// Initializes the broker DbContext with the current Cosmos DB client and EF Core options.
+  /// </summary>
+  /// <remarks>
+  /// The client is leased when the broker is constructed and released when it is disposed, so a scoped broker keeps one client for
+  /// its whole unit of work, however long that takes, while the next scope picks up a client rebuilt after exp changed the
+  /// connection string.
+  /// </remarks>
+  /// <param name="clients">The holder of the Cosmos client that matches the configuration exp currently serves.</param>
+  /// <param name="options">EF Core options including provider configuration (database name, connection mode).</param>
+  /// <exception cref="ArgumentNullException">Thrown when <paramref name="clients"/> or <paramref name="options"/> is null.</exception>
+  public CosmosDatabaseBroker(ILiveClient<CosmosClient> clients, DbContextOptions<CosmosDatabaseBroker> options)
+    : this(LeaseOrThrow(clients, options), options)
+  {
+  }
+
+  private CosmosDatabaseBroker(IClientLease<CosmosClient> lease, DbContextOptions<CosmosDatabaseBroker> options)
+    : this(lease.Client, options)
+  {
+    _lease = lease;
+  }
+
+  // Both arguments are checked before the lease is taken, so a constructor that throws never leaves a lease nobody will release.
+  private static IClientLease<CosmosClient> LeaseOrThrow(ILiveClient<CosmosClient> clients, DbContextOptions<CosmosDatabaseBroker> options)
+  {
+    ArgumentNullException.ThrowIfNull(clients);
+    ArgumentNullException.ThrowIfNull(options);
+    return clients.Acquire();
   }
 
   /// <summary>

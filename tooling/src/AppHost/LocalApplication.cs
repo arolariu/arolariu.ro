@@ -45,7 +45,6 @@ internal static class LocalApplication
       .WithEnvironment("LOCAL_DEVELOPMENT_IDENTITY_URL", identity.GetEndpoint("http"));
     website.WithReference(api)
       .WithReference(exp)
-      .WithEnvironment("API_URL", api.GetEndpoint("http"))
       .WithEnvironment("EXP_PROXY_URL", exp.GetEndpoint("http"));
 
     WireStartupDependencies(infrastructure, bootstrap, exp, identity, api, website);

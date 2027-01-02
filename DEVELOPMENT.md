@@ -89,7 +89,7 @@ only if it does not exist yet (this .NET call fails instead of replacing an exis
 race a process that creates the file in between):
 `[System.IO.File]::Copy("$PWD/sites/exp.arolariu.ro/config.local.example.json", "$PWD/sites/exp.arolariu.ro/config.local.json", $false)`,
 fill in your values, and run `npm run setup`, which reports a missing or incomplete file; afterwards edit values through the exp admin UI at
-`http://localhost:5002/admin`.
+`https://127.0.0.1:5002/admin`.
 
 > **Pressing F5 in VS Code / Visual Studio 2026** runs the same AppHost — the only difference is the IDE attaches a debugger.
 
@@ -113,7 +113,7 @@ Use these when narrowly iterating on a single service and you don't need cross-s
 | ------- | ---------------------- | ------------------------------------------------------ |
 | Website | https://localhost:3000 | ✅ Native, Turbopack hot reload                        |
 | API     | https://localhost:5000 | ✅ Native; resource restart or IDE-debugger Hot Reload |
-| exp     | http://localhost:5002  | ✅ Native, uvicorn --reload                            |
+| exp     | https://127.0.0.1:5002 | ✅ Native, uvicorn --reload                            |
 | CV      | http://localhost:4173  | ✅ Native, Vite HMR                                    |
 | docs    | http://localhost:3100  | ✅ Native, Docusaurus dev                              |
 | status  | http://localhost:3002  | ✅ Native, SvelteKit (AddViteApp)                      |
@@ -141,7 +141,7 @@ After starting, run these checks:
 
 ```bash
 # Check service health
-curl -k http://localhost:5002/api/health     # exp: should return {"status":"Healthy"}
+curl -k https://127.0.0.1:5002/api/health    # exp: should return {"status":"Healthy"}
 curl -k https://localhost:5000/health         # API: should return {"status":"Healthy"}
 curl -k https://localhost:3000               # Website: should return HTML
 
@@ -529,13 +529,14 @@ only after reading that evidence.
 ### How Config Works
 
 Runtime config flows through the **exp** service in every mode. The API and website use `EXP_PROXY_URL` when it is set — Aspire injects the
-exp endpoint, selfhost Compose sets `http://exp:8080`, and the standalone API (`npm run dev:api`) uses `http://localhost:5002` — otherwise
-`https://exp.arolariu.ro` in Azure, or `http://exp` by default. The API fetches each key from `/api/v1/config?name=<key>`; the website loads
-`/api/v1/run-time?for=website` at startup and fetches any other key from `/api/v1/config?name=<key>`. The website fails startup in every
-mode when exp is unreachable or invalid (one 2-second attempt locally, up to three 30-second attempts in the cloud); no `.env` value stands
-in for exp. Feature flags are read through exp's per-key cache, and exp caches its own reads for the same interval, so a change appears
-within up to twice the refresh interval (600 seconds by default); a flag exp has never supplied is off. After startup an exp outage never
-turns a known secret into an empty one: reads of a key that is neither in the startup snapshot nor cached fail instead.
+exp endpoint, selfhost Compose sets `http://exp:8080`, and the standalone API (`npm run dev:api`) uses `http://127.0.0.1:5002` (the address
+`npm run dev:exp` binds) — otherwise `https://exp.arolariu.ro` in Azure, or `http://exp` by default. The API fetches each key from
+`/api/v1/config?name=<key>`; the website loads `/api/v1/run-time?for=website` at startup and fetches any other key from
+`/api/v1/config?name=<key>`. The website fails startup in every mode when exp is unreachable or invalid (one 2-second attempt locally, up to
+three 30-second attempts in the cloud); no `.env` value stands in for exp. Feature flags are read through exp's per-key cache, and exp
+caches its own reads for the same interval, so a change appears within up to twice the refresh interval (600 seconds by default); a flag exp
+has never supplied is off. After startup an exp outage never turns a known secret into an empty one: reads of a key that is neither in the
+startup snapshot nor cached fail instead.
 
 For bare-metal local development the website's build values are not read from a file. `npm run dev:website`, `npm run build:website`,
 Storybook, and the Playwright web server run through the launcher `node scripts/cli.ts exp run -- <command>`, which reads

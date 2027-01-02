@@ -5,8 +5,6 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 
-import {getCachedConfigValue, invalidateConfigValueCache, isConfigValueResponse, setCachedConfigValue} from "./configProxy";
-
 const instrumentationMocks = vi.hoisted(() => ({
   injectTraceContextHeaders: vi.fn((headers?: Headers) => {
     const enrichedHeaders = headers instanceof Headers ? headers : new Headers();
@@ -242,6 +240,36 @@ describe("configProxy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("getExpBaseUrl_ReadsEnvironmentOnEachCall", async () => {
+    // Arrange
+    vi.stubEnv("EXP_PROXY_URL", "http://first.test");
+    const {getExpBaseUrl} = await import("./configProxy");
+    const first = getExpBaseUrl();
+
+    // Act
+    vi.stubEnv("EXP_PROXY_URL", "http://second.test");
+    const second = getExpBaseUrl();
+
+    // Assert
+    expect(first).toBe("http://first.test");
+    expect(second).toBe("http://second.test");
+  });
+
+  it("reads the exp base URL from the environment of each request, not of the import", async () => {
+    // Arrange
+    const fetchMock = vi.fn().mockResolvedValue(createJsonResponse(createConfigValuePayload("Site:Name", "dev.arolariu.ro")));
+    vi.stubGlobal("fetch", fetchMock);
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    invalidateConfigCache();
+
+    // Act
+    vi.stubEnv("EXP_PROXY_URL", "http://changed-after-import.test");
+    await fetchConfigValue("Site:Name");
+
+    // Assert
+    expect((fetchMock.mock.calls[0] as [string])[0]).toContain("http://changed-after-import.test/api/v1/config");
+  });
+
   it("uses http://exp when AZURE_CLIENT_ID is not set", async () => {
     const fetchMock = vi
       .fn()
@@ -378,16 +406,146 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
     expect(laterFetch).not.toHaveBeenCalled();
   });
 
-  it("keeps serving the startup value after exp rotates it, until the process restarts", async () => {
+  it("fetchConfigValue_SnapshotOlderThanInterval_ServesCurrentValueAndRefreshesInBackground", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
-    const {initializeRuntimeEnvironmentConfiguration, fetchApiJwtSecret} = await import("./configProxy");
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
     await initializeRuntimeEnvironmentConfiguration();
-
     const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Auth:JWT:Secret": "rotated-jwt"})));
     vi.stubGlobal("fetch", rotated);
 
-    await expect(fetchApiJwtSecret()).resolves.toBe("private-jwt");
-    expect(rotated).not.toHaveBeenCalled();
+    // Act
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    const servedMeanwhile = await fetchConfigValue("Auth:JWT:Secret");
+
+    // Assert
+    expect(servedMeanwhile).toBe("private-jwt");
+    await vi.waitFor(() => expect(rotated).toHaveBeenCalledTimes(1));
+    expect(rotated.mock.calls[0]?.[0]).toContain("/api/v1/run-time?for=website&label=DEVELOPMENT");
+    vi.useRealTimers();
+  });
+
+  it("fetchConfigValue_AfterRefresh_ReturnsTheRotatedValue", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Endpoints:Service:Api": "https://api.rotated.test"})));
+    vi.stubGlobal("fetch", rotated);
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchConfigValue("Endpoints:Service:Api");
+    await vi.waitFor(() => expect(rotated).toHaveBeenCalledTimes(1));
+
+    // Act: no restart happened between the two reads.
+    const afterRefresh = await vi.waitFor(async () => {
+      const value = await fetchConfigValue("Endpoints:Service:Api");
+      expect(value).toBe("https://api.rotated.test");
+      return value;
+    });
+
+    // Assert
+    expect(afterRefresh).toBe("https://api.rotated.test");
+    expect(rotated).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("fetchApiJwtSecret_AfterRotationInExp_ReturnsNewSecret", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchApiJwtSecret} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Auth:JWT:Secret": "rotated-jwt"})));
+    vi.stubGlobal("fetch", rotated);
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchApiJwtSecret();
+
+    // Act
+    await vi.waitFor(async () => expect(await fetchApiJwtSecret()).toBe("rotated-jwt"));
+
+    // Assert
+    expect(rotated).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("fetchApiJwtIssuer_AfterRotationInExp_ReturnsNewIssuerAndAudience", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchApiJwtIssuer, fetchApiJwtAudience} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const before = await Promise.all([fetchApiJwtIssuer(), fetchApiJwtAudience()]);
+    const rotated = vi
+      .fn()
+      .mockResolvedValue(
+        createJsonResponse(
+          runtimeDocument({"Auth:JWT:Issuer": "https://rotated-issuer.test", "Auth:JWT:Audience": "https://rotated-audience.test"}),
+        ),
+      );
+    vi.stubGlobal("fetch", rotated);
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchApiJwtIssuer();
+
+    // Act
+    const after = await vi.waitFor(async () => {
+      const next = await Promise.all([fetchApiJwtIssuer(), fetchApiJwtAudience()]);
+      expect(next[0]).toBe("https://rotated-issuer.test");
+      return next;
+    });
+
+    // Assert
+    expect(before).toEqual(["https://issuer.example.test", "test-audience"]);
+    expect(after).toEqual(["https://rotated-issuer.test", "https://rotated-audience.test"]);
+    expect(rotated).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("does not ask exp again while the snapshot is within its interval", async () => {
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const later = vi.fn();
+    vi.stubGlobal("fetch", later);
+
+    vi.setSystemTime(new Date("2027-01-02T00:04:59Z"));
+    await expect(fetchConfigValue("Auth:JWT:Secret")).resolves.toBe("private-jwt");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+
+    expect(later).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("leaves the process environment alone when a refresh rotates the Clerk secret", async () => {
+    // Arrange
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument())));
+    const {initializeRuntimeEnvironmentConfiguration, fetchConfigValue} = await import("./configProxy");
+    await initializeRuntimeEnvironmentConfiguration();
+    const rotated = vi.fn().mockResolvedValue(createJsonResponse(runtimeDocument({"Auth:Clerk:SecretKey": "rotated-clerk"})));
+    vi.stubGlobal("fetch", rotated);
+
+    // Act
+    vi.setSystemTime(new Date("2027-01-02T00:05:01Z"));
+    await fetchConfigValue("Auth:JWT:Secret");
+    await vi.waitFor(() => expect(rotated).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+
+    // Assert: Clerk read its secret at import, so only a restart can apply the new one.
+    expect(process.env["CLERK_SECRET_KEY"]).toBe("private-clerk");
+    vi.useRealTimers();
   });
 
   it("local_expUnreachable_throwsInsteadOfFallingBackToDotenv", async () => {
@@ -530,6 +688,15 @@ describe("initializeRuntimeEnvironmentConfiguration", () => {
 
     await expect(initializeRuntimeEnvironmentConfiguration()).rejects.toThrow("EXP_PROXY_URL must be a valid URL");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not quote a startup document's rejected key when it is not a plain key name", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({target: "website", config: {"<html>502 Bad Gateway</html>": 1}})));
+    const {initializeRuntimeEnvironmentConfiguration} = await import("./configProxy");
+
+    const failure = await initializeRuntimeEnvironmentConfiguration().catch((error: unknown) => error);
+
+    expect((failure as Error).message).toBe("Invalid runtime configuration value: <unsafe key name>.");
   });
 
   it.each(["", "STAGING"])("rejects missing or unsupported SITE_ENV (%s)", async (environment) => {
@@ -877,6 +1044,27 @@ describe("configProxy typed helpers", () => {
   });
 
   // ─────────────────────────────────────────────────────────────────────────
+  // fetchApiJwtIssuer / fetchApiJwtAudience
+  // ─────────────────────────────────────────────────────────────────────────
+
+  describe("fetchApiJwtIssuer and fetchApiJwtAudience", () => {
+    it.each([
+      ["fetchApiJwtIssuer", "Auth:JWT:Issuer", "https://issuer-from-exp.example.com"],
+      ["fetchApiJwtAudience", "Auth:JWT:Audience", "https://audience-from-exp.example.com"],
+    ] as const)("%s reads %s from exp and never from the environment", async (helper, key, value) => {
+      const fetchMock = vi.fn().mockResolvedValueOnce(createJsonResponse(createConfigValuePayload(key, value)));
+      vi.stubGlobal("fetch", fetchMock);
+      process.env["API_JWT_ISSUER"] = "https://env-issuer.example.com";
+
+      const proxy = await import("./configProxy");
+      proxy.invalidateConfigCache();
+
+      expect(await proxy[helper]()).toBe(value);
+      expect((fetchMock.mock.calls[0] as [string])[0]).toContain(`name=${encodeURIComponent(key)}`);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────
   // fetchResendApiKey
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -928,115 +1116,6 @@ describe("configProxy typed helpers", () => {
 
       expect(await fetchResendApiKey()).toBe("");
     });
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// isConfigValueResponse guard (consolidated from configCatalog.types.test.ts)
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe("isConfigValueResponse", () => {
-  it("returns true for a valid single-key config payload", () => {
-    expect(
-      isConfigValueResponse({
-        name: "Endpoints:Service:Api",
-        value: "https://api.example.test",
-        availableForTargets: ["website"],
-        availableInDocuments: ["website.build-time", "website.run-time"],
-        requiredInDocuments: ["website.build-time", "website.run-time"],
-        description: "API endpoint.",
-        usage: "Server-only.",
-        refreshIntervalSeconds: 300,
-        fetchedAt: "2026-01-01T00:00:00Z",
-      }),
-    ).toBe(true);
-  });
-
-  it("returns false for null and non-object payloads", () => {
-    expect(isConfigValueResponse(null)).toBe(false);
-    expect(isConfigValueResponse("invalid")).toBe(false);
-  });
-
-  it("returns false when array metadata contains non-string values", () => {
-    expect(
-      isConfigValueResponse({
-        name: "Endpoints:Service:Api",
-        value: "https://api.example.test",
-        availableForTargets: [42],
-        availableInDocuments: ["website.build-time"],
-        requiredInDocuments: ["website.build-time"],
-        description: "API endpoint.",
-        usage: "Server-only.",
-        refreshIntervalSeconds: 300,
-        fetchedAt: "2026-01-01T00:00:00Z",
-      }),
-    ).toBe(false);
-  });
-
-  it("returns false when refresh interval is not numeric", () => {
-    expect(
-      isConfigValueResponse({
-        name: "Endpoints:Service:Api",
-        value: "https://api.example.test",
-        availableForTargets: ["website"],
-        availableInDocuments: ["website.build-time"],
-        requiredInDocuments: ["website.build-time"],
-        description: "API endpoint.",
-        usage: "Server-only.",
-        refreshIntervalSeconds: "300",
-        fetchedAt: "2026-01-01T00:00:00Z",
-      }),
-    ).toBe(false);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Config cache (consolidated from configCatalogCache.server.test.ts)
-// ─────────────────────────────────────────────────────────────────────────────
-
-const samplePayload = {
-  name: "Endpoints:Service:Api",
-  value: "https://api.example.test",
-  availableForTargets: ["website"],
-  availableInDocuments: ["website.build-time", "website.run-time"],
-  requiredInDocuments: ["website.build-time", "website.run-time"],
-  description: "API endpoint.",
-  usage: "Server-only.",
-  refreshIntervalSeconds: 300,
-  fetchedAt: "2026-01-01T00:00:00Z",
-} as const;
-
-describe("configCatalogCache.server", () => {
-  it("stores and retrieves a config value entry", () => {
-    invalidateConfigValueCache();
-    setCachedConfigValue("Endpoints:Service:Api", samplePayload);
-
-    expect(getCachedConfigValue("Endpoints:Service:Api")).toEqual(samplePayload);
-  });
-
-  it("returns null for missing entries", () => {
-    invalidateConfigValueCache();
-    expect(getCachedConfigValue("Endpoints:Service:Api")).toBeNull();
-  });
-
-  it("returns null for stale entries", () => {
-    invalidateConfigValueCache();
-    setCachedConfigValue("Endpoints:Service:Api", {...samplePayload, refreshIntervalSeconds: 0});
-
-    expect(getCachedConfigValue("Endpoints:Service:Api")).toBeNull();
-  });
-
-  it("invalidates by key and globally", () => {
-    invalidateConfigValueCache();
-    setCachedConfigValue("Endpoints:Service:Api", samplePayload);
-    setCachedConfigValue("Auth:JWT:Secret", {...samplePayload, name: "Auth:JWT:Secret"});
-
-    invalidateConfigValueCache("Endpoints:Service:Api");
-    expect(getCachedConfigValue("Endpoints:Service:Api")).toBeNull();
-    expect(getCachedConfigValue("Auth:JWT:Secret")?.name).toBe("Auth:JWT:Secret");
-
-    invalidateConfigValueCache();
-    expect(getCachedConfigValue("Auth:JWT:Secret")).toBeNull();
   });
 });
 
@@ -1116,6 +1195,29 @@ describe("configProxy circuit breaker", () => {
 
     await expect(fetchConfigValue("Auth:JWT:Secret")).rejects.toThrow("exp circuit breaker open");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a failed single-key read by allow-listed error identifiers, never by the error message", async () => {
+    // Arrange: a JSON syntax error quotes the start of the body it could not parse.
+    const unreadable = {
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected token 's', \"sk-live-SECRET\" is not valid JSON");
+      },
+    } as unknown as Response;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(unreadable));
+    const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
+    const {logWithTrace} = await import("@/instrumentation.server");
+    invalidateConfigCache();
+
+    // Act
+    await expect(fetchConfigValue("Some:Key")).rejects.toThrow();
+
+    // Assert
+    const warnings = vi.mocked(logWithTrace).mock.calls.filter((call) => call[0] === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(JSON.stringify(warnings)).not.toContain("sk-live-SECRET");
   });
 
   it("does not trip the circuit when exp rejects only one key with a client error", async () => {
@@ -1257,30 +1359,24 @@ describe("configProxy circuit breaker", () => {
     vi.unstubAllEnvs();
   });
 
-  it("returns empty bearer token when Azure credential getToken returns null", async () => {
+  it("refuses to call exp when the Azure credential returns no token", async () => {
     process.env["AZURE_CLIENT_ID"] = "test-managed-identity-id";
     vi.resetModules();
 
     vi.doMock("@/lib/azure/credentials", () => ({
       getAzureCredential: () => ({
-        getToken: vi.fn().mockResolvedValue(null), // null token — exercises line 179
+        getToken: vi.fn().mockResolvedValue(null),
       }),
     }));
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(createJsonResponse(createConfigValuePayload("Endpoints:Service:Api", "https://api.example.com")));
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     const {fetchConfigValue, invalidateConfigCache} = await import("./configProxy");
     invalidateConfigCache();
 
-    const value = await fetchConfigValue("Endpoints:Service:Api");
-    expect(value).toBe("https://api.example.com");
-
-    // When token is null, no Authorization header should be sent
-    const requestHeaders = (fetchMock.mock.calls[0] as [string, RequestInit])[1].headers as Record<string, string>;
-    expect(requestHeaders["Authorization"]).toBeUndefined();
+    await expect(fetchConfigValue("Endpoints:Service:Api")).rejects.toThrow("The exp request failed during authentication.");
+    expect(fetchMock).not.toHaveBeenCalled();
 
     delete process.env["AZURE_CLIENT_ID"];
   });
@@ -1301,6 +1397,12 @@ describe("configProxy circuit breaker", () => {
 
     process.env["AZURE_CLIENT_ID"] = "test-client-id";
     vi.useFakeTimers();
+    vi.resetModules();
+    vi.doMock("@/lib/azure/credentials", () => ({
+      getAzureCredential: () => ({
+        getToken: vi.fn().mockResolvedValue({token: "mock-azure-bearer-token"}),
+      }),
+    }));
 
     const fetchMock = vi
       .fn()
