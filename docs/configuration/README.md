@@ -1,0 +1,164 @@
+# How configuration works
+
+`exp.arolariu.ro` is the **only** place the platform stores, creates, reads, and updates configuration. There is no `.env` file, no
+`appsettings` value, and no environment-variable fallback for a value exp owns. A client that cannot read a value from exp fails or keeps
+its last known value; it never substitutes one from somewhere else.
+
+The environment supplies only what a client needs to _find_ exp and to say who it is:
+
+| Client                 | Variables it reads                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| API                    | `EXP_PROXY_URL`, `AZURE_CLIENT_ID`, `INFRA`                                                  |
+| Website server         | `EXP_PROXY_URL`, `INFRA`, `AZURE_CLIENT_ID`, `WEBSITE_INSTANCE_ID`, `SITE_ENV`, `COMMIT_SHA` |
+| Website build launcher | `EXP_PROXY_URL` (and `GITHUB_RUN_ID` / `COMPUTERNAME` for its identity)                      |
+| Local identity service | the exp URL Aspire injects                                                                   |
+
+## Who reads what
+
+```mermaid
+flowchart LR
+    Operator([Operator]) -->|/admin| EXP[exp.arolariu.ro]
+    EXP --- Store[(App Configuration<br/>emulator or Azure)]
+
+    Launcher[Website build launcher<br/><i>website-build</i>] -->|GET /build-time?for=website| EXP
+    Web[Website server<br/><i>website-server</i>] -->|GET /run-time?for=website<br/>at startup, then when stale| EXP
+    Web -->|GET /config?name=...| EXP
+    Api[API<br/><i>api</i>] -->|GET /build-time?for=api<br/>and /run-time?for=api| EXP
+    Ident[Local identity service<br/><i>local-identities</i>] -->|GET /config?name=Auth:JWT:*| EXP
+```
+
+## Two value classes
+
+Every key is either **run-time** or **build-time**, and exp publishes which. The admin page shows it in the **Applies** column.
+
+|           | Run-time                                           | Build-time                                       |
+| --------- | -------------------------------------------------- | ------------------------------------------------ |
+| Meaning   | Swapped in a running process; no restart           | Fixed when the process builds or starts          |
+| Secrets   | Yes (connection strings, JWT secret, API keys)     | Never a secret on the website                    |
+| API       | Nine keys (see below)                              | `Endpoints:Observability:Telemetry`              |
+| Website   | Ten required keys, one optional, two feature flags | Eight keys, four of them baked into the build    |
+| To change | Edit in exp and wait one refresh interval          | API: edit and restart. Website: edit and rebuild |
+
+- **API run-time keys:** `Auth:JWT:Secret`, `Auth:JWT:Issuer`, `Auth:JWT:Audience`, `Identity:Tenant:Id`, `Endpoints:Database:SQL`,
+  `Endpoints:Database:NoSQL`, `Endpoints:Storage:Blob`, `Endpoints:AI:OCR`, `Endpoints:AI:OCR:Key`. The API rebuilds its Cosmos and Azure
+  OpenAI clients when their values change and swaps the others in `IOptionsMonitor<AzureOptions>`.
+- **API build-time key:** `Endpoints:Observability:Telemetry`, because tracing, metering, and logging exporters are wired once at startup.
+- **Website build-time keys baked by the launcher:** `Site:Environment`, `Site:Name`, `Site:Url`, `Auth:Clerk:PublishableKey`.
+
+> **Run-time values update in place. Build-time values need a restart (API) or a rebuild (website).**
+
+### The Clerk secret is the one exception
+
+`Auth:Clerk:SecretKey` is a run-time key, and the website snapshot refreshes it like the others. But `@clerk/nextjs` reads
+`CLERK_SECRET_KEY` once, when it is imported, so the website copies the value into `process.env` at startup only. A change in exp is logged
+as `Runtime configuration changed in exp and needs a restart to take effect` (naming the key, never the value) and takes effect when the
+website process restarts. Making it live would need a new `CLERK_ENCRYPTION_KEY` secret and a catalog change, which is outside this
+contract.
+
+## The protocol
+
+All calls are server to server. Never call exp from browser code.
+
+| Endpoint                                  | Returns                                                     | Used by                               |
+| ----------------------------------------- | ----------------------------------------------------------- | ------------------------------------- |
+| `GET /api/v1/run-time?for=api\|website`   | The whole run-time document: `config`, `features`, interval | API (startup and refresh), website    |
+| `GET /api/v1/build-time?for=api\|website` | The build-time document                                     | API (startup), the build launcher     |
+| `GET /api/v1/config?name=<key>`           | One key with its metadata                                   | Website feature flags, local identity |
+| `GET /api/ready`                          | Whether exp can read its configuration store                | Aspire and Compose health probes      |
+
+Every document carries `contractVersion` (`"1"`), a `version` (a hash of the key **names**, so it does not change when a value changes),
+`refreshIntervalSeconds` (default 300), and `fetchedAt`. The shared examples live in [`fixtures/`](./fixtures) and are read by the exp, API,
+and website tests, so the clients cannot drift from the service.
+
+### Headers
+
+| Header           | Meaning                                                      | Example                 |
+| ---------------- | ------------------------------------------------------------ | ----------------------- |
+| `X-Exp-Target`   | Which document set to serve (`api` or `website`)             | `website`               |
+| `X-Exp-Client`   | Logical client name; low cardinality                         | `website-server`        |
+| `X-Exp-Version`  | Client build: the commit (website) or assembly version (API) | `abc123`, or `dev`      |
+| `X-Exp-Instance` | This process: host name plus a process nonce or id           | `host-1234abcd`         |
+| `User-Agent`     | `<client>/<version>`                                         | `website-server/abc123` |
+| `X-Request-Id`   | Correlation id; the website sends its trace id               | 32 hex characters       |
+
+Client names are `api`, `website-server`, `website-build`, and `local-identities`; a missing or malformed one is `unknown`.
+
+**The identity is attribution only.** exp never uses it to decide what a caller may read; the bearer token (Azure) or local trust decides
+that, and a forged `X-Exp-Client` gets exactly the answer the same request without it would. exp sanitizes it (name must match
+`^[a-z][a-z0-9-]{1,39}$`; version and instance are printable ASCII, at most 64 characters), tracks at most 32 names (overflow is `other`)
+and 64 client records, and shows them in three places: one structured log line per request (no values), `/api/health` (`connectedClients`,
+`configResponsesByClient`), and the **Connected clients** table on `/admin`. Each exp process shows only what it saw.
+
+### Outcomes
+
+Clients return a typed outcome instead of `null`:
+
+The API returns an `ExpDocument` whose `Outcome` is an `ExpReadOutcome`; the website client returns a discriminated result or throws a typed
+error.
+
+| Situation                                            | API `ExpReadOutcome` | Website                                                                                           |
+| ---------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| A valid document                                     | `Ok`                 | `{kind: "document"}`                                                                              |
+| `401` or `403`: the credential is the problem        | `Unauthorized`       | `{kind: "status"}` (the status is kept)                                                           |
+| `404`: the address is wrong, not the service down    | `NotFound`           | `{kind: "status"}`                                                                                |
+| Another `4xx`: the request cannot succeed if retried | `Rejected`           | `{kind: "status"}`; a refused single key is `ExpReadRefusedError`                                 |
+| `500` with `missingRequiredKeys`                     | `MissingKeys`        | `{kind: "status"}`                                                                                |
+| Timeout, network failure, `5xx`, unreadable body     | `Unavailable`        | `ExpRequestError` (stage `authentication` or `http`); an unreadable body is `{kind: "malformed"}` |
+
+A run-time document with a required key absent is answered `500` with `missingRequiredKeys` (key names only). The clients treat it as a
+failure, not as a partial document. Only `Unavailable` is retried; the other outcomes are deterministic, so retrying would not change them.
+
+## Freshness and failure
+
+A value edited in exp reaches a running client in two steps: exp reloads its snapshot every `refreshIntervalSeconds` (default 300), and the
+client polls on the same interval. Typical delay is about 5 minutes and the worst case about 10.
+
+| Situation                       | API                                                                     | Website                                                                             |
+| ------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Edit a run-time value           | Live after exp's refresh and the next poll                              | Same                                                                                |
+| Edit a build-time value         | Logged, `exp` health turns `Degraded`; applied on restart               | Applied on rebuild (the values are baked in)                                        |
+| exp down at process start       | Three attempts (2 s base, 25 % jitter), then the host does not start    | Up to three 30 s attempts in the cloud (one 2 s locally), then startup fails        |
+| exp down while running          | Keeps the last known values, logs each failure, retries with backoff    | Keeps the last known values, warns once, retries after 30 s                         |
+| A refreshed document is invalid | Rejected; last known values kept                                        | Rejected (wrong environment, missing or blank required key); last known values kept |
+| Required key removed in exp     | Rejected as above; `exp` health `Degraded` after three failed refreshes | Rejected as above                                                                   |
+
+- **API.** `AddExpConfiguration` (`sites/api.arolariu.ro/src/Common/Configuration/Exp/`) reads the run-time and build-time documents at
+  startup, binds them to `AzureOptions`, and `ExpRefreshService` re-reads the run-time document on the published interval (kept within 30 s
+  and one hour, spread by 10 %). It swaps the options only when a value changed, logs the changed **key names**, and never logs a value. The
+  JWT validators read the live options, so a rotated secret is accepted without a restart.
+- **Website.** `sites/arolariu.ro/src/lib/config/exp/` holds the client, snapshot, cache, and policy modules; `configProxy.ts` is the public
+  facade. The snapshot is **stale-while-revalidate**: a read older than the interval is answered from the snapshot while one shared
+  background refresh runs. There is no timer, so a process nobody asks does not poll. Keys outside the snapshot (the feature flags) use the
+  per-key cache with the TTL exp declares and a 30 s circuit breaker that serves the stale value while open.
+
+## Rotating the JWT secret
+
+The website signs tokens and the API validates them. Each picks up a rotated `Auth:JWT:Secret` on its own cadence, so for up to about 10
+minutes one side holds the old value and the other the new one. The API does not accept two secrets at once. Rotate it as two steps:
+
+1. Edit `Auth:JWT:Secret` in exp.
+2. Wait at least two refresh intervals (10 minutes by default) before treating the rotation as done. Until then, a token signed with one
+   secret can be rejected by the side that has not refreshed yet, so users may see a failed request and must retry after the window.
+
+To shorten the window on a local machine, lower `EXP_CONFIG_REFRESH_INTERVAL_SECONDS` (see [Running it](#running-it)).
+
+## Adding a key
+
+1. **exp.** Add the key to the right target index in `sites/exp.arolariu.ro/config/catalog.py`, choosing run-time or build-time, and add its
+   description and usage text. Add a value to `sites/exp.arolariu.ro/config.local.example.json` so a fresh local environment has it.
+2. **API.** Add one row to the table in `ExpKeys.cs` that maps the key to its `AzureOptions` property. If a long-lived SDK client is built
+   from it, register that client with `AddLiveClient` so a changed value rebuilds it.
+3. **Website.** Read a run-time key with `fetchConfigValue("<key>")` from `src/lib/config/configProxy.ts`; it is served from the live
+   snapshot. To make startup fail when the key is missing or blank, add it to `RUNTIME_REQUIRED_KEYS` in `src/lib/config/exp/snapshot.ts`.
+   For a public build value, add it to the launcher's allow-list in `scripts/commands/exp/env.ts`.
+4. **Fixtures.** Update the files in [`fixtures/`](./fixtures); the exp, API, and website tests read them.
+5. **Verify.** `npm run test:exp`, the two backend test projects, and `npx vitest run src/lib/config` in `sites/arolariu.ro`.
+
+## Running it
+
+- Aspire (`npm run dev -- --engine rancher`) starts the App Configuration emulator, then exp, which seeds the emulator from the gitignored
+  `sites/exp.arolariu.ro/config.local.json` (it adds only the keys the emulator lacks, so admin edits survive restarts). Edit values at
+  `http://localhost:5002/admin`. See [infra/Local/readme.md](../../infra/Local/readme.md).
+- To watch a change propagate in seconds instead of minutes, start exp with `EXP_CONFIG_REFRESH_INTERVAL_SECONDS=30`. exp publishes that as
+  `refreshIntervalSeconds`, and the clients honor it within their 30 second to one hour bounds.
+- The exp service itself: [sites/exp.arolariu.ro/README.md](../../sites/exp.arolariu.ro/README.md).

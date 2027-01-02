@@ -650,16 +650,17 @@ arolariu.ro/
 
 Each sub-project has its own detailed documentation:
 
-|           Project           |                                      README                                      | Description                              |
-| :-------------------------: | :------------------------------------------------------------------------------: | :--------------------------------------- |
-|       🎨 **Website**        |           [`sites/arolariu.ro/README.md`](sites/arolariu.ro/README.md)           | Next.js frontend architecture & patterns |
-|         ⚙️ **API**          |       [`sites/api.arolariu.ro/README.md`](sites/api.arolariu.ro/README.md)       | .NET backend DDD architecture            |
-|      🧩 **Components**      |         [`packages/components/README.md`](packages/components/README.md)         | Shared component library usage           |
-|          📄 **CV**          |        [`sites/cv.arolariu.ro/README.md`](sites/cv.arolariu.ro/README.md)        | SvelteKit CV site                        |
-|        📟 **Status**        |    [`sites/status.arolariu.ro/README.md`](sites/status.arolariu.ro/README.md)    | Service-status site                      |
-| 🐍 **Experimental Service** |       [`sites/exp.arolariu.ro/README.md`](sites/exp.arolariu.ro/README.md)       | FastAPI configuration proxy              |
-|    📚 **Documentation**     |      [`sites/docs.arolariu.ro/README.md`](sites/docs.arolariu.ro/README.md)      | Docusaurus documentation pipeline        |
-|    🏗️ **Infrastructure**    | [`infra/Azure/Bicep/DEPLOYMENT_GUIDE.md`](infra/Azure/Bicep/DEPLOYMENT_GUIDE.md) | Azure deployment guide                   |
+|           Project           |                                      README                                      | Description                                |
+| :-------------------------: | :------------------------------------------------------------------------------: | :----------------------------------------- |
+|       🎨 **Website**        |           [`sites/arolariu.ro/README.md`](sites/arolariu.ro/README.md)           | Next.js frontend architecture & patterns   |
+|         ⚙️ **API**          |       [`sites/api.arolariu.ro/README.md`](sites/api.arolariu.ro/README.md)       | .NET backend DDD architecture              |
+|      🧩 **Components**      |         [`packages/components/README.md`](packages/components/README.md)         | Shared component library usage             |
+|          📄 **CV**          |        [`sites/cv.arolariu.ro/README.md`](sites/cv.arolariu.ro/README.md)        | SvelteKit CV site                          |
+|        📟 **Status**        |    [`sites/status.arolariu.ro/README.md`](sites/status.arolariu.ro/README.md)    | Service-status site                        |
+| 🐍 **Experimental Service** |       [`sites/exp.arolariu.ro/README.md`](sites/exp.arolariu.ro/README.md)       | FastAPI configuration proxy                |
+|    🔧 **Configuration**     |          [`docs/configuration/README.md`](docs/configuration/README.md)          | How the API and website read configuration |
+|    📚 **Documentation**     |      [`sites/docs.arolariu.ro/README.md`](sites/docs.arolariu.ro/README.md)      | Docusaurus documentation pipeline          |
+|    🏗️ **Infrastructure**    | [`infra/Azure/Bicep/DEPLOYMENT_GUIDE.md`](infra/Azure/Bicep/DEPLOYMENT_GUIDE.md) | Azure deployment guide                     |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

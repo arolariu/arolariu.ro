@@ -240,7 +240,7 @@ export async function myAction(formData: FormData) {
 // src/app/api/health/route.ts (abridged)
 export async function GET(): Promise<NextResponse<HealthResponse>> {
   const dependencies = await Promise.all([
-    checkDependency("exp (config proxy)", `${EXP_URL}/api/health`), // ← Set breakpoint here
+    checkDependency("exp (config proxy)", `${getExpBaseUrl()}/api/health`), // ← Set breakpoint here
     checkDependency("api (backend)", `${API_URL}/health`),
   ]);
   // ...build the health report
