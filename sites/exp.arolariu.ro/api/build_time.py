@@ -19,6 +19,7 @@ from api.common import (
     build_missing_keys_error,
     error_response,
     resolve_caller_label,
+    resolve_client_name,
     resolve_target_query,
 )
 from config.catalog import resolve_build_time_config
@@ -67,6 +68,7 @@ def get_build_time(
         resolution.target,
         tuple(config_resolution.config),
         caller_label=resolve_caller_label(req, resolution.target),
+        client_name=resolve_client_name(req),
     )
     record_config_delivery_metric(
         endpoint_name="build-time",

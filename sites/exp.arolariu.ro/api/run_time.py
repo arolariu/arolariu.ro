@@ -20,6 +20,7 @@ from api.common import (
     build_run_time_response,
     error_response,
     resolve_caller_label,
+    resolve_client_name,
     resolve_target_query,
 )
 from config.catalog import resolve_runtime_config
@@ -77,6 +78,7 @@ def get_run_time(
         resolution.target,
         tuple(config_resolution.config),
         caller_label=resolve_caller_label(req, resolution.target),
+        client_name=resolve_client_name(req),
     )
     record_config_delivery_metric(
         endpoint_name="run-time",

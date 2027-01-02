@@ -45,6 +45,7 @@ class ServedConfigMetricsSnapshot:
     responses_by_endpoint: dict[str, int]
     responses_by_target: dict[str, int]
     responses_by_caller: dict[str, int]
+    responses_by_client: dict[str, int]
     values_by_target: dict[str, int]
     values_by_caller: dict[str, int]
     values_by_name: dict[str, int]
@@ -61,6 +62,7 @@ _served_values_total = 0
 _responses_by_endpoint: Counter[str] = Counter()
 _responses_by_target: Counter[str] = Counter()
 _responses_by_caller: Counter[str] = Counter()
+_responses_by_client: Counter[str] = Counter()
 _values_by_target: Counter[str] = Counter()
 _values_by_caller: Counter[str] = Counter()
 _values_by_name: Counter[str] = Counter()
@@ -97,6 +99,7 @@ def reset_metrics() -> None:
         _responses_by_endpoint.clear()
         _responses_by_target.clear()
         _responses_by_caller.clear()
+        _responses_by_client.clear()
         _values_by_target.clear()
         _values_by_caller.clear()
         _values_by_name.clear()
@@ -119,6 +122,7 @@ def record_config_delivery(
     config_names: Sequence[str],
     *,
     caller_label: str,
+    client_name: str = "unknown",
 ) -> None:
     """Record one successful configuration-serving response.
 
@@ -134,6 +138,9 @@ def record_config_delivery(
     caller_label:
         Stable label representing who received the response, for example a
         caller principal ID in Azure or ``local:<target>`` in local mode.
+    client_name:
+        Bounded, self-asserted client name from ``X-Exp-Client`` (``unknown``
+        when absent). Attribution only; it says nothing about who is allowed.
     """
 
     global _served_responses_total
@@ -143,6 +150,7 @@ def record_config_delivery(
     normalized_endpoint = endpoint_name.strip().lower()
     normalized_target = target.strip().lower()
     normalized_caller = caller_label.strip().lower()
+    normalized_client = client_name.strip().lower()
     value_names = tuple(config_names)
 
     with _metrics_lock:
@@ -151,6 +159,7 @@ def record_config_delivery(
         _responses_by_endpoint[normalized_endpoint] += 1
         _responses_by_target[normalized_target] += 1
         _responses_by_caller[normalized_caller] += 1
+        _responses_by_client[normalized_client] += 1
         _values_by_target[normalized_target] += len(value_names)
         _values_by_caller[normalized_caller] += len(value_names)
         _values_by_name.update(value_names)
@@ -189,6 +198,7 @@ def get_served_config_metrics_snapshot() -> ServedConfigMetricsSnapshot:
             responses_by_endpoint=dict(_responses_by_endpoint),
             responses_by_target=dict(_responses_by_target),
             responses_by_caller=dict(_responses_by_caller),
+            responses_by_client=dict(_responses_by_client),
             values_by_target=dict(_values_by_target),
             values_by_caller=dict(_values_by_caller),
             values_by_name=dict(_values_by_name),

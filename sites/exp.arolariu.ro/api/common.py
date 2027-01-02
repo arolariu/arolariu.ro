@@ -27,6 +27,7 @@ from models import (
     WebsiteBuildTimeConfigDocumentResponse,
     WebsiteRunTimeConfigDocumentResponse,
 )
+from runtime.clients import effective_client_name, parse_client_identity
 
 API_VERSION_PREFIX: Final[str] = "/api/v1"
 NON_CACHEABLE_API_PATH_PREFIXES: Final[tuple[str, ...]] = (
@@ -245,3 +246,20 @@ def resolve_caller_label(request: Request, resolved_target: str) -> str:
         return principal_id
 
     return f"local:{resolved_target.strip().lower()}"
+
+
+def resolve_client_name(request: Request) -> str:
+    """Return the bounded, self-asserted client name for diagnostics.
+
+    The value comes from ``X-Exp-Client``, which any caller can send, so it is attribution only: it is sanitized,
+    the number of distinct names is capped, and nothing in exp authorizes on it.
+    """
+
+    return effective_client_name(parse_client_identity(request.headers))
+
+
+def resolve_request_target(request: Request) -> str:
+    """Return the target a request names, from ``X-Exp-Target`` or the ``for`` query, or ``unknown`` when invalid."""
+
+    raw_target = (request.headers.get("X-Exp-Target") or request.query_params.get("for") or "").strip().lower()
+    return raw_target if VALID_QUERY_NAME_PATTERN.fullmatch(raw_target) else "unknown"

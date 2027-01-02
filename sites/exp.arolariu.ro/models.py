@@ -37,6 +37,19 @@ class ErrorResponse(ExpModel):
     )
 
 
+class ConnectedClient(ExpModel):
+    """Represents one self-identified client that called exp since this process started."""
+
+    name: str = Field(description="Self-asserted client name from X-Exp-Client, or unknown.")
+    version: str = Field(description="Self-asserted client build or version label from X-Exp-Version.")
+    instance: str = Field(description="Self-asserted client instance label from X-Exp-Instance.")
+    firstSeenAt: str = Field(description="UTC timestamp of the first request from this client.")
+    lastSeenAt: str = Field(description="UTC timestamp of the most recent request from this client.")
+    requestCount: int = Field(description="Number of config requests observed from this client.")
+    lastTarget: str = Field(description="Target named by the client's most recent request.")
+    lastStage: str = Field(description="Stage (build-time, run-time, or config) of the client's most recent request.")
+
+
 class HealthResponse(ExpModel):
     """Represents a liveness response payload enriched with process diagnostics."""
 
@@ -75,6 +88,14 @@ class HealthResponse(ExpModel):
     configResponsesByCaller: dict[str, int] = Field(
         default_factory=dict,
         description="Successful configuration responses grouped by caller identity or local consumer label.",
+    )
+    configResponsesByClient: dict[str, int] = Field(
+        default_factory=dict,
+        description="Successful configuration responses grouped by self-asserted client name (attribution only).",
+    )
+    connectedClients: list[ConnectedClient] = Field(
+        default_factory=list,
+        description="Self-identified clients seen by this exp process, most recently seen first. Attribution only.",
     )
     configValuesByTarget: dict[str, int] = Field(
         default_factory=dict,

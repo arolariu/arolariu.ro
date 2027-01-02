@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from unittest.mock import patch
 
@@ -131,6 +132,129 @@ class TestRequestCorrelation:
 
         assert response.status_code == 200
         assert response.headers.get("X-Request-Id") == upstream_request_id
+
+
+_WEBSITE_CONFIG = {
+    "Auth:Clerk:PublishableKey": "pk_test_placeholder",
+    "Auth:Clerk:SecretKey": "sk_test_placeholder",
+    "Auth:JWT:Audience": "https://localhost:3000",
+    "Auth:JWT:Issuer": "https://localhost:5000",
+    "Auth:JWT:Secret": "local-secret",
+    "Endpoints:Service:Api": "https://localhost:5000",
+    "Endpoints:Storage:Blob": "http://127.0.0.1:10000",
+    "Site:Environment": "Development",
+    "Site:Name": "dev.arolariu.ro",
+    "Site:Url": "http://localhost:3000",
+}
+
+_CLIENT_HEADERS = {"X-Exp-Client": "website-build", "X-Exp-Version": "abc1234", "X-Exp-Instance": "ci-1"}
+
+
+def _get_build_time(client: TestClient, extra_headers: dict[str, str] | None = None):
+    with patch("api.build_time.get_config", return_value=_WEBSITE_CONFIG):
+        return client.get(
+            "/api/v1/build-time",
+            params={"for": "website"},
+            headers={"X-Exp-Target": "website", **(extra_headers or {})},
+        )
+
+
+class TestClientAttribution:
+    def test_config_delivery_counts_by_client_name(self, client: TestClient) -> None:
+        _get_build_time(client, _CLIENT_HEADERS)
+
+        body = client.get("/api/health").json()
+
+        assert body["configResponsesByClient"] == {"website-build": 1}
+
+    def test_health_reports_connected_clients(self, client: TestClient) -> None:
+        _get_build_time(client, _CLIENT_HEADERS)
+        _get_build_time(client, _CLIENT_HEADERS)
+
+        clients = client.get("/api/health").json()["connectedClients"]
+
+        assert len(clients) == 1
+        assert clients[0]["name"] == "website-build"
+        assert clients[0]["version"] == "abc1234"
+        assert clients[0]["instance"] == "ci-1"
+        assert clients[0]["requestCount"] == 2
+        assert clients[0]["lastTarget"] == "website"
+        assert clients[0]["lastStage"] == "build-time"
+
+    def test_request_log_line_carries_client_version_and_instance(
+        self, client: TestClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO)
+
+        _get_build_time(client, _CLIENT_HEADERS)
+
+        lines = [record.getMessage() for record in caplog.records if record.getMessage().startswith("config_request")]
+        assert len(lines) == 1
+        assert "client=website-build" in lines[0]
+        assert "client_version=abc1234" in lines[0]
+        assert "client_instance=ci-1" in lines[0]
+        assert "target=website" in lines[0]
+        assert "stage=build-time" in lines[0]
+        assert "status=200" in lines[0]
+
+    def test_log_line_never_contains_configuration_values(
+        self, client: TestClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG)
+
+        _get_build_time(client, _CLIENT_HEADERS)
+
+        assert "sk_test_placeholder" not in caplog.text
+        assert "local-secret" not in caplog.text
+
+    def test_a_hostile_client_header_is_sanitized_in_the_log(
+        self, client: TestClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO)
+
+        _get_build_time(
+            client,
+            {"X-Exp-Client": "WEBSITE\x01", "X-Exp-Version": "v1 \x01\x7f" + "z" * 10_000, "X-Exp-Instance": "i" * 500},
+        )
+
+        line = next(
+            record.getMessage() for record in caplog.records if record.getMessage().startswith("config_request")
+        )
+        assert "client=unknown" in line
+        assert "\x01" not in line
+        assert "\x7f" not in line
+        assert len(line) < 400
+
+    def test_forged_client_header_does_not_change_the_response_or_status(self, client: TestClient) -> None:
+        plain = _get_build_time(client)
+        forged = _get_build_time(client, {"X-Exp-Client": "evil-client", "X-Exp-Version": "666", "X-Exp-Instance": "x"})
+
+        def comparable(response) -> dict:
+            body = response.json()
+            body.pop("fetchedAt")
+            return body
+
+        assert forged.status_code == plain.status_code == 200
+        assert comparable(forged) == comparable(plain)
+
+    def test_a_forged_client_header_does_not_bypass_authorization(self, client: TestClient, monkeypatch) -> None:
+        monkeypatch.setenv("INFRA", "azure")
+        monkeypatch.setenv("EXP_CALLER_API_IDS", "api-1")
+        monkeypatch.setenv("EXP_CALLER_WEBSITE_IDS", "website-1")
+
+        response = _get_build_time(client, {"X-Exp-Client": "website-server"})
+
+        assert response.status_code == 401
+
+    def test_a_thousand_distinct_client_names_stay_bounded(self, client: TestClient) -> None:
+        for index in range(1000):
+            _get_build_time(client, {"X-Exp-Client": f"c{index:04d}", "X-Exp-Instance": f"i{index}"})
+
+        body = client.get("/api/health").json()
+
+        assert len(body["configResponsesByClient"]) <= 33
+        assert body["configResponsesByClient"]["other"] == 1000 - 32
+        assert len(body["connectedClients"]) <= 64
 
 
 class TestStartup:
